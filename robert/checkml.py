@@ -59,6 +59,8 @@ Affect VERIFY and PREDICT
 #          used to evaluate existing models         #
 #####################################################.
 
+from robert.reproducibility import reproducible
+
 import os
 import sys
 import json
@@ -113,7 +115,7 @@ def smiles_columns(csv_name):
 
 class checkml:
     """
-    Class containing all the functions from the CHECKML module.
+    Evaluate a model and generate its analyses and PDF report in one call.
 
     Parameters
     ----------
@@ -121,7 +123,18 @@ class checkml:
         Specify any arguments from the CHECKML module (for a complete list of variables, visit the ROBERT documentation)
     """
 
+    @reproducible
     def __init__(self, **kwargs):
+        # Use the same evaluation path for notebooks, scripts, and the CLI.
+        kwargs['checkml'] = True
+        for option in ('ignore', 'discard'):
+            if option in kwargs:
+                kwargs[option] = list(kwargs[option])
+        self._prepare(**kwargs)
+        self._run_workflow(kwargs)
+
+    def _prepare(self, **kwargs):
+        """Validate the input and save the model and evaluation data."""
 
         start_time = time.time()
 
@@ -201,6 +214,33 @@ class checkml:
 
         # finish the printing of the CHECKML info file
         _ = finish_print(self,start_time,'CHECKML')
+
+    def _run_workflow(self, kwargs):
+        """Run the analyses and PDF generation after successful preparation."""
+        from robert.curate import curate
+        from robert.verify import verify
+        from robert.predict import predict
+        from robert.report import report
+
+        # Keep user options (including model objects) without forwarding internal
+        # attributes such as the closed CHECKML logger or its output directory.
+        options = dict(kwargs)
+        for option in ('csv_name', 'names', 'y', 'type'):
+            options[option] = getattr(self.args, option)
+        # Preparation already excludes names and optional SMILES columns.
+        options['ignore'] = list(self.args.ignore)
+
+        # In CheckML mode CURATE only creates the descriptor correlation matrix.
+        curate(**options)
+
+        # The saved evaluation database also contains the generated Set column.
+        options['ignore'] = list(options['ignore'])
+        if 'Set' not in options['ignore']:
+            options['ignore'].append('Set')
+        verify(**options)
+        predict(**options)
+        print('o  Starting REPORT module', flush=True)
+        report(**options)
 
     def clean_eval(self):
         '''
