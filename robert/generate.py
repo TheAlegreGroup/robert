@@ -94,6 +94,8 @@ Parameters
 #             used in model generation              #
 #####################################################.
 
+from robert.reproducibility import reproducible
+
 import os
 import time
 from robert.utils import (
@@ -123,6 +125,7 @@ class generate:
         Specify any arguments from the GENERATE module (for a complete list of variables, visit the ROBERT documentation)
     """
 
+    @reproducible
     def __init__(self, **kwargs):
 
         start_time = time.time()

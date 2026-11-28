@@ -21,6 +21,8 @@ Parameters
 #           used for ML model analysis              #
 #####################################################.
 
+from robert.reproducibility import reproducible
+
 import os
 import time
 import copy
@@ -125,6 +127,7 @@ class verify:
         Specify any arguments from the VERIFY module (for a complete list of variables, visit the ROBERT documentation)
     """
 
+    @reproducible
     def __init__(self, **kwargs):
 
         start_time = time.time()

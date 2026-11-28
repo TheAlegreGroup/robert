@@ -17,7 +17,6 @@ from robert.checkml import checkml
 from robert.curate import curate
 from robert.verify import verify
 from robert.predict import predict
-from robert.report import report
 
 # saves the working directory
 path_main = os.getcwd()
@@ -35,6 +34,12 @@ def _clean_checkml_run():
         file_path = os.path.join(path_main, file)
         if os.path.exists(file_path):
             os.remove(file_path)
+
+
+@pytest.fixture
+def checkml_preparation_only(monkeypatch):
+    """Isolate tests of model preparation or selected downstream analyses."""
+    monkeypatch.setattr(checkml, "_run_workflow", lambda self, kwargs: None)
 
 
 def test_CHECKML():
@@ -99,18 +104,8 @@ def test_CHECKML_module():
         y="Target_values",
         names="Name",
         csv_name="tests/CheckML_train.csv",
+        debug_report=True,
     )
-
-    # CHECKML only builds the GENERATE/Best_model files - it doesn't run VERIFY/PREDICT/REPORT
-    # itself. "python -m robert --checkml" chains those afterward (see the "CHECKML, only
-    # evaluates models" branch in robert.py's main()); replicate that same chain here, calling
-    # each module directly like the "--checkml" CLI path does. The whole chain is needed
-    # because the assertions below check the final report (score, warnings, banners), which
-    # only exists once REPORT has run on top of VERIFY and PREDICT
-    curate(y="Target_values", names="Name", csv_name="tests/CheckML_train.csv")
-    verify(ignore=["Set"])
-    predict(ignore=["Set"])
-    report(ignore=["Set"], debug_report=True)
 
     # CHECKML's own direct output (independent of VERIFY/PREDICT/REPORT working)
     generate_no_pfi = os.path.join(path_main, "GENERATE", "Best_model", "No_PFI")
@@ -160,8 +155,8 @@ def test_CHECKML_module():
     # and must be calculated normally
     assert "Score not available" not in debug_content
 
-    # The full-data diagnostic reaches the DAT and all four comparisons render
-    # together. Longer explanatory text may move the callouts to another page.
+    # The first-page radar and diagnostic callouts must fit below the CheckML
+    # logo, whose different aspect ratio previously pushed this row to page two.
     from robert.report_utils import get_predict_scores
     import pymupdf
 
@@ -180,6 +175,10 @@ def test_CHECKML_module():
             abs(scores[f"rmse_{side}_cv_No PFI"]/scores["rmse_full_No PFI"] - 1)*100
         )
     with pymupdf.open(os.path.join(path_main, "ROBERT_report_No_PFI.pdf")) as pdf:
+        first_page = pdf[0].get_text()
+        assert first_page.count("Score breakdown") == 2
+        assert "CV-Test Split Diagnostic" in first_page
+        assert "Considerations when using CheckML" in first_page
         callout_text = next(page.get_text() for page in pdf if "CV-Test Split Diagnostic" in page.get_text())
     for text in ("CV-Test Split Diagnostic", "Interpolation:", "Extrapol. high y values:",
                  "Extrapol. low y values:", "Extrapol. descriptor-space:", "Considerations when using CheckML"):
@@ -213,13 +212,8 @@ def test_CHECKML_custom_sklearn_model_and_user_split():
     )
 
     try:
-        # same CHECKML -> CURATE -> VERIFY -> PREDICT -> REPORT chain as test_CHECKML_module():
-        # the assertions below inspect the final report, which needs the whole chain
-        checkml(y="Target_values", names="Name", csv_name=combined_path, model_params=model_params_path)
-        curate(y="Target_values", names="Name", csv_name=combined_path)
-        verify(ignore=["Set"])
-        predict(ignore=["Set"])
-        report(ignore=["Set"], debug_report=True)
+        checkml(y="Target_values", names="Name", csv_name=combined_path,
+                model_params=model_params_path, debug_report=True)
 
         # the model resolved from model_params, not the legacy 'MVL' fallback
         params_csv = os.path.join(path_main, "GENERATE", "Best_model", "No_PFI", "Ridge.csv")
@@ -278,16 +272,10 @@ def test_CHECKML_classification():
     ).to_csv(model_params_path, index=False)
 
     try:
-        # same CHECKML -> CURATE -> VERIFY -> PREDICT -> REPORT chain as test_CHECKML_module():
-        # the assertions below inspect the final report, which needs the whole chain
         checkml(
             y="Target_values", names="Name", csv_name=combined_path,
-            model_params=model_params_path, type="clas",
+            model_params=model_params_path, type="clas", debug_report=True,
         )
-        curate(y="Target_values", names="Name", csv_name=combined_path, type="clas")
-        verify(ignore=["Set"])
-        predict(ignore=["Set"])
-        report(ignore=["Set"], debug_report=True)
 
         params_csv = os.path.join(path_main, "GENERATE", "Best_model", "No_PFI", "RandomForestClassifier.csv")
         assert os.path.exists(params_csv)
@@ -370,13 +358,7 @@ def test_CHECKML_user_set_of_standard_size_has_no_score():
     combined.to_csv(combined_path, index=False)
 
     try:
-        # same CHECKML -> CURATE -> VERIFY -> PREDICT -> REPORT chain as test_CHECKML_module():
-        # the assertions below inspect the final report, which needs the whole chain
-        checkml(y="Target_values", names="Name", csv_name=combined_path)
-        curate(y="Target_values", names="Name", csv_name=combined_path)
-        verify(ignore=["Set"])
-        predict(ignore=["Set"])
-        report(ignore=["Set"], debug_report=True)
+        checkml(y="Target_values", names="Name", csv_name=combined_path, debug_report=True)
 
         with open(os.path.join(path_main, "PREDICT", "PREDICT_data.dat"), encoding="utf-8") as f:
             assert "- Test points: 7" in f.read()
@@ -407,11 +389,8 @@ def test_CHECKML_nonstandard_split_has_no_score():
     combined.to_csv(combined_path, index=False)
 
     try:
-        checkml(y="Target_values", names="Name", csv_name=combined_path, split="RND")
-        curate(y="Target_values", names="Name", csv_name=combined_path)
-        verify(ignore=["Set"])
-        predict(ignore=["Set"])
-        report(ignore=["Set"], debug_report=True)
+        checkml(y="Target_values", names="Name", csv_name=combined_path,
+                split="RND", debug_report=True)
 
         with open(os.path.join(path_main, "PREDICT", "PREDICT_data.dat"), encoding="utf-8") as f:
             assert "- Test points: 7" in f.read()
@@ -464,6 +443,7 @@ def test_CHECKML_text_descriptor_column():
         # SMILES alone: excluded automatically, runs normally
         checkml(y="Target_values", names="Name", csv_name=smiles_path)
         assert os.path.exists(os.path.join(path_main, "GENERATE", "Best_model", "No_PFI", "MVL.csv"))
+        assert os.path.exists(os.path.join(path_main, "ROBERT_report_No_PFI.pdf"))
 
         # any other text column stops the run
         _clean_checkml_run()
@@ -488,7 +468,7 @@ def test_CHECKML_text_descriptor_column():
         _clean_checkml_run()
 
 
-def test_CHECKML_missing_descriptor_value():
+def test_CHECKML_missing_descriptor_value(checkml_preparation_only):
     """
     Unlike the full ROBERT pipeline (where CURATE fills in or removes missing data before
     GENERATE ever sees it), CHECKML calls load_database() directly, which would otherwise
@@ -659,7 +639,7 @@ def _custom_model_options(scenario):
         "reg_csv_tuple_mlp",  # tuple hyperparameter
     ],
 )
-def test_CHECKML_custom_sklearn_models(scenario):
+def test_CHECKML_custom_sklearn_models(scenario, checkml_preparation_only):
     """
     CHECKML saves the user's hyperparameters and VERIFY rebuilds the model from them and fits it
     in every CV fold - this used to fail for all of these models except the tuple one
@@ -705,7 +685,7 @@ def test_CHECKML_custom_sklearn_models_clear_errors(scenario, expected_message):
 # Order of rows and columns
 # ---------------------------------------------------------------------------------------------
 
-def test_CHECKML_row_and_column_order_do_not_change_results():
+def test_CHECKML_row_and_column_order_do_not_change_results(checkml_preparation_only):
     """
     ROBERT sorts rows by the names column and descriptors alphabetically when loading a database,
     so shuffling the rows/columns of the same CSV must give exactly the same test set, CV folds,
@@ -779,10 +759,7 @@ def test_CHECKML_onehot_test_disabled_with_binary_descriptors(extra_descriptor):
         df["flag"] = 1
     df.to_csv("onehot_check.csv", index=False)
     try:
-        checkml(y="Target_values", names="Name", csv_name="onehot_check.csv")
-        verify(ignore=["Set"])
-        predict(ignore=["Set"])
-        report(ignore=["Set"], debug_report=True)
+        checkml(y="Target_values", names="Name", csv_name="onehot_check.csv", debug_report=True)
 
         with open(os.path.join(path_main, "VERIFY", "VERIFY_data.dat"), encoding="utf-8") as verify_file:
             onehot_line = next(line for line in verify_file if "onehot:" in line)

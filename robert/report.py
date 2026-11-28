@@ -17,6 +17,8 @@ Parameters
 #    used for generating the final PDF report       #
 #####################################################.
 
+from robert.reproducibility import reproducible
+
 import os
 import shutil
 import re
@@ -201,6 +203,11 @@ class report:
     # lines available in the Section A warnings box on page 1 (see print_warnings())
     WARNING_LINE_BUDGET = 6
 
+    # Enlarge the CheckML logo by two successive 5% steps from 70 CSS px.
+    # Give back 3.5875 px above and below to preserve the header's total height.
+    CHECKML_LOGO_HEIGHT = 77.175
+
+    @reproducible
     def __init__(self, **kwargs):
         # check if there is a problem with weasyprint (required for this module)
         # Suppress fontconfig warnings during import on Windows
@@ -518,12 +525,20 @@ class report:
         # CHECKML scores a model the user already chose (not one ROBERT's own Bayesian search
         # picked), so its reports use the CheckML logo instead of ROBERT's, to visually tell
         # the two apart at a glance
-        logo_name = 'CheckML_logo.jpg' if getattr(self,'eval_only',False) else 'Robert_logo.jpg'
+        if getattr(self,'eval_only',False):
+            logo_name = 'CheckML_logo.jpg'
+            logo_style = (f'width: auto; height: {self.CHECKML_LOGO_HEIGHT}px; '
+                          'max-width: 55.125%; object-fit: contain; margin-top: -15.5875px;')
+            header_bottom_margin = '8.4125px'
+        else:
+            logo_name = 'Robert_logo.jpg'
+            logo_style = 'width: 50%; margin-top: -12px;'
+            header_bottom_margin = '0.5em'
 
         # combines the top image with the other sections of the header
         header_lines = f"""
-            <h1 style="text-align: center; margin-bottom: 0.5em;">
-                <img src="file:///{self._posix_uri(self.args.path_icons)}/{logo_name}" alt="" style="display: block; margin-left: auto; margin-right: auto; width: 50%; margin-top: -12px;" />
+            <h1 style="text-align: center; margin-bottom: {header_bottom_margin};">
+                <img src="file:///{self._posix_uri(self.args.path_icons)}/{logo_name}" alt="" style="display: block; margin-left: auto; margin-right: auto; {logo_style}" />
                 <span style="font-weight:bold;"></span>
             </h1>
             {citation_dat}

@@ -63,6 +63,8 @@ Parameters
 #####################################################.
 
 import time
+from robert.reproducibility import reproducible
+
 import os
 import json
 import pandas as pd
@@ -80,6 +82,7 @@ class curate:
         Specify any arguments from the CURATE module (for a complete list of variables, visit the ROBERT documentation)
     """
 
+    @reproducible
     def __init__(self, **kwargs):
 
         start_time = time.time()

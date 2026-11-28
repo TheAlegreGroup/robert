@@ -1,3 +1,7 @@
+from robert._runtime import configure_environment
+
+configure_environment()
+
 __all__ = ("RobertModel",)
 
 

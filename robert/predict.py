@@ -35,6 +35,8 @@ Parameters
 #    used to analyze and generate ML predictors     #
 #####################################################.
 
+from robert.reproducibility import reproducible
+
 import os
 import time
 from robert.predict_utils import (plot_predictions,
@@ -71,6 +73,7 @@ class predict:
         Specify any arguments from the PREDICT module (for a complete list of variables, visit the ROBERT documentation)
     """
 
+    @reproducible
     def __init__(self, **kwargs):
 
         start_time = time.time()

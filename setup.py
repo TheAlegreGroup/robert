@@ -63,6 +63,7 @@ setup(
         "seaborn==0.13.2",
         "scipy==1.18.0",
         "scikit-learn==1.9.0",
+        "threadpoolctl==3.7.0",
         "bayesian-optimization==3.3.0",
         "numba==0.62.1",
         "shap==0.52.0",

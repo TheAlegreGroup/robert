@@ -34,10 +34,12 @@ from robert.verify import verify
 from robert.predict import predict
 from robert.report import report
 from robert.aqme import aqme
-from robert.checkml import checkml, smiles_columns
+from robert.checkml import checkml
+from robert.reproducibility import reproducible
 from robert.utils import (command_line_args,missing_inputs)
 
 
+@reproducible
 def main(exe_type='command',sys_args=None):
     """
     Main function of ROBERT, acts as the starting point when the program is run through a terminal
@@ -119,32 +121,9 @@ def main(exe_type='command',sys_args=None):
         if args.cheers:
             print('o  This module was designed to thank ROBERT Paton, who was a mentor to me throughout my years at Colorado State University, and who introduced me to the field of cheminformatics. Cheers mate!\n')
 
-    # CHECKML, only evaluates models
+    # CHECKML runs the same complete evaluation as the Python entry point.
     else:
-        # CHECKML, which also creates the files of GENERATE (it stops if --ignore/--discard
-        # were used, these options don't exist in CHECKML)
         checkml(**vars(args))
-
-        # SMILES columns are excluded automatically in CHECKML, and also in the modules below
-        for col in smiles_columns(args.csv_name):
-            if col not in args.ignore:
-                args.ignore.append(col)
-
-        # CURATE, only for the Pearson corr matrix (print if there are 30 or less points)
-        curate(**vars(args))
-
-        # Ignore the Set column created in CHECKML inside the CSV of the GENERATE folder
-        args.ignore.append('Set')
-
-        # VERIFY
-        verify(**vars(args))
-
-        # PREDICT
-        predict(**vars(args))
-
-        # REPORT
-        print('o  Starting REPORT module', flush=True)
-        report(**vars(args))
 
 
 def set_aqme_args(args):

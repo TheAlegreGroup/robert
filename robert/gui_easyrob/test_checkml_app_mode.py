@@ -61,7 +61,7 @@ def test_easyrob_mode_keeps_existing_navigation():
 def test_checkml_entry_selects_dedicated_mode(monkeypatch):
     modes = []
     monkeypatch.setattr(checkml_launcher, "launch_gui", lambda mode: modes.append(mode))
-    checkml_launcher.main()
+    checkml_launcher.main([])
     assert modes == ["checkml"]
 
 
