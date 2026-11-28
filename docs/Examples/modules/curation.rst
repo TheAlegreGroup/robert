@@ -16,7 +16,7 @@ Required inputs
    :target: ../../_static/Robert_example.csv
    :width: 30
 
-* **Robert_example.csv:** CSV file with data to curate. The full CSV file can be found in the `Examples folder of the ROBERT repository <https://github.com/jvalegre/robert/tree/master/Examples/CSV_workflow>`__ or downloaded here: |csv_FW|
+* **Robert_example.csv:** CSV file with data to curate. The full CSV file can be found in the `Examples folder of the ROBERT repository <https://github.com/TheAlegreGroup/robert/tree/master/Examples/CSV_workflow>`__ or downloaded here: |csv_FW|
 
 .. csv-table:: 
    :file: ../full_workflow/CSV/Robert_example.csv

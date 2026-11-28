@@ -4,7 +4,30 @@
 Versions
 ========
 
-Version 2.2.0 [`url <https://github.com/jvalegre/robert/releases/tag/2.2.0>`__]
+Version 2.2.2 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.2.2>`__]
+
+- Added complete CheckML evaluations from Python/Jupyter with ``checkml(...)`` and
+  from the command line with ``checkml --OPTIONS``. Running ``checkml`` without
+  options opens the graphical interface.
+- Improved numerical reproducibility with single-thread limits, seeded plotting,
+  isolated plot settings, optional OpenBLAS kernel selection, and
+  ``reproducibility.json`` runtime records. Differences between operating systems,
+  architectures, and numerical-library builds can still occur.
+- Fixed CheckML PDF header spacing so the radar plots and summary boxes fit on
+  the first page, and enlarged the CheckML logo while preserving the header height.
+- Added separate CheckML guides for the web interface, offline executable, Python,
+  and command line, with downloadable example datasets and model parameters.
+- Corrected correlation-threshold logging and updated repository and badge links
+  following the migration to TheAlegreGroup.
+
+Version 2.2.1 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.2.1>`__]
+
+- Fixed CURATE so RFECV/PFI descriptor selection can run when both correlation
+  filters are disabled (``corr_filter_x=False`` and ``corr_filter_y=False``).
+  Selection still requires ``rfecv_filter=True`` and more descriptors than
+  one-third of the data points.
+
+Version 2.2.0 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.2.0>`__]
 
 **Default models in classification**
 
@@ -308,12 +331,12 @@ that don't apply to classification**
   ``python_requires`` is now ``>=3.12,<3.14`` (only 3.12/3.13 are actually installable with
   the current pinned dependencies), and the classifiers/docs were updated to match
 
-Version 2.1.1 [`url <https://github.com/jvalegre/robert/releases/tag/2.1.1>`__]
+Version 2.1.1 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.1.1>`__]
 
 - Adding RMSE values for each fold to calculate t- and Wilconxon tests
 - Add code for BO function
 
-Version 2.1.0 [`url <https://github.com/jvalegre/robert/releases/tag/2.1.0>`__]
+Version 2.1.0 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.1.0>`__]
 
 - In classification problems now we can use 2 different categorial class labels (e.g., "active"/"inactive").
 - Changing the way of selecting the 10 first initial points in Bayesian Optimization (now using Latin Hypercube Sampling)
@@ -330,13 +353,13 @@ Version 2.1.0 [`url <https://github.com/jvalegre/robert/releases/tag/2.1.0>`__]
 - Default split is 'RND' for classification problems
 - The sklearn-intelex accelerator was removed
 
-Version 2.0.2 [`url <https://github.com/jvalegre/robert/releases/tag/2.0.2>`__]
+Version 2.0.2 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.0.2>`__]
 
 - Fixed bug in MAC and Linux OS from the GENERATE
 - Updating AQME version to 1.7.3
 - Fixing libgfortran library to version 14.2.0
 
-Version 2.0.1 [`url <https://github.com/jvalegre/robert/releases/tag/2.0.1>`__]
+Version 2.0.1 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.0.1>`__]
 
 - The AQME and CHECKML modules are now fully functional and have been reactivated in this version.
 - Fixed classification with external predictions
@@ -345,7 +368,7 @@ Version 2.0.1 [`url <https://github.com/jvalegre/robert/releases/tag/2.0.1>`__]
 - Fixed bug in 'load_variables' where the model type and target value were not being saved
 - Fixed bug in 'sort_n_load' to ensure reproducibility of sorted CV across different operating systems
 
-Version 2.0.0 [`url <https://github.com/jvalegre/robert/releases/tag/2.0.0>`__]
+Version 2.0.0 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.0.0>`__]
 
 *Adaptation of the code to avoid overfitting and to use with low-data problems*
 
@@ -361,7 +384,7 @@ Version 2.0.0 [`url <https://github.com/jvalegre/robert/releases/tag/2.0.0>`__]
 - This version does not work with classification problems and the AQME and CHECKML modules were disabled until v2.0.1.
 - Updated ROBERT score, which is more robust towards small data problems
 
-Version 1.3.0 [`url <https://github.com/jvalegre/robert/releases/tag/1.3.0>`__]
+Version 1.3.0 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.3.0>`__]
 
 - Fixing a bug in the KNN imputer (it was incorrectly placing values in the target variable)
 - Adding a new way of splitting data (stratified) to ensure that the validation points are taken throughout the range of the target values
@@ -378,7 +401,7 @@ Version 1.3.0 [`url <https://github.com/jvalegre/robert/releases/tag/1.3.0>`__]
 - ROBERT score is printed in the section title in the report to save space
 - Kmeans clustering is applied individually to the different target values in classification problems to allow for a more compensated training selection
 
-Version 1.2.1 [`url <https://github.com/jvalegre/robert/releases/tag/1.2.1>`__]
+Version 1.2.1 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.2.1>`__]
 
 - NN solver are now set to 'lbfgs' by default in the MLPRegressor to work with small datasets
 - Thres_x is now set to 0.7 by default in the CURATE module
@@ -391,7 +414,7 @@ Version 1.2.1 [`url <https://github.com/jvalegre/robert/releases/tag/1.2.1>`__]
 - Creating --descp_lvl to select which descriptors to use in the AQME-ROBERT workflow (interpret/denovo/full)
 - The AQME-ROBERT workflow now uses interpretable descriptors by default (--descp_lvl interpret)
 
-Version 1.2.0 [`url <https://github.com/jvalegre/robert/releases/tag/1.2.0>`__]
+Version 1.2.0 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.2.0>`__]
 
 - Changing cross-validation (CV) in VERIFY to LOOCV for datasets with less than 50 points
 - Changing MAPIE in PREDICT to LOOCV for datasets with less than 50 points
@@ -414,16 +437,16 @@ Version 1.2.0 [`url <https://github.com/jvalegre/robert/releases/tag/1.2.0>`__]
 - Fixing bug in RFECV for classification problems, now it uses RandomForestClassifier()
 - Automatic recognition of classification problems
 
-Version 1.1.2 [`url <https://github.com/jvalegre/robert/releases/tag/1.1.2>`__]
+Version 1.1.2 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.1.2>`__]
 
 - Fixing conda-forge install and making pip install the preferred installation method in ReadtheDocs
 
-Version 1.1.1 [`url <https://github.com/jvalegre/robert/releases/tag/1.1.1>`__]
+Version 1.1.1 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.1.1>`__]
 
 - Hotfix of 1.1.0 in the installation
 - Add documentation of AQME with versions >=1.6.0, in which SMILES workflows are fully reproducible
 
-Version 1.1.0 [`url <https://github.com/jvalegre/robert/releases/tag/1.1.0>`__]
+Version 1.1.0 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.1.0>`__]
 
 - Adding RFECV in CURATE to fix the maximum number of descriptors to 1/3 of datapoints
 - Added the possibility to use more than 1 SMILES column in the AQME module
@@ -442,12 +465,12 @@ Version 1.1.0 [`url <https://github.com/jvalegre/robert/releases/tag/1.1.0>`__]
 - MCC as default metric for classification models (better to check performance in unbalanced datasets)
 - PFI workflow now uses the same metric as error_type
 
-Version 1.0.5 [`url <https://github.com/jvalegre/robert/releases/tag/1.0.5>`__]
+Version 1.0.5 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.0.5>`__]
 
 - Fixing some overfitted models with train and validation R2 0.99-1
 - Including the easyROB graphical user interface (GUI)
 
-Version 1.0.4 [`url <https://github.com/jvalegre/robert/releases/tag/1.0.4>`__]
+Version 1.0.4 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.0.4>`__]
 
 - Fixing outlier bug for negative t-values
 - csv_test is treated separately from the test set from GENERATE
@@ -458,7 +481,7 @@ Version 1.0.4 [`url <https://github.com/jvalegre/robert/releases/tag/1.0.4>`__]
 - Auto adjusting the convergence criteria and xTB accuracy of QDESCP based on number 
   of datapoints
 
-Version 1.0.3 [`url <https://github.com/jvalegre/robert/releases/tag/1.0.3>`__]
+Version 1.0.3 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.0.3>`__]
 
 - Changing default split to RND
 - Adding the scikit-learn-intelex accelerator (now it's compatible for scikit-learn 1.3)
@@ -476,11 +499,11 @@ Version 1.0.3 [`url <https://github.com/jvalegre/robert/releases/tag/1.0.3>`__]
   --qdescp_keywords)
 - Fixed length of outlier names for long words
 
-Version 1.0.2 [`url <https://github.com/jvalegre/robert/releases/tag/1.0.2>`__]
+Version 1.0.2 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.0.2>`__]
 
 - Adding the REPORT module
 - Adding the ReadTheDocs documentation
 
-Version 1.0.0 [`url <https://github.com/jvalegre/robert/releases/tag/1.0.0>`__]
+Version 1.0.0 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.0.0>`__]
 
 - First estable version of the program
