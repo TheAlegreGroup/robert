@@ -3,8 +3,8 @@
 ## <p align="center"> ROBERT (Refiner and Optimizer of a Bunch of Existing Regression Tools)</p>
 
 
-[![CircleCI](https://img.shields.io/circleci/build/github/jvalegre/robert?label=Circle%20CI&logo=circleci)](https://app.circleci.com/pipelines/github/jvalegre/robert)
-[![Codecov](https://img.shields.io/codecov/c/github/jvalegre/robert?label=Codecov&logo=codecov)](https://codecov.io/gh/jvalegre/robert)
+[![CircleCI](https://img.shields.io/circleci/build/github/TheAlegreGroup/robert?label=Circle%20CI&logo=circleci)](https://app.circleci.com/pipelines/github/TheAlegreGroup/robert)
+[![Codecov](https://img.shields.io/codecov/c/github/TheAlegreGroup/robert?label=Codecov&logo=codecov)](https://codecov.io/gh/TheAlegreGroup/robert)
 [![Downloads](https://img.shields.io/pepy/dt/robert?label=Downloads&logo=pypi)](https://www.pepy.tech/projects/robert)
 [![Read the Docs](https://img.shields.io/readthedocs/robert?label=Read%20the%20Docs&logo=readthedocs)](https://robert.readthedocs.io/)
 [![PyPI](https://img.shields.io/pypi/v/robert)](https://pypi.org/project/robert/)
