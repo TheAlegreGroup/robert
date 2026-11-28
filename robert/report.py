@@ -1039,7 +1039,7 @@ class report:
 
     def save_radar_plots(self,data_score,suffix,pred_type):
         '''
-        Saves the radar plots of the 0-2 components behind the Interpolation and Boundary
+        Saves the radar plots of the components behind the Interpolation and Boundary
         robustness scores (same values as Section B). The flawed-model tests are a penalty
         (<= 0) rather than a 0-2 component, so they're summarized in text instead (see
         print_warnings()). Classification has no Boundary robustness, so only one radar is made.
@@ -1063,14 +1063,19 @@ class report:
             ('6. Stability', f'cv_sd_score_{suffix}'),
         ])]
         if pred_type == 'reg':
+            # very short labels: seven long ones (i.e. "1c. High degradation") overlapped
+            # around the circle. Whether each item is the high-y, low-y or descriptor-space
+            # boundary is explained by the line written under the radar (see below)
+            # (label, score key, maximum): Spearman and degradation go from 0 to 1, so their
+            # bars are scaled to their own maximum (a full bar is always the best value)
             radars.append(('boundary', f'extrap_score_{suffix}', [
-                ('1a. High sorted CV', f'sorted_cv_high_score_{suffix}'),
-                ('1b. High Spearman', f'spearman_score_high_{suffix}'),
-                ('1c. High degradation', f'degradation_score_high_{suffix}'),
-                ('2a. Low sorted CV', f'sorted_cv_low_score_{suffix}'),
-                ('2b. Low Spearman', f'spearman_score_low_{suffix}'),
-                ('2c. Low degradation', f'degradation_score_low_{suffix}'),
-                ('3. Applic. domain', f'applicability_domain_score_{suffix}'),
+                ('1a. Pred.', f'sorted_cv_high_score_{suffix}', 2),
+                ('1b. Spearman', f'spearman_score_high_{suffix}', 1),
+                ('1c. Degrad.', f'degradation_score_high_{suffix}', 1),
+                ('2a. Pred.', f'sorted_cv_low_score_{suffix}', 2),
+                ('2b. Spearman', f'spearman_score_low_{suffix}', 1),
+                ('2c. Degrad.', f'degradation_score_low_{suffix}', 1),
+                ('3. Leverage', f'applicability_domain_score_{suffix}', 2),
             ]))
 
         score_available = data_score.get(f'score_available_{suffix}', True)
@@ -1082,15 +1087,23 @@ class report:
         value_font_size = 7.2    # another 20% larger than the previous 6 pt
 
         for key,total_key,components in radars:
-            labels = [label for label,_ in components]
-            raw_values = [float(data_score.get(score_key,0) or 0) for _,score_key in components]
+            # components: (label, score key) on the 0-2 scale, or (label, score key, maximum)
+            components = [(item[0], item[1], item[2] if len(item) > 2 else 2) for item in components]
+            labels = [label for label,_,_ in components]
+            raw_values = [float(data_score.get(score_key,0) or 0) for _,score_key,_ in components]
             flawed_score_key = f'flawed_mod_score_{suffix}'
-            # The flawed-model component can be negative. Keep its bar pinned at zero,
-            # while retaining the raw score for the value badge.
-            values = [max(0.0,min(2.0,value)) for value in raw_values]
+            # Bars on a common 0-2 axis (each component scaled to its own maximum). The
+            # flawed-model component can be negative: keep its bar pinned at zero, while
+            # retaining the raw score for the value badge.
+            values = [max(0.0,min(2.0,value*2/maximum)) for value,(_,_,maximum) in zip(raw_values,components)]
             display_values = [
-                raw_value if score_key == flawed_score_key else value
-                for (_,score_key),raw_value,value in zip(components,raw_values,values)
+                raw_value if score_key == flawed_score_key else max(0.0,min(float(maximum),raw_value))
+                for (_,score_key,maximum),raw_value in zip(components,raw_values)
+            ]
+            # colour of each bar from its fraction of the maximum (same 0-2 tiers)
+            colour_values = [
+                display_value if score_key == flawed_score_key else value
+                for (_,score_key,_),display_value,value in zip(components,display_values,values)
             ]
             # each bar coloured by its own 0-2 value with the score-card palette: red (<0.5),
             # orange (0.5-1), light blue (1-1.5), blue (>=1.5); grey when the score isn't
@@ -1138,8 +1151,8 @@ class report:
             ax.xaxis.grid(False)
             # Black outlines separate adjacent bars and end at each bar's tip.
             ax.bar(angles, values, width=slot*0.62,
-                   color=[bar_colour(display_value, score_key == flawed_score_key)
-                          for (_,score_key),display_value in zip(components,display_values)],
+                   color=[bar_colour(colour_value, score_key == flawed_score_key)
+                          for (_,score_key,_),colour_value in zip(components,colour_values)],
                    edgecolor='black', linewidth=0.5, zorder=2.5)
             # Radial dividers between sections: darker than the reference rings so each
             # section reads clearly, and the same weight as the outer circle so the
@@ -1151,8 +1164,8 @@ class report:
             ax.spines['polar'].set_linewidth(0.6)
             ax.spines['polar'].set_zorder(3)
             # Value badges use the same colored fill as their bars.
-            for angle,value,display_value,(_,score_key) in zip(angles,values,display_values,components):
-                color = bar_colour(display_value, score_key == flawed_score_key)
+            for angle,value,display_value,colour_value,(_,score_key,_) in zip(angles,values,display_values,colour_values,components):
+                color = bar_colour(colour_value, score_key == flawed_score_key)
                 # minimum radius of 0.65 so the badges of small bars (e.g. several 0.0) don't
                 # pile up and overlap at the centre of the radar
                 ax.text(angle, max(value - 0.18, 0.65), f'{display_value:.1f}', ha='center', va='center',
@@ -1225,6 +1238,16 @@ class report:
                 for label,width in zip(labels_flawed,widths):
                     label.set_x(x_px / fig.bbox.width)
                     x_px += width
+            elif key == 'boundary':
+                # what the numbers of the short labels refer to (same items as Section B)
+                legend = fig.text(0.5, 0.045, '1 = high y (top 20%) · 2 = low y (bottom 20%) · 3 = descriptor space',
+                                  ha='center', va='center', fontsize=label_font_size, color='#1e293b')
+                fig.canvas.draw()
+                font_size = label_font_size
+                while legend.get_window_extent(renderer).width > fig.bbox.width * 0.96 and font_size > 5:
+                    font_size -= 0.25
+                    legend.set_fontsize(font_size)
+                    fig.canvas.draw()
             radar_path = out_folder / f'CheckML_radar_{key}{getattr(self,"model_suffix","")}_{suffix_title}.png'
             # Keep the original canvas ratio so the PDF's fixed-size image box cannot crop
             # the labels. The title is omitted so only the radar and component labels show.
