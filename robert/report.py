@@ -519,11 +519,15 @@ class report:
         # picked), so its reports use the CheckML logo instead of ROBERT's, to visually tell
         # the two apart at a glance
         logo_name = 'CheckML_logo.jpg' if getattr(self,'eval_only',False) else 'Robert_logo.jpg'
+        # same HEIGHT for both logos, so page 1 keeps the same layout: the CheckML logo is
+        # proportionally taller (height/width 0.283 vs 0.225 of ROBERT's), and at the same
+        # 50% width it pushed the metrics, radar and notes of Section A to page 2
+        logo_width = '39.8%' if logo_name == 'CheckML_logo.jpg' else '50%'
 
         # combines the top image with the other sections of the header
         header_lines = f"""
             <h1 style="text-align: center; margin-bottom: 0.5em;">
-                <img src="file:///{self._posix_uri(self.args.path_icons)}/{logo_name}" alt="" style="display: block; margin-left: auto; margin-right: auto; width: 50%; margin-top: -12px;" />
+                <img src="file:///{self._posix_uri(self.args.path_icons)}/{logo_name}" alt="" style="display: block; margin-left: auto; margin-right: auto; width: {logo_width}; margin-top: -12px;" />
                 <span style="font-weight:bold;"></span>
             </h1>
             {citation_dat}
@@ -1024,11 +1028,11 @@ class report:
 
     def save_radar_plots(self,data_score,suffix,pred_type):
         '''
-        Saves the radar plots of the 0-2 components behind the Interpolation and Boundary
-        robustness scores (same values as Section B). The flawed-model tests are a penalty
-        (<= 0) rather than a 0-2 component, so they're summarized in text instead (see
-        print_warnings()). Classification has no Boundary robustness, so only one radar is made.
-        Returns (interpolation_png, boundary_png or '')
+        Saves the radar plot of the 0-2 components behind the Interpolation score (same
+        values as Section B). The flawed-model tests are a penalty (<= 0) rather than a 0-2
+        component, so they're summarized in text instead (see print_warnings()). Boundary
+        robustness is shown as rows in Section A (see boundary_score_sections()), not as a
+        radar. Returns (interpolation_png, '')
         '''
 
         import numpy as np
@@ -1047,16 +1051,9 @@ class report:
             ('5. CV vs test', f'{diff_key}_{suffix}'),
             ('6. Stability', f'cv_sd_score_{suffix}'),
         ])]
-        if pred_type == 'reg':
-            radars.append(('boundary', f'extrap_score_{suffix}', [
-                ('1a. High sorted CV', f'sorted_cv_high_score_{suffix}'),
-                ('1b. High Spearman', f'spearman_score_high_{suffix}'),
-                ('1c. High degradation', f'degradation_score_high_{suffix}'),
-                ('2a. Low sorted CV', f'sorted_cv_low_score_{suffix}'),
-                ('2b. Low Spearman', f'spearman_score_low_{suffix}'),
-                ('2c. Low degradation', f'degradation_score_low_{suffix}'),
-                ('3. Applic. domain', f'applicability_domain_score_{suffix}'),
-            ]))
+        # no Boundary robustness radar: the report shows its three sub-scores as rows in
+        # Section A instead (see boundary_score_sections()), and its seven long labels
+        # overlapped around the circle - the PNG was saved but never used
 
         score_available = data_score.get(f'score_available_{suffix}', True)
         out_folder = Path(f'{os.getcwd()}/PREDICT')
