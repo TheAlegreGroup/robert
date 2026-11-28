@@ -44,8 +44,8 @@ setup(
         "prediction",
         "automated",
     ],
-    url="https://github.com/jvalegre/robert",
-    download_url=f"https://github.com/jvalegre/robert/archive/refs/tags/{version}.tar.gz",
+    url="https://github.com/TheAlegreGroup/robert",
+    download_url=f"https://github.com/TheAlegreGroup/robert/archive/refs/tags/{version}.tar.gz",
     classifiers=[
         "Development Status :: 5 - Production/Stable", # Chose either "3 - Alpha", "4 - Beta" or "5 - Production/Stable" as the current state of your package
         "Intended Audience :: Developers", # Define that your audience are developers

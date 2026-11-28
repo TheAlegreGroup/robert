@@ -21,7 +21,7 @@ Reproducibility warning
 Required inputs
 +++++++++++++++
 
-* **solubility_short.csv:** CSV file with SMILES to generate descriptors that will be used as the training and validation sets. The full CSV file can be found in the `Examples folder of the ROBERT repository <https://github.com/jvalegre/robert/tree/master/Examples/SMILES_workflow>`__ or downloaded here: |csv_smi|
+* **solubility_short.csv:** CSV file with SMILES to generate descriptors that will be used as the training and validation sets. The full CSV file can be found in the `Examples folder of the ROBERT repository <https://github.com/TheAlegreGroup/robert/tree/master/Examples/SMILES_workflow>`__ or downloaded here: |csv_smi|
 
 .. |csv_smi| image:: ../images/csv_icon.jpg
    :target: ../../_static/solubility_short.csv
