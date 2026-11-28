@@ -8,11 +8,11 @@
 
 .. badges-start
 
-.. |CircleCI| image:: https://img.shields.io/circleci/build/github/jvalegre/robert?label=Circle%20CI&logo=circleci
-   :target: https://app.circleci.com/pipelines/github/jvalegre/robert
+.. |CircleCI| image:: https://img.shields.io/circleci/build/github/TheAlegreGroup/robert?label=Circle%20CI&logo=circleci
+   :target: https://app.circleci.com/pipelines/github/TheAlegreGroup/robert
 
-.. |Codecov| image:: https://img.shields.io/codecov/c/github/jvalegre/robert?label=Codecov&logo=codecov
-   :target: https://codecov.io/gh/jvalegre/robert
+.. |Codecov| image:: https://img.shields.io/codecov/c/github/TheAlegreGroup/robert?label=Codecov&logo=codecov
+   :target: https://codecov.io/gh/TheAlegreGroup/robert
 
 .. |Downloads| image:: https://img.shields.io/pepy/dt/robert?label=Downloads&logo=pypi
    :target: https://www.pepy.tech/projects/robert
@@ -107,7 +107,7 @@ In a nutshell, ROBERT and all its dependencies can be installed automatically us
    :width: 140
    :align: middle
 
-**1.** Download the environment file `env_robert.yaml <https://github.com/jvalegre/robert/tree/ddg_branch/environment/env_robert.yaml>`__ by clicking this button on GitHub |download|.
+**1.** Download the environment file `env_robert.yaml <https://github.com/TheAlegreGroup/robert/tree/ddg_branch/environment/env_robert.yaml>`__ by clicking this button on GitHub |download|.
 
 **2.** Open an Anaconda Prompt (Windows) or a terminal (macOS/Linux) and navigate to the folder where you saved ``env_robert.yaml``:
 
@@ -211,7 +211,7 @@ operating system (Windows, macOS or Linux). Alternatively, if you're familiar wi
 you can install `Miniconda with Python 3 <https://docs.conda.io/projects/miniconda/en/latest/miniconda-install.html>`__ 
 (requires less space than Anaconda).  
 
-**2.** Download the environment file `env_robert.yaml <https://github.com/jvalegre/robert/tree/ddg_branch/environment/env_robert.yaml>`__ by clicking this button on GitHub |download_manual|.
+**2.** Download the environment file `env_robert.yaml <https://github.com/TheAlegreGroup/robert/tree/ddg_branch/environment/env_robert.yaml>`__ by clicking this button on GitHub |download_manual|.
 
 **3.** Open an Anaconda Prompt (Windows) or a terminal (macOS/Linux) and navigate to the folder where you saved ``env_robert.yaml``:
 
@@ -423,7 +423,7 @@ List of main developers and contact emails:
    `email <ddalmau@unizar.es>`__]
 
 For suggestions and improvements of the code (greatly appreciated!), please 
-reach out through the issues and pull requests options of `Github <https://github.com/jvalegre/robert>`__.
+reach out through the issues and pull requests options of `Github <https://github.com/TheAlegreGroup/robert>`__.
 
 .. developers-end
 

@@ -16,8 +16,8 @@ from pathlib import Path
 import pandas as pd
 import numpy as np
 
-# Force single-threaded execution for reproducibility across platforms
-# This prevents numerical differences between Windows/Ubuntu in parallel operations
+# Limit joblib workers. Public workflows separately constrain BLAS/OpenMP pools;
+# neither limit guarantees bitwise equality between different numerical builds.
 os.environ["LOKY_MAX_CPU_COUNT"] = "1"
 from matplotlib import pyplot as plt
 import importlib
@@ -296,6 +296,17 @@ o How to run a full workflow with ROBERT in the command line?
 * From a CSV with SMILES: python -m robert --aqme --y "y_COL" --csv_name "FILENAME.csv"
 
 
+o How to evaluate an existing model with CheckML?
+-------------------------------------------------
+
+* MVL (linear regression): checkml --csv_name "FILENAME.csv" --names "names_COL" --y "y_COL"
+* Other scikit-learn models: add --model_params "model_params.csv" (columns param,value;
+  include model,RandomForestRegressor and one row for each hyperparameter).
+* Saved scikit-learn model: add --model_file "model.joblib" (trusted files only).
+* Classification: add --type clas and supply a classifier through --model_params or --model_file.
+* These commands run the complete evaluation and PDF report. Running checkml without options opens the desktop GUI.
+
+
 o Required options:
 -------------------
 
@@ -527,6 +538,9 @@ def load_variables(kwargs, robert_module):
 
             self.log = Logger(self.destination / logger_1, logger_2)
             self.log.write(f"ROBERT v {robert_version} {time_run} \nHow to cite: {robert_ref} {checkml_ref}\n")
+
+            from robert.reproducibility import write_runtime_manifest
+            write_runtime_manifest(self, robert_module)
 
             if self.command_line:
                 cmd_print = ''
@@ -794,9 +808,10 @@ def correlation_filter(self, csv_df):
     if self.args.corr_filter_x or self.args.corr_filter_y:
         txt_corr += f'\no  Correlation filter activated with these thresholds:'
         if self.args.corr_filter_x:
-            txt_corr += f', thres_x = {self.args.thres_x}'
+            txt_corr += f' thres_x = {self.args.thres_x}'
         if self.args.corr_filter_y:
-            txt_corr += f', thres_y = {self.args.thres_y}'
+            separator = ', ' if self.args.corr_filter_x else ' '
+            txt_corr += f'{separator}thres_y = {self.args.thres_y}'
     else:
         txt_corr += '\no  Correlation filter disabled'
 
@@ -2187,6 +2202,18 @@ def model_adjust_params(self,model_name,params):
                 if 'random_state' in inspect.signature(model_cls.__init__).parameters:
                     params['random_state'] = self.args.seed
                     self.args.log.write(f"\no  The custom {model_name} parameters didn't include a random_state - using --seed ({self.args.seed}, always defined, default 0) as its random_state instead.")
+
+        if 'random_state' in params and not isinstance(params['random_state'], (int, np.integer)):
+            self.args.log.write(
+                f"\nx  WARNING! {model_name} uses random_state={params['random_state']!r}. "
+                "This setting is preserved, but repeated evaluations may differ. "
+                "Supply an integer random_state for reproducible evaluation."
+            )
+        if params.get('n_jobs') not in (None, 1):
+            self.args.log.write(
+                f"\nx  WARNING! {model_name} requests n_jobs={params['n_jobs']}. "
+                "This setting is preserved; set n_jobs=1 to avoid parallel estimator reductions."
+            )
 
     return params
 
@@ -3669,7 +3696,9 @@ def shap_analysis(self,Xy_data,model_data,path_n_suffix,loaded_model):
     height_shap = 1.2+min(shap_show)/4
 
     # explainer = shap.TreeExplainer(loaded_model) # in case the standard version doesn't work
-    _ = shap.summary_plot(shap_values, Xy_data['X_train_scaled'], max_display=self.args.shap_show,show=False, plot_size=[7.45,height_shap])
+    _ = shap.summary_plot(shap_values, Xy_data['X_train_scaled'], max_display=self.args.shap_show,
+                          show=False, plot_size=[7.45,height_shap],
+                          rng=np.random.default_rng(model_data['seed']))
 
     # set title
     plt.title(f'SHAP analysis of {os.path.basename(path_n_suffix)}', fontsize = 14, fontweight="bold")
