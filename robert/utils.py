@@ -808,9 +808,10 @@ def correlation_filter(self, csv_df):
     if self.args.corr_filter_x or self.args.corr_filter_y:
         txt_corr += f'\no  Correlation filter activated with these thresholds:'
         if self.args.corr_filter_x:
-            txt_corr += f', thres_x = {self.args.thres_x}'
+            txt_corr += f' thres_x = {self.args.thres_x}'
         if self.args.corr_filter_y:
-            txt_corr += f', thres_y = {self.args.thres_y}'
+            separator = ', ' if self.args.corr_filter_x else ' '
+            txt_corr += f'{separator}thres_y = {self.args.thres_y}'
     else:
         txt_corr += '\no  Correlation filter disabled'
 
