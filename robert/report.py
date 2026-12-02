@@ -340,6 +340,10 @@ class report:
         # "best model for Interpolation / Boundary robustness" line in Section F
         self.model_scores = model_scores
 
+        # each PDF's scores, sub-scores and warnings, for CHECKML's Python results
+        # (see checkml_results.py): {model_name: {suffix: CheckMLResults}}
+        self.results = {}
+
         for model_name in model_names:
             self.model_suffix = f'_{model_name}' if model_name is not None else ''
 
@@ -424,6 +428,11 @@ class report:
                 os.remove("report.css")
 
                 print(f'\no  {pdf_name} was created successfully in the working directory!')
+
+                from robert.checkml_results import build as build_results
+                self.results.setdefault(model_name, {})[suffix] = build_results(
+                    data_score, warnings_dict, suffix, pred_type, self.report_model_name,
+                    pdf_name, str(robert_version))
 
         # --all_models: the working directory would otherwise end up with 8 PDFs (4 models x
         # 2 PFI variants) - move all of them into REPORT_models/ and copy back only the single
