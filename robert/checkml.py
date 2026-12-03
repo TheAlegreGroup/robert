@@ -121,6 +121,20 @@ class checkml:
     ----------
     kwargs : argument class
         Specify any arguments from the CHECKML module (for a complete list of variables, visit the ROBERT documentation)
+
+    Results (after the run, see checkml_results.py)
+    -------
+    score_interpolation, score_boundary : float or None
+        The CheckML scores (0-10, one decimal; None when the split isn't the calibrated one)
+    subscores : Subscores
+        Each sub-score of the PDF's radar plots (i.e. subscores.flawed, subscores.cv)
+    cv_test : list of dict
+        The CV-Test Split Diagnostic
+    warnings : Warnings
+        warnings.severe and warnings.moderate, as on the PDF's page 2
+    results : dict
+        {'No PFI': CheckMLResults, 'PFI': CheckMLResults}; the attributes above are No PFI's.
+        Also saved as CHECKML/checkml_results.json
     """
 
     @reproducible
@@ -240,7 +254,23 @@ class checkml:
         verify(**options)
         predict(**options)
         print('o  Starting REPORT module', flush=True)
-        report(**options)
+        done = report(**options)
+        self._keep_results(getattr(done, 'results', {}))
+
+    def _keep_results(self, by_model):
+        '''
+        The scores, sub-scores, CV-Test diagnostic and warnings REPORT put in the PDF, as
+        attributes of this object and in CHECKML/checkml_results.json (see checkml_results.py)
+        '''
+
+        from robert.checkml_results import write
+        self.results = next(iter(by_model.values()), {})
+        main = self.results.get('No PFI') or next(iter(self.results.values()), None)
+        for attribute in ('score_interpolation', 'score_boundary', 'score_available',
+                          'subscores', 'cv_test', 'warnings', 'pdf'):
+            setattr(self, attribute, getattr(main, attribute, None))
+        if self.results:
+            write(self.results)
 
     def clean_eval(self):
         '''
