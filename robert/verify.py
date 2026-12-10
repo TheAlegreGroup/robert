@@ -171,6 +171,17 @@ class verify:
                 # load the Xy databse and model parameters
                 Xy_data, model_data, suffix_title = load_db_n_params(self,params_dir,suffix,suffix_title,"verify",True)
 
+                # Assessment uses the metrics calibrated for the CheckML score, independently
+                # of the objective used by GENERATE. Keep the saved optimization options intact.
+                model_data = model_data.copy()
+                optimization_metric = model_data['error_type'].lower()
+                model_data['error_type'] = 'rmse' if model_data['type'].lower() == 'reg' else 'mcc'
+                if optimization_metric != model_data['error_type']:
+                    self.args.log.write(
+                        f"\n   o Verification uses {model_data['error_type'].upper()} "
+                        f"(optimization objective: {optimization_metric.upper()})."
+                    )
+
                 # ymean_test/yshuffle_test/onehot_test/cluster_test below each need their own
                 # untouched copy of the freshly-loaded data (onehot_test in particular mutates
                 # X_train_scaled in place, and load_n_predict() right below adds CV-result keys

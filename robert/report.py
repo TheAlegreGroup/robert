@@ -1844,20 +1844,20 @@ For more information about the warnings and suggestions to fix them, please chec
 
         # VERIFY's cluster test (regression only - N/A for classification, see
         # cluster_test() in verify.py) is the 4th of 4 fixed-order flawed-model tests
-        # (y_mean, y_shuffle, onehot, cluster) printed right after the "Original {RMSE/MCC}
-        # (" line - same fixed relative position get_verify_scores() relies on in
+        # (y_mean, y_shuffle, onehot, cluster) printed right after the "Original {metric}
+        # (" line, including legacy MAE/R2 logs - same relative position used in
         # report_utils.py (dat_verify[i+4])
         for suf_key in ('No PFI','PFI'):
             warnings_dict[f'cluster_test_failed_{suf_key}'] = False
         if pred_type == 'reg' and dat_verify:
-            error_keyword = 'RMSE'
             active_suffix = None
             for i,line in enumerate(dat_verify):
                 if '------- ' in line and '(No PFI)' in line:
                     active_suffix = 'No PFI'
                 elif '------- ' in line and 'with PFI' in line:
                     active_suffix = 'PFI'
-                if active_suffix and f"Original {error_keyword} (" in line and i+4 < len(dat_verify):
+                if (active_suffix and any(f'Original {metric} (' in line for metric in ('RMSE', 'MAE', 'R2'))
+                        and i+4 < len(dat_verify)):
                     cluster_line = dat_verify[i+4]
                     if 'cluster' in cluster_line and 'FAILED' in cluster_line:
                         warnings_dict[f'cluster_test_failed_{active_suffix}'] = True

@@ -1,0 +1,170 @@
+"""Verification/report scores must not depend on the optimization metric's name."""
+
+import importlib
+import json
+from types import SimpleNamespace
+from urllib.parse import unquote
+
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.metrics import matthews_corrcoef
+from sklearn.model_selection import KFold, StratifiedKFold
+from sklearn.preprocessing import StandardScaler
+
+from robert.report import report
+from robert.report_utils import adv_flawed, get_verify_scores
+from robert.verify import verify
+
+
+OBJECTIVES = [('reg', metric) for metric in ('rmse', 'mae', 'r2')] + [
+    ('clas', metric) for metric in ('mcc', 'acc', 'f1')
+]
+
+
+@pytest.mark.parametrize(('problem_type', 'objective'), OBJECTIVES)
+def test_verify_assesses_saved_models_with_canonical_metrics(tmp_path, monkeypatch, problem_type, objective):
+    """Use actual fits/CV and the saved-model loader, without PDF or image rendering."""
+    monkeypatch.chdir(tmp_path)
+    module = importlib.import_module('robert.verify')
+    monkeypatch.setattr(module, 'plot_metrics', lambda *args: '')
+    folder = tmp_path / 'model'
+    folder.mkdir()
+    rng = np.random.default_rng(42)
+    x = rng.normal(size=(40, 2))
+    y = 2*x[:, 0] + x[:, 1] + rng.normal(0, .1, 40)
+    if problem_type == 'clas':
+        y = (y > np.median(y)).astype(int)
+    database = pd.DataFrame(x, columns=['x1', 'x2'])
+    database['target'] = y
+    database['Name'] = [f'mol-{i:02}' for i in range(40)]
+    database['Set'] = ['Test' if i % 5 == 0 else 'Training' for i in range(40)]
+    database.to_csv(folder / 'model_db.csv', index=False)
+    model_data = {
+        'model': 'MVL' if problem_type == 'reg' else 'LogisticRegression',
+        'params': json.dumps({} if problem_type == 'reg' else {'max_iter': 1000}),
+        'type': problem_type, 'error_type': objective, 'seed': 0,
+        'kfold': 3, 'repeat_kfolds': 2, 'names': 'Name', 'y': 'target',
+        'X_descriptors': json.dumps(['x1', 'x2']),
+    }
+    params_path = folder / 'model.csv'
+    pd.DataFrame([model_data]).to_csv(params_path, index=False)
+    original_params = params_path.read_bytes()
+    original_database = (folder / 'model_db.csv').read_bytes()
+
+    verify(params_dir=str(folder), type=problem_type, all_models=False)
+
+    lines = (tmp_path / 'VERIFY/VERIFY_data.dat').read_text(encoding='utf-8').splitlines()
+    canonical = 'RMSE' if problem_type == 'reg' else 'MCC'
+    summary = next(line for line in lines if f'Original {canonical} (' in line)
+    # Calculate an independent repeated-CV reference, ensuring values are really
+    # RMSE/MCC rather than the optimization metric under a renamed heading.
+    training = database['Set'].eq('Training').to_numpy()
+    x_train = StandardScaler().fit_transform(x)[training]
+    y_train = y[training]
+    observed, predicted = [], []
+    for repeat in range(2):
+        cv_type = KFold if problem_type == 'reg' else StratifiedKFold
+        cv = cv_type(3, shuffle=True, random_state=repeat)
+        for train, valid in cv.split(x_train, y_train):
+            estimator = (LinearRegression() if problem_type == 'reg'
+                         else LogisticRegression(max_iter=1000, random_state=0))
+            estimator.fit(x_train[train], y_train[train])
+            observed.extend(y_train[valid])
+            predicted.extend(estimator.predict(x_train[valid]))
+    expected = (np.sqrt(np.mean((np.array(observed) - predicted)**2)) if problem_type == 'reg'
+                else matthews_corrcoef(observed, predicted))
+    assert float(summary.split(') ')[1].split()[0]) == pytest.approx(float(f'{expected:.2g}'))
+    if objective.upper() != canonical:
+        assert any(f'optimization objective: {objective.upper()}' in line for line in lines)
+        assert not any(f'Original {objective.upper()} (' in line for line in lines)
+    # VERIFY must not change the stored optimization objective or data partitions.
+    assert params_path.read_bytes() == original_params
+    assert (folder / 'model_db.csv').read_bytes() == original_database
+
+
+def _legacy_log(problem_type, objective, suffix, cv_score=None):
+    messages = []
+    runner = object.__new__(verify)
+    runner.args = SimpleNamespace(log=SimpleNamespace(write=messages.append))
+    lower_is_better = objective in ('rmse', 'mae')
+    if cv_score is None:
+        cv_score = 10. if lower_is_better else .8
+    values = {
+        'error_type': objective, 'CV_score': cv_score, 'y_mean': cv_score,
+        'y_shuffle': 1.3*cv_score if lower_is_better else cv_score - .3*abs(cv_score),
+        'onehot': 1.6*cv_score if lower_is_better else cv_score - .6*abs(cv_score),
+        'cluster': cv_score, 'cluster_skipped': problem_type == 'clas', 'mvl_hide': True,
+        'r2_train_sorted_CV': [.8]*5, 'mae_train_sorted_CV': [9.]*5,
+        'rmse_train_sorted_CV': [1., 2., 3., 4., 5.],
+        'acc_train_sorted_CV': [.9]*5, 'f1_train_sorted_CV': [.7]*5,
+        'mcc_train_sorted_CV': [.6]*5,
+    }
+    outcomes, values, _ = runner.analyze_tests(values)
+    marker = '------- (No PFI) -------' if suffix == 'No PFI' else '------- with PFI filter -------'
+    runner.print_verify(outcomes, values, marker, {'type': problem_type, 'repeat_kfolds': 10, 'kfold': 5})
+    return '\n'.join(messages).splitlines()
+
+
+def _boundary_scores(suffix):
+    return {f'{key}_{suffix}': value for key, value in {
+        'y_range': 10., 'scaled_rmse_low': 10., 'scaled_rmse_high': 10.,
+        'crossing_low': 1., 'crossing_high': 1.,
+        'scaled_rmse_bottom80': 10., 'scaled_rmse_top80': 10.,
+    }.items()}
+
+
+@pytest.mark.parametrize(('problem_type', 'objective'), OBJECTIVES)
+@pytest.mark.parametrize('suffix', ['No PFI', 'PFI'])
+def test_report_reads_all_legacy_objectives_and_preserves_metric_direction(problem_type, objective, suffix):
+    lines = _legacy_log(problem_type, objective, suffix)
+    scores = get_verify_scores(lines, suffix, problem_type, _boundary_scores(suffix))
+    assert scores[f'failed_tests_{suffix}'] == (2 if problem_type == 'reg' else 1)
+    assert scores[f'unclear_tests_{suffix}'] == 1
+    assert scores[f'flawed_mod_score_{suffix}'] == (-5 if problem_type == 'reg' else -3)
+    assert scores[f'flawed_metric_{suffix}'] == objective
+    direction = 'increase' if objective in ('rmse', 'mae') else 'decrease'
+    assert f'{objective.upper()} {direction}' in unquote(adv_flawed(suffix, scores, '', problem_type))
+    if problem_type == 'reg':
+        # Sorted-CV arrays and boundary scores always use actual RMSE, including
+        # when the flawed-model tests in the old log used MAE or R2.
+        assert scores[f'scaled_rmse_sorted_{suffix}'] == [10., 20., 30., 40., 50.]
+        assert scores[f'sorted_cv_low_score_{suffix}'] == 2.
+        assert scores[f'sorted_cv_high_score_{suffix}'] == 2.
+        assert scores[f'degradation_score_{suffix}'] == 2.
+    else:
+        assert scores[f'scaled_mcc_sorted_{suffix}'] == [.6]*5
+
+
+def test_report_keeps_legacy_pfi_results_separate():
+    lines = _legacy_log('reg', 'mae', 'No PFI') + _legacy_log('reg', 'r2', 'PFI')
+    scores = _boundary_scores('No PFI') | _boundary_scores('PFI')
+    for suffix in ('No PFI', 'PFI'):
+        get_verify_scores(lines, suffix, 'reg', scores)
+        assert scores[f'failed_tests_{suffix}'] == 2
+        assert scores[f'flawed_mod_score_{suffix}'] == -5
+    assert scores['flawed_metric_No PFI'] == 'mae'
+    assert scores['flawed_metric_PFI'] == 'r2'
+
+
+@pytest.mark.parametrize(('problem_type', 'objective'), [('reg', 'r2'), ('clas', 'mcc')])
+def test_negative_legacy_metrics_keep_the_degradation_direction(problem_type, objective):
+    lines = _legacy_log(problem_type, objective, 'No PFI', cv_score=-.8)
+    scores = get_verify_scores(lines, 'No PFI', problem_type, _boundary_scores('No PFI'))
+    assert scores['failed_tests_No PFI'] == (2 if problem_type == 'reg' else 1)
+    assert scores['unclear_tests_No PFI'] == 1
+    assert scores['flawed_mod_score_No PFI'] == (-5 if problem_type == 'reg' else -3)
+
+
+@pytest.mark.parametrize('objective', ['rmse', 'mae', 'r2'])
+def test_legacy_cluster_warnings_are_recognized(tmp_path, monkeypatch, objective):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / 'PREDICT').mkdir()
+    (tmp_path / 'PREDICT/PREDICT_data.dat').write_text('', encoding='utf-8')
+    renderer = object.__new__(report)
+    renderer.model_suffix = ''
+    lines = _legacy_log('reg', objective, 'PFI')
+    warnings = renderer.get_warning_lines('reg', lines)
+    assert warnings['cluster_test_failed_PFI'] is True
+    assert warnings['cluster_test_failed_No PFI'] is False

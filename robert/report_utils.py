@@ -686,7 +686,8 @@ def adv_flawed(suffix,data_score,spacing,pred_type):
 
     # adds a bit more space if there is no test set
     score_adv_flawed = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
-    degradation = 'RMSE increase' if pred_type == 'reg' else 'MCC decrease'
+    metric = data_score.get(f'flawed_metric_{suffix}', 'rmse' if pred_type == 'reg' else 'mcc')
+    degradation = f'{metric.upper()} ' + ('increase' if metric in ('rmse', 'mae') else 'decrease')
     info = score_info_icon(f'Scoring from {min_score} to 0<br>Penalty per applicable test, from the {degradation} vs the original CV:'
                            f'<br>0 if ≥ 45%, -1 at 30%, -2 if ≤ 15% (linear).')
     column = f"""
@@ -1278,7 +1279,12 @@ def get_verify_scores(dat_verify,suffix,pred_type,data_score):
         
         if start_data:
             error_keyword = "rmse" if pred_type.lower() == 'reg' else "mcc"
-            if f"Original {error_keyword.upper()} (" in line:
+            # Older VERIFY logs used the optimization objective for the flawed-model
+            # tests. Recognize those too; sorted-CV assessment still uses RMSE/MCC.
+            metrics = ('rmse', 'mae', 'r2') if pred_type.lower() == 'reg' else ('mcc', 'acc', 'f1')
+            metric = next((name for name in metrics if f'Original {name.upper()} (' in line), None)
+            if metric is not None:
+                data_score[f'flawed_metric_{suffix}'] = metric
                 failed_threshold = int(line.split('threshold')[0].split()[-3].replace('%',''))
                 unclear_threshold = int(line.split('threshold')[0].split()[-1].replace('%',''))
                 for j in range(i+1,i+5): # y-mean, y-shuffle, onehot and cluster tests
@@ -1298,9 +1304,9 @@ def get_verify_scores(dat_verify,suffix,pred_type,data_score):
                     error_difference = float(dat_verify[j].split(f'% difference.')[0].split()[-1])
                     threshold_gap = unclear_threshold - failed_threshold
                     zero_penalty_threshold = unclear_threshold + threshold_gap
-                    # RMSE increases when a VERIFY test degrades, while MCC decreases.
+                    # Errors increase when a VERIFY test degrades; R2/MCC/ACC/F1 decrease.
                     # Convert both to a positive degradation direction before scoring.
-                    degradation_difference = error_difference if pred_type.lower() == 'reg' else -error_difference
+                    degradation_difference = error_difference if metric in ('rmse', 'mae') else -error_difference
                     flawed_score += max(-2, min(0, (degradation_difference - zero_penalty_threshold)/threshold_gap))
                     flawed_score = convert_2_decimal(flawed_score)
                     if 'FAILED' in dat_verify[j]:
