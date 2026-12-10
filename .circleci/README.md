@@ -13,6 +13,22 @@ Before enabling these jobs:
 5. Restrict the context to this CircleCI project. Add the expression restriction `pipeline.git.branch == "master" and not job.ssh.enabled` so other branches and SSH reruns cannot access the token.
 
 To release, change `ROBERT_VERSION` in `robert/_version.py` to a version higher than the one on `master` and merge the PR after its required check passes. The resulting `master` pipeline publishes the final version if it is also newer than the versions on PyPI. If PyPI cannot be queried, the release job fails without uploading. If the token or context is missing, the release job cannot publish.
+## EasyRob installer build
+
+After PyPI accepts the upload, CircleCI passes the version from the published
+wheel to the **Build desktop installers** workflow on `TheAlegreGroup/easyROB`
+using its `robert_version` input. The workflow builds EasyRob and CheckML
+installers for Windows, Linux, and macOS.
+
+Create an `easyrob-dispatch` context in CircleCI and set
+`EASYROB_DISPATCH_TOKEN` to a fine-grained GitHub token with **Actions: Read and
+write** access to `TheAlegreGroup/easyROB`. Restrict the context to this CircleCI
+project and use the expression restriction
+`pipeline.git.branch == "master" and not job.ssh.enabled`.
+
+If the dispatch job fails after PyPI publication, use **Rerun workflow from
+failed** in CircleCI to retry the dispatch without re-uploading to PyPI.
+
 ## Tests and coverage
 
 The active Linux workflow has two test jobs. `build-and-test-core` runs the scientific workflows on three parallel nodes. `build-and-test-gui` runs fast tests, the classic GUI and bot suites, the remaining `tests/test_*.py` files, all `robert/gui_easyrob/test_*.py` files, and a separate Chromium smoke process for the local web dashboard. The GUI job uses Xvfb and checks that Qt and WeasyPrint can render before the tests start.

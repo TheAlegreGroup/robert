@@ -556,6 +556,67 @@ jobs:
             python -m build
             python -m twine check dist/*
             TWINE_USERNAME=__token__ python -m twine upload --non-interactive dist/*
+            mkdir -p release-metadata
+            python - <<'PY'
+            from pathlib import Path
+
+            from packaging.utils import parse_wheel_filename
+
+            wheel, = Path("dist").glob("*.whl")
+            _, version, _, _ = parse_wheel_filename(wheel.name)
+            Path("release-metadata/robert-version.txt").write_text(f"{version}\n", encoding="utf-8")
+            PY
+      - persist_to_workspace:
+          root: .
+          paths:
+            - release-metadata
+
+  dispatch-easyrob:
+    docker:
+      - image: cimg/python:3.12
+    steps:
+      - attach_workspace:
+          at: /tmp/robert-release
+      - run:
+          name: Build EasyRob installers for the published ROBERT version
+          command: |
+            python - <<'PY'
+            import json
+            import os
+            import re
+            from pathlib import Path
+            from urllib.error import HTTPError, URLError
+            from urllib.request import Request, urlopen
+
+            token = os.environ.get("EASYROB_DISPATCH_TOKEN")
+            if not token:
+                raise SystemExit("Set EASYROB_DISPATCH_TOKEN in the easyrob-dispatch CircleCI context.")
+
+            version = Path("/tmp/robert-release/release-metadata/robert-version.txt").read_text(
+                encoding="utf-8"
+            ).strip()
+            if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version):
+                raise SystemExit(f"EasyRob requires a numeric ROBERT release version, got {version!r}.")
+
+            request = Request(
+                "https://api.github.com/repos/TheAlegreGroup/easyROB/actions/workflows/build-installers.yml/dispatches",
+                data=json.dumps({"ref": "main", "inputs": {"robert_version": version}}).encode("utf-8"),
+                headers={
+                    "Accept": "application/vnd.github+json",
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json",
+                    "X-GitHub-Api-Version": "2026-03-10",
+                },
+                method="POST",
+            )
+            try:
+                with urlopen(request, timeout=30):
+                    print(f"Requested the EasyRob installer build for ROBERT {version}.")
+            except HTTPError as error:
+                raise SystemExit(f"GitHub rejected the EasyRob dispatch (HTTP {error.code}).") from None
+            except URLError as error:
+                raise SystemExit(f"Could not reach GitHub to dispatch EasyRob ({error.reason}).") from None
+            PY
 
   check-pr-version:
     docker:
@@ -590,3 +651,8 @@ workflows:
             - coverage-gate
           filters: pipeline.git.branch == "master" and pipeline.event.name == "push"
           serial-group: << pipeline.project.slug >>/pypi-publish
+      - dispatch-easyrob:
+          context: easyrob-dispatch
+          requires:
+            - publish-to-pypi
+          filters: pipeline.git.branch == "master" and pipeline.event.name == "push"
