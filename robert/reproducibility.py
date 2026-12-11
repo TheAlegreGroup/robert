@@ -50,8 +50,9 @@ def reproducible(function):
     def run(*args, **kwargs):
         import matplotlib as mpl
         from threadpoolctl import threadpool_info, threadpool_limits
+        from robert._parallel import execution_scope
 
-        with _WORKFLOW_LOCK:
+        with _WORKFLOW_LOCK, execution_scope():
             with threadpool_limits(limits=1):
                 validate_openblas_kernel(threadpool_info())
                 # Preserve the caller's backend and interactive mode while making
@@ -85,6 +86,7 @@ def write_runtime_manifest(args, module):
         'packages': packages, 'threadpools': threadpool_info(),
         'requested_openblas_coretype': os.environ.get('ROBERT_OPENBLAS_CORETYPE'),
         'seed': args.seed, 'kfold': args.kfold, 'repeat_kfolds': args.repeat_kfolds,
+        'ml_workers': getattr(args, 'ml_workers', 1),
         'input_sha256': hashlib.sha256(csv_path.read_bytes()).hexdigest()
                         if csv_path is not None and csv_path.is_file() else None,
         'source_sha256': {p.name: hashlib.sha256(p.read_bytes()).hexdigest()

@@ -244,6 +244,7 @@ def command_line_args(exe_type,sys_args):
         'pfi_epochs',
         'epochs',
         'nprocs',
+        'ml_workers',
         'pfi_max',
         'kfold',
         'repeat_kfolds',
@@ -496,6 +497,9 @@ def load_variables(kwargs, robert_module):
     txt_yaml = ""
     if self.varfile is not None:
         self, txt_yaml = load_from_yaml(self)
+
+    from robert._parallel import validate_workers
+    self.ml_workers = validate_workers(self.ml_workers)
 
     # CHECKML always scores exactly one, user-provided model - GENERATE never runs for it, so
     # it never stages a GENERATE/All_models folder (see stage_all_models() in

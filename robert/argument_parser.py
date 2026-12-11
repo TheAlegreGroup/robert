@@ -50,6 +50,7 @@ var_dict = {
     "smiles_column": "",
     "time_column": "",
     "nprocs": 8,
+    "ml_workers": 1,
     "error_type" : "rmse",
     "pfi_epochs" : 5,
     "pfi_threshold" : 0.2,
