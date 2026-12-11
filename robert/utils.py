@@ -2764,8 +2764,9 @@ def sorted_kfold_cv(loaded_model,model_data,Xy_data,error_labels,include_test=Fa
             Xy_data[f'{error2}_train_sorted_CV'].append(f1_fold)
             Xy_data[f'{error3}_train_sorted_CV'].append(mcc_fold)
 
-        # Measure fold stability by difference between best and worst fold
-        Xy_data[f'{model_data["error_type"]}_up_bottom'] = np.mean(np.abs(Xy_data[f'{model_data["error_type"]}_train_sorted_CV']))
+        # Mean classification performance, retaining MCC's direction. Absolute
+        # values would reward inverse association; this is not a stability score.
+        Xy_data[f'{model_data["error_type"]}_up_bottom'] = np.mean(Xy_data[f'{model_data["error_type"]}_train_sorted_CV'])
 
     return Xy_data
 

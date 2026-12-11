@@ -46,6 +46,15 @@ Users can choose between different modes for data splitting using the "split" op
 
 This module is designed to handle both regression and classification problems, optimizing either the RMSE (regression) or MCC (classification) during the hyperoptimization process. The objective function averages the error of the 10x 5-fold CV and the error of a sorted CV (in regression, the worse of the folds with the lowest and highest y values), so models that only work in the middle of the y range are penalized. Users can adjust the error type for optimization with the "error_type" keyword, which offers the following options: RMSE, MAE, and R2 for regression tasks, and Matthew's correlation coefficient (MCC), F1 score, and accuracy for classification tasks.
 
+For classification, the sorted-CV contribution is the arithmetic mean of the
+signed fold scores. MCC ranges from -1 (inverse association) through 0 to +1
+(perfect agreement); a negative fold score stays negative during optimization.
+For example, five MCC scores of -1 contribute -1, not +1. The combined objective
+averages the repeated-CV score and this sorted-fold mean, and higher is better.
+This term measures performance, not fold stability. Accuracy and F1 keep their
+usual nonnegative scores. Existing saved results are unchanged; rerun GENERATE
+to apply the correction to model selection.
+
 * [1] `Scikit-learn: Machine Learning in Python <https://jmlr.csail.mit.edu/papers/v12/pedregosa11a.html>`__
 * [2] `Bayesian Optimization: Open source constrained global optimization tool for Python <https://github.com/bayesian-optimization/BayesianOptimization>`
 
