@@ -851,6 +851,7 @@ def correlation_filter(self, csv_df):
         txt_corr += '\no  Correlation filter disabled'
 
     descriptors_drop = []
+    r2_with_y = {}
     txt_corr += f'\n   Excluded descriptors:'
     
     # First pass: remove constant descriptors and those with low correlation to y
@@ -867,6 +868,7 @@ def correlation_filter(self, csv_df):
                 # Calculate correlation with y for remaining descriptors
                 res_y = stats.linregress(csv_df[column],csv_df[self.args.y])
                 rsquared_y = res_y.rvalue**2
+                r2_with_y[column] = rsquared_y
                 if rsquared_y < self.args.thres_y:
                     descriptors_drop.append(column)
                     txt_corr += f'\n   - {column}: R**2 = {rsquared_y:.2} with the {self.args.y} values'
@@ -886,12 +888,13 @@ def correlation_filter(self, csv_df):
         corr_matrix = csv_df_X_filtered.corr().abs()
         corr_matrix_r2 = corr_matrix ** 2
         upper = corr_matrix_r2.where(np.triu(np.ones(corr_matrix_r2.shape), k=1).astype(bool))
+        upper_rounded = upper.round(10)
         
         # Calculate R2 of each descriptor with y (for deciding which one to drop)
-        r2_with_y = {}
         for col in csv_df_X_filtered.columns:
-            res_y = stats.linregress(csv_df_filtered[col], csv_df_filtered[self.args.y])
-            r2_with_y[col] = res_y.rvalue**2
+            if col not in r2_with_y:
+                res_y = stats.linregress(csv_df_filtered[col], csv_df_filtered[self.args.y])
+                r2_with_y[col] = res_y.rvalue**2
         
         # Iteratively remove the most correlated descriptors
         while True:
@@ -901,7 +904,6 @@ def correlation_filter(self, csv_df):
                 break
             
             # Get ALL pairs with maximum correlation, round to avoid floating point issues
-            upper_rounded = upper.round(10)
             max_r2_rounded = upper_rounded.max().max()
             row_idx, col_idx = np.where(upper_rounded == max_r2_rounded)
             
@@ -929,6 +931,7 @@ def correlation_filter(self, csv_df):
             txt_corr += f'\n   - {drop_col} removed (R2 = {max_r2:.2f} with {keep_col}), kept more predictive descriptor'
             
             upper = upper.drop(index=drop_col, columns=drop_col)
+            upper_rounded = upper_rounded.drop(index=drop_col, columns=drop_col)
             del r2_with_y[drop_col]
 
         # Collect all descriptors that were removed
@@ -1036,7 +1039,8 @@ def correlation_filter(self, csv_df):
                 # Linear models use coefficients; tree models use feature importances.
                 # Set step=1 for most stable/deterministic feature elimination
                 selector = RFECV(estimator, scoring=scoring, min_features_to_select=2, cv=cv_model, step=1, n_jobs=1)
-                selector.fit(X_scaled_df, y_df)
+                from robert._curation_execution import fit_rfecv
+                fit_rfecv(selector, X_scaled_df, y_df, getattr(self.args, 'ml_workers', 1))
                 
                 # Get selected features
                 selected_mask = selector.support_

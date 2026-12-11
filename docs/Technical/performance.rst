@@ -65,3 +65,9 @@ the generic explainer. Unsupported models keep the generic fallback. Supplied
 classifiers still explain hard class predictions: switching to probabilities or
 logits would change the explanation and is not an efficiency-only substitution.
 ROBERT's existing RF/GB/MVL short-code explanation policies stay unchanged.
+
+For wide tables, CURATE uses the same worker budget for RFECV's independent
+folds through sklearn/joblib's process backend, with one inner thread. Its
+one-feature elimination step, repeated stratified classification folds, scoring
+and tie handling remain unchanged. Correlation filtering reuses target
+correlations and rounded matrices without changing its thresholds.
