@@ -114,6 +114,14 @@ Classification: familiar and unusual observations
       ``repeat_kfolds``. The leverage component is a descriptor-tail stress test,
       rather than five folds obtained by binning leverage ranks.
 
+      All classification CV, including RFECV and PFI feature selection, uses
+      stratified folds. ROBERT checks the actual training pool after the internal
+      test split: every class needs at least ``kfold`` observations. Regression
+      needs at least ``kfold`` rows. If a pool is too small, the error explains
+      which count is limiting; reduce ``kfold`` (minimum 2), reduce the test
+      fraction, or add data. Folds are never silently reduced. Feature selection
+      also checks the pool it evaluates, which can differ from the final pool.
+
       GENERATE freezes a common curated descriptor reference before screening.
       The existing internal train/test splitting procedure is unchanged. Leverage
       geometry uses only training+validation rows; the reference columns are

@@ -17,7 +17,7 @@ import pandas as pd
 from sklearn.base import BaseEstimator, clone
 from sklearn.dummy import DummyClassifier
 from sklearn.metrics import r2_score
-from sklearn.model_selection import KFold, StratifiedKFold
+from robert._cv import make_cv, validate_cv
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.utils import ClassifierTags, RegressorTags
@@ -418,10 +418,11 @@ class RobertModel(BaseEstimator):
         data = self.model_data_
         models = []
         repeats, folds = int(data['repeat_kfolds']), int(data['kfold'])
+        validate_cv(self._training_y_, self.problem_type_, folds, repeats, context='API training pool')
         oof = np.empty((len(self._training_y_), repeats))
         for repeat in range(repeats):
-            kind = StratifiedKFold if self.problem_type_ == 'clas' else KFold
-            cv = kind(folds, shuffle=True, random_state=repeat)
+            cv = make_cv(self._training_y_, self.problem_type_, folds,
+                         random_state=repeat, context='API training pool')
             for train, valid in cv.split(self._training_X_, self._training_y_):
                 model = clone(self.estimator_)
                 try:

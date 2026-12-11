@@ -54,7 +54,8 @@ from sklearn.neural_network import MLPRegressor, MLPClassifier
 from sklearn.linear_model import LinearRegression, Ridge, LogisticRegression
 from sklearn.impute import KNNImputer
 from sklearn.base import clone
-from sklearn.model_selection import train_test_split, cross_val_score, StratifiedShuffleSplit, RepeatedKFold, KFold, StratifiedKFold
+from sklearn.model_selection import train_test_split, cross_val_score, StratifiedShuffleSplit
+from robert._cv import make_cv, validate_cv
 from sklearn.cluster import KMeans
 from sklearn.inspection import permutation_importance
 from sklearn.exceptions import ConvergenceWarning
@@ -955,7 +956,9 @@ def correlation_filter(self, csv_df):
             estimator = load_model(self, model, **rfecv_params)
 
             # Repeated kfold-CV type
-            cv_model = RepeatedKFold(n_splits=self.args.kfold, n_repeats=self.args.repeat_kfolds, random_state=self.args.seed)
+            cv_model = make_cv(y_df, self.args.type, self.args.kfold,
+                               repeats=self.args.repeat_kfolds, random_state=self.args.seed,
+                               context='CURATE feature-selection pool')
 
             # Select scoring function for RFECV analysis based on the error type
             scoring = get_scoring_key(self.args.type,self.args.error_type)
@@ -1389,33 +1392,6 @@ def check_clas_problem(self,csv_df):
             )
             self.args.log.write(f'\no  Classification labels converted: {mapping_txt}')
             self.args.log.write(f'   Original labels will be restored in output files')
-
-        # Check that each class has at least 5 points
-        class_counts = csv_df[self.args.y].value_counts()
-        min_class_count = class_counts.min()
-        min_class_label = class_counts.idxmin()
-        
-        if min_class_count < 5:
-            # Get original label if available
-            if hasattr(self.args, 'class_mapping_reverse') and min_class_label in self.args.class_mapping_reverse:
-                original_label = self.args.class_mapping_reverse[min_class_label]
-            else:
-                original_label = min_class_label
-
-            class_dist = {}
-            for class_label, count in class_counts.items():
-                if hasattr(self.args, 'class_mapping_reverse') and class_label in self.args.class_mapping_reverse:
-                    original_count_label = self.args.class_mapping_reverse[class_label]
-                else:
-                    original_count_label = class_label
-                class_dist[str(original_count_label)] = int(count)
-            
-            self.args.log.write(f'\nx  Insufficient data for classification! One of the classes has only {min_class_count} datapoints (class "{original_label}")')
-            self.args.log.write(f'   Each class must have at least 5 datapoints to ensure robust train/validation/test splits')
-            self.args.log.write(f'   Current distribution: {class_dist}')
-            self.args.log.write(f'   Please add more datapoints for the minority class or consider a different approach')
-            self.args.log.finalize()
-            raise RobertError()
 
     return self
     
@@ -2617,13 +2593,6 @@ def kfold_cv(y_global,y_pred_global,
     Uses StratifiedKFold for classification problems to maintain class distribution
     '''
 
-    # load CV scheme
-    if model_data['type'].lower() == 'clas':
-        # Use StratifiedKFold for classification to maintain class distribution
-        cv = StratifiedKFold(n_splits=int(model_data['kfold']), shuffle=shuffle, random_state=random_state)
-    else:
-        cv = KFold(n_splits=int(model_data['kfold']), shuffle=shuffle, random_state=random_state)
-
     # # load Xy values and sort using y_train as the sorting reference
     if kfold_cv_type == 'sorted':
         X_init,y_init = sort_n_load(Xy_data,include_test=include_test) # do not use, currently it doesn't sort indices for X_train as well
@@ -2644,6 +2613,10 @@ def kfold_cv(y_global,y_pred_global,
             has_test = len(X_test) > 0
             if 'X_external_scaled' in Xy_data:
                 X_external = np.array(Xy_data['X_external_scaled'])
+
+    cv = make_cv(y_init, model_data['type'], int(model_data['kfold']),
+                 shuffle=shuffle, random_state=random_state,
+                 context=f'{kfold_cv_type.capitalize()} CV pool')
 
     ix_training, ix_valid = [], []
     # Loop through each fold and append the training & test indices to the empty lists above
@@ -3314,8 +3287,10 @@ def scoring_n_score(self,model_data,Xy_data,loaded_model):
 
     error_type = model_data['error_type'].lower()
     scoring = get_scoring_key(model_data['type'],error_type)
-    cv_model = RepeatedKFold(n_splits=self.args.kfold, n_repeats=self.args.repeat_kfolds, random_state=self.args.seed)
-    score_model = cross_val_score(estimator = loaded_model, X=Xy_data['X_train_scaled'], y=Xy_data['y_train'],scoring=scoring, cv =cv_model)
+    cv_model = make_cv(Xy_data['y_train'], model_data['type'], self.args.kfold,
+                       repeats=self.args.repeat_kfolds, random_state=self.args.seed,
+                       context='PFI training pool')
+    score_model = cross_val_score(estimator = loaded_model, X=Xy_data['X_train_scaled'], y=Xy_data['y_train'],scoring=scoring, cv=cv_model, error_score='raise')
     score_model = score_model.mean()
 
     if model_data['error_type'].lower() in ['rmse','mae']:
@@ -4400,6 +4375,9 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
 
     # load predefined sets and save the info in Xy data
     Xy_data = Xy_split(csv_df,csv_X,X_scaled_df,csv_y,csv_external_df,csv_X_external,X_scaled_external_df,csv_y_external,test_points,column_names)
+
+    validate_cv(Xy_data['y_train'], self.args.type, self.args.kfold,
+                self.args.repeat_kfolds, context='Training pool after the test split')
 
     # also store the descriptors used (the labels disappear after test_select() )
     Xy_data['X_descriptors'] = csv_X.columns.tolist()
