@@ -58,6 +58,7 @@ from sklearn.base import clone
 from sklearn.model_selection import train_test_split, cross_val_score, StratifiedShuffleSplit
 from robert._cv import make_cv, validate_cv
 from robert._csv import read_csv, csv_header, csv_delimiter
+from robert._metrics import finite_metric
 from sklearn.cluster import KMeans
 from sklearn.inspection import permutation_importance
 from sklearn.exceptions import ConvergenceWarning
@@ -2500,6 +2501,9 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False):
             return Xy_data
 
         # Return negative score for MAE/RMSE in BO
+        if not finite_metric(combined_score):
+            raise RobertError(f"The combined {model_data['error_type'].upper()} objective is nonfinite. "
+                              'Check the target values and CV pool; this candidate cannot be ranked.')
         if model_data["error_type"].lower() in ['mae', 'rmse']:
             return -combined_score
         else:

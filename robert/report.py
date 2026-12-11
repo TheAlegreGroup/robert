@@ -31,6 +31,7 @@ import math
 import platform
 import pandas as pd
 from pathlib import Path
+from robert._metrics import finite_metric
 from robert.utils import (load_variables,
     pd_to_dict,
     create_score_heatmap,
@@ -326,9 +327,10 @@ class report:
                     rmse_low = data_score_pre.get(f'scaled_rmse_low_{suffix}')
                     rmse_high = data_score_pre.get(f'scaled_rmse_high_{suffix}')
                     rmse_bound = (rmse_low+rmse_high)/2 if rmse_low is not None and rmse_high is not None else None
+                    available = data_score_pre.get(f'score_available_{suffix}', True)
                     model_scores[suffix][score_model_name] = (
-                        data_score_pre.get(f'interp_score_{suffix}'),
-                        data_score_pre.get(f'extrap_score_{suffix}'),
+                        data_score_pre.get(f'interp_score_{suffix}') if available else None,
+                        data_score_pre.get(f'extrap_score_{suffix}') if available else None,
                         data_score_pre.get(f'scaled_rmse_cv_{suffix}'),
                         rmse_bound,
                     )
@@ -461,14 +463,18 @@ class report:
         tuples (previously risked drifting out of sync if one tuple's shape ever changed
         without mirroring the index shift in the other). items: list of
         (key, interp, bound, rmse_cv, rmse_bound) tuples, always in this order regardless of
-        caller. Returns the single best tuple.
+        caller. Returns the single best tuple, or None if no primary score is finite.
         """
+        eligible = [item for item in items if finite_metric(item[primary_idx])]
+        if not eligible:
+            return None
+
         def sort_key(item):
-            primary = item[primary_idx] if item[primary_idx] is not None else -1
-            secondary = item[secondary_idx] if item[secondary_idx] is not None else -1
-            rmse = item[rmse_idx] if item[rmse_idx] is not None else float('inf')
+            primary = item[primary_idx]
+            secondary = item[secondary_idx] if finite_metric(item[secondary_idx]) else -1
+            rmse = item[rmse_idx] if finite_metric(item[rmse_idx]) else float('inf')
             return (-primary,-secondary,rmse)
-        return sorted(items, key=sort_key)[0]
+        return sorted(eligible, key=sort_key)[0]
 
 
     # A candidate whose displayed integer tier is below this is "Very weak" on ROBERT's own
@@ -490,10 +496,11 @@ class report:
         score at all, so the floor never applies there - callers route that case straight to
         _pick_best_model() instead of calling this.
         """
-        survivors = [item for item in items
-                     if item[1] is not None and round_checkml_score(item[1]) >= self.OVERALL_FLOOR
-                     and item[2] is not None and round_checkml_score(item[2]) >= self.OVERALL_FLOOR]
-        pool = survivors if survivors else items
+        eligible = [item for item in items if finite_metric(item[1]) and finite_metric(item[2])]
+        survivors = [item for item in eligible
+                     if round_checkml_score(item[1]) >= self.OVERALL_FLOOR
+                     and round_checkml_score(item[2]) >= self.OVERALL_FLOOR]
+        pool = survivors if survivors else eligible
         return self._pick_best_model(pool,1,2,3)
 
 
@@ -521,18 +528,21 @@ class report:
         # Boundary robustness isn't defined in classification, so Interpolation decides alone
         # (no floor to apply - there's nothing to disqualify a candidate on)
         if self.all_models_clas:
-            best_pdf = self._pick_best_model(candidates,1,2,3)[0]
+            best = self._pick_best_model(candidates,1,2,3)
         else:
-            best_pdf = self._pick_best_overall(candidates)[0]
+            best = self._pick_best_overall(candidates)
 
         dest_dir = Path('REPORT_models')
         dest_dir.mkdir(exist_ok=True)
         for pdf_name,*_ in candidates:
             shutil.move(pdf_name, str(dest_dir / pdf_name))
 
-        shutil.copy(str(dest_dir / best_pdf), best_pdf)
-
         print(f'\no  All {len(candidates)} model PDFs were moved to REPORT_models/')
+        if best is None:
+            print('o  No best overall model selected: all candidate scores are unavailable.')
+            return
+        best_pdf = best[0]
+        shutil.copy(str(dest_dir / best_pdf), best_pdf)
         print(f'o  {best_pdf} (best overall model) was kept in the working directory')
 
 
@@ -628,7 +638,9 @@ class report:
         explain_override = None
         if not score_available:
             reason = data_score.get(f'score_unavailable_reason_{suffix}')
-            if reason == 'cv':
+            if reason == 'nonfinite_metrics':
+                reason_txt = 'one or more required metrics are nonfinite or undefined; this model is excluded from score rankings'
+            elif reason == 'cv':
                 cv_type = data_score.get(f'cv_type_{suffix}', '')
                 reason_txt = f"this model used {cv_type} instead of the standard 10x repeated 5-fold CV the CheckML score was calibrated for. If you want a score, use the default --kfold 5 --repeat_kfolds 10"
             elif reason == 'user_set':
@@ -661,7 +673,7 @@ class report:
             score_val = data_score.get(f'{score_key}_{suffix}', 0)
             # Only integer score_N.jpg icons exist. Use the same half-up integer tier for the
             # icon, assessment phrase, model-selection floor, and CheckML app display.
-            score_icon = round_checkml_score(score_val)
+            score_icon = round_checkml_score(score_val) if finite_metric(score_val) else 0
             icon_name = f'score_{score_icon}' if score_available else f'score_gray_{score_icon}'
             # The original half-page score image renders at 234.9pt = 313.2 CSS px.
             # Keep that fixed size while the right-column text wrapper has its 10px inset.
@@ -802,9 +814,9 @@ class report:
         text_style = 'display:inline-block; width:232px; vertical-align:middle;'
         first_text_style = f'{text_style} margin-top:3px;'
         score_line_style = 'display:block; margin-top:4px;'
-        score_high_badge = round_checkml_score(score_high)
-        score_low_badge = round_checkml_score(score_low)
-        score_leverage_badge = round_checkml_score(score_leverage)
+        score_high_badge = round_checkml_score(score_high) if finite_metric(score_high) else 0
+        score_low_badge = round_checkml_score(score_low) if finite_metric(score_low) else 0
+        score_leverage_badge = round_checkml_score(score_leverage) if finite_metric(score_leverage) else 0
         # same "N/A" + muted bar as the rest of the report when the score isn't calibrated for
         # this run (non-standard CV/test/split, see print_score()) - there are no gray versions
         # of the 0-4 bars, so the bars are faded instead
@@ -1109,7 +1121,8 @@ class report:
             # components: (label, score key) on the 0-2 scale, or (label, score key, maximum)
             components = [(item[0], item[1], item[2] if len(item) > 2 else 2) for item in components]
             labels = [label for label,_,_ in components]
-            raw_values = [float(data_score.get(score_key,0) or 0) for _,score_key,_ in components]
+            raw_values = [float(data_score[score_key]) if finite_metric(data_score.get(score_key)) else 0.
+                          for _,score_key,_ in components]
             flawed_score_key = f'flawed_mod_score_{suffix}'
             # Bars on a common 0-2 axis (each component scaled to its own maximum). The
             # flawed-model component can be negative: keep its bar pinned at zero, while
@@ -1187,7 +1200,8 @@ class report:
                 color = bar_colour(colour_value, score_key == flawed_score_key)
                 # minimum radius of 0.65 so the badges of small bars (e.g. several 0.0) don't
                 # pile up and overlap at the centre of the radar
-                ax.text(angle, max(value - 0.18, 0.65), f'{display_value:.1f}', ha='center', va='center',
+                value_label = f'{display_value:.1f}' if finite_metric(data_score.get(score_key, 0)) else 'N/A'
+                ax.text(angle, max(value - 0.18, 0.65), value_label, ha='center', va='center',
                         fontsize=value_font_size, color='#0f172a', zorder=6,
                         bbox=dict(boxstyle='round,pad=0.2', facecolor=color,
                                   edgecolor='black', linewidth=0.4))
@@ -1761,7 +1775,9 @@ For more information about the warnings and suggestions to fix them, please chec
                 continue
             try:
                 params_df = pd.read_csv(csv_file, encoding='utf-8')
-                model_errors[str(params_df['model'][0]).upper()] = float(params_df[f'combined_{error_type}'][0])
+                value = float(params_df[f'combined_{error_type}'][0])
+                if finite_metric(value):
+                    model_errors[str(params_df['model'][0]).upper()] = value
             except (KeyError, IndexError, ValueError, pd.errors.EmptyDataError):
                 continue
         if base_code not in model_errors or model_name.upper() not in model_errors:
@@ -2338,7 +2354,9 @@ For more information about the warnings and suggestions to fix them, please chec
             try:
                 params_df = pd.read_csv(csv_file, encoding='utf-8')
                 model_name = str(params_df['model'][0]).upper()
-                model_errors[model_name] = params_df[f'combined_{error_type}'][0]
+                value = params_df[f'combined_{error_type}'][0]
+                if finite_metric(value):
+                    model_errors[model_name] = value
             except (KeyError, IndexError, pd.errors.EmptyDataError):
                 continue
 
@@ -2373,11 +2391,17 @@ For more information about the warnings and suggestions to fix them, please chec
 
         # Boundary robustness isn't defined in classification, so only Interpolation is ranked
         if self.all_models_clas:
-            best_model = self._pick_best_model(items,1,2,3)[0]
+            best = self._pick_best_model(items,1,2,3)
+            if best is None:
+                return '<p>Best overall model unavailable: no model has a finite available score.</p>'
+            best_model = best[0]
             return (f'<p style="margin-top: 10px; margin-bottom: 0px; font-size: 12.5px;"><i>'
                     f'Best overall model: <b>{best_model}</b></i></p>')
 
-        best_model,interp_val,bound_val,*_ = self._pick_best_overall(items)
+        best = self._pick_best_overall(items)
+        if best is None:
+            return '<p>Best overall model unavailable: no model has finite available scores on both axes.</p>'
+        best_model,interp_val,bound_val,*_ = best
 
         return (f'<p style="margin-top: 10px; margin-bottom: 0px; font-size: 12.5px;"><i>'
                 f'Best overall model: <b>{best_model}</b> (Interpolation {interp_val}, Boundary robustness {bound_val})'
@@ -2409,6 +2433,7 @@ For more information about the warnings and suggestions to fix them, please chec
             csv_df = pd.DataFrame(
                 {model: [model_scores_suffix[model][score_idx]] for model in model_cols},
                 index=[label],
+                dtype=float,
             )
             _ = create_score_heatmap(csv_df, save_dir / f'{file_name}_{suffix_title}.png')
 

@@ -56,6 +56,13 @@ CheckML score
         or usefulness; their interpretation depends on the intended application. Review the underlying metrics
         and diagnostic alerts alongside the scores. Before interpreting a report, read the protocol and scoring
         details in this documentation carefully.
+      * **Undefined metrics do not receive a favorable score.** If a required
+        metric is NaN or infinite, the report shows **Score not available** and
+        excludes the model from score rankings. Python/JSON results contain
+        ``score_available=False``, an unavailable reason and the affected metric
+        names; unavailable totals are ``None``/``null``. An infinite degradation
+        ratio from dividing a finite error by a perfect zero-error baseline is
+        handled separately as the worst ratio score.
 
       .. note::
 

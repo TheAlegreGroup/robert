@@ -9,6 +9,7 @@ import numpy as np
 import glob
 import json
 from pathlib import Path
+from robert._metrics import finite_metric
 from robert.utils import (
     load_params,
     PFI_filter,
@@ -228,7 +229,7 @@ def detect_best(folder):
         if not Path(file).name.endswith('_db.csv'):
             results_model = pd.read_csv(f'{file}', encoding='utf-8')
             training_error = results_model[f"combined_{results_model['error_type'][0]}"][0]
-            errors.append(training_error)
+            errors.append(training_error if finite_metric(training_error) else np.nan)
         else:
             errors.append(np.nan)
 

@@ -5,7 +5,7 @@ Results of a CHECKML run, for scripts and Jupyter notebooks.
 
     results_checkml = checkml(csv_name="checkml_example.csv", names="Name", y="Target_values")
 
-    results_checkml.score_interpolation        # 0-10, one decimal (None when not calibrated)
+    results_checkml.score_interpolation        # 0-10, one decimal (None when unavailable)
     results_checkml.score_boundary             # regression only
     results_checkml.subscores.flawed           # each bar of the PDF's radar plots
     results_checkml.cv_test                    # CV-Test Split Diagnostic, one row per check
@@ -99,7 +99,7 @@ class CheckMLResults:
     """One PDF's results (No PFI, or PFI when the descriptors were filtered)."""
     model_type: str = ''                  # 'reg' or 'clas'
     model: str = ''                       # i.e. 'MVL', 'RandomForestRegressor'
-    score_available: bool = True          # False: user-defined or non-standard split
+    score_available: bool = True          # False: nonstandard protocol or undefined metrics
     score_unavailable_reason: str | None = None
     score_interpolation: float | None = None
     score_boundary: float | None = None   # regression only
@@ -118,11 +118,17 @@ def build(data_score: dict, warnings_dict: dict, suffix: str, pred_type: str, mo
           pdf: str | None = None, robert_version: str = '') -> CheckMLResults:
     """Collect one PDF's results from REPORT's data_score and warnings dictionaries."""
     from robert.report import report
+    from robert._metrics import finite_metric
 
     def get(key):
         return data_score.get(f'{key}_{suffix}')
 
     available = bool(get('score_available') if get('score_available') is not None else True)
+    unavailable_reason = get('score_unavailable_reason')
+    if available and (not finite_metric(get('interp_score')) or
+                      pred_type == 'reg' and not finite_metric(get('extrap_score'))):
+        available = False
+        unavailable_reason = unavailable_reason or 'nonfinite_metrics'
     sub = {}
     for name, key in INTERPOLATION_SUBSCORES:
         if key is None:
@@ -140,7 +146,7 @@ def build(data_score: dict, warnings_dict: dict, suffix: str, pred_type: str, mo
 
     return CheckMLResults(
         model_type=pred_type, model=model, score_available=available,
-        score_unavailable_reason=get('score_unavailable_reason'),
+        score_unavailable_reason=unavailable_reason,
         score_interpolation=_one_decimal(get('interp_score')) if available else None,
         score_boundary=_one_decimal(get('extrap_score')) if available and pred_type == 'reg'
         else None,
