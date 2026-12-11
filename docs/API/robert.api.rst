@@ -305,6 +305,11 @@ chooses a model; you can then predict new rows using the **same original columns
       estimator. Leave ``workdir=None`` so each clone owns a temporary output
       directory. Do not share an explicit workdir across parallel fits.
       Fit/predict numerical contexts serialize calls within one Python process.
+      File-producing discovery runs in a separate Python process, so ``fit``
+      never changes your notebook/script's working directory. Predict remains
+      in memory. The child process adds startup overhead, and shared-workdir
+      concurrency remains unsupported. ``_robert_fit.log`` captures its output,
+      including errors if a worker fails.
       There is no need to add another scaler or categorical encoder ahead of
       raw inputs in a sklearn pipeline.
 
@@ -427,6 +432,14 @@ chooses a model; you can then predict new rows using the **same original columns
       Explicit output folders are not removed by ``cleanup``. Figures and
       reports are generated during fit; predict returns arrays for you to
       export. Matplotlib's backend and interactive mode are restored after fit.
+
+      Constructor and ``set_params`` typos raise ``ValueError``. Unknown
+      ``fit`` keywords raise ``TypeError`` even when their value is ``None``;
+      ``sample_weight=None`` is the one supported no-op for sklearn metadata
+      routing. Nonempty sample weights are rejected rather than ignored.
+      Invalid arguments are checked before starting discovery and do not clear
+      a previously fitted estimator. A failure during discovery clears fitted
+      state and preserves the previous completed output folders.
 
       .. rubric:: Fitted attributes
 

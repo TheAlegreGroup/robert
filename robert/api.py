@@ -31,6 +31,7 @@ from robert.predict import predict as predict_module
 from robert.report import report as report_module
 from robert.reproducibility import reproducible
 from robert._output import protected_workflow
+from robert._api_execution import run_discovery as _run_discovery
 from robert.utils import _apply_full_refit_split_conformal, load_model, load_params
 from robert.verify import verify
 
@@ -172,7 +173,7 @@ class RobertModel(BaseEstimator):
             if not isinstance(value, list) or any(not isinstance(col, str) for col in value):
                 raise ValueError(f'{name} must be a list of column names.')
         for name in ('auto_fill', 'auto_type', 'pfi_filter', 'corr_filter_x',
-                     'corr_filter_y', 'rfecv_filter', 'conformal_enable', 'all_models'):
+                     'corr_filter_y', 'rfecv_filter', 'conformal_enable', 'all_models', 'trust_artifacts'):
             if name in self._rob_kwargs and not isinstance(self._rob_kwargs[name], bool):
                 raise TypeError(f'{name} must be True or False, not a string or number.')
         if self.filter_mode == 'pfi' and self._rob_kwargs.get('pfi_filter', True) is False:
@@ -310,14 +311,19 @@ class RobertModel(BaseEstimator):
         """Discover a model and retain its fitted prediction state.
 
         X is a DataFrame or 2-D array; y is a 1-D target. A target Series must
-        have the same index as X. Unsupported nonempty fit arguments, including
-        sample weights, raise TypeError instead of being silently ignored.
+        have the same index as X. Unknown fit arguments raise TypeError, even
+        when None. Nonempty sample weights are unsupported; sample_weight=None
+        is accepted as an explicit sklearn routing no-op. Discovery runs in a
+        child process and never changes the caller's working directory.
         """
-        self._reset_fit()
         self._validate_options()
-        unsupported = [key for key, value in fit_params.items() if value is not None]
+        # sample_weight=None is sklearn metadata routing's explicit no-op. Unknown
+        # names are errors even with None; nonempty weights remain unsupported.
+        unsupported = [key for key, value in fit_params.items() if key != 'sample_weight' or value is not None]
         if unsupported:
             raise TypeError(f'Unsupported fit argument(s): {unsupported}. Sample weights are not supported.')
+        if names is not None and (not isinstance(names, str) or not names.strip()):
+            raise ValueError('names must be a nonempty column name or None.')
         frame, target, names_col = self._coerce_xy(X, y, names)
         original_columns = list(frame.columns)
         if names is None and self._user_names_col is None:
@@ -329,6 +335,7 @@ class RobertModel(BaseEstimator):
         predictors = [col for col in frame if col != names_col and col not in excluded]
         if not predictors:
             raise ValueError('X contains no predictor columns after ignoring metadata.')
+        self._reset_fit()
         train_frame = self._build_train_frame(frame, target)
         workdir = self._ensure_workdir()
         train_path = workdir / '_robert_train.csv'
@@ -338,18 +345,13 @@ class RobertModel(BaseEstimator):
         if self._seed_explicit is not None:
             base['seed'] = int(self._seed_explicit)
         try:
-            with _noninteractive_mpl(), _chdir(workdir):
-                curated = curate(csv_name=train_path.name, y=str(target.name), names=names_col, **base)
-                # The CLI full workflow also clears discard after CURATE removes those columns.
-                base['discard'] = []
-                generate(csv_name='', y='', **base)
-                verify(**base)
-                predict_module(**base)
-                if self.run_report:
-                    self.report_results_ = report_module(**base).results
-                encoder = curated.input_encoder_
-                self._retain_fitted_model(workdir, encoder)
-                self._fit_cv_models()
+            result = _run_discovery(workdir=workdir, train_path=train_path, target=str(target.name),
+                                    names=names_col, options=base, report=self.run_report)
+            if self.run_report:
+                self.report_results_ = result['report_results']
+            encoder = result['encoder']
+            self._retain_fitted_model(workdir, encoder)
+            self._fit_cv_models()
         except SystemExit as error:
             self._reset_fit()
             raise RuntimeError(f'ROBERT stopped before fit completed. See the module logs in {workdir}.') from error

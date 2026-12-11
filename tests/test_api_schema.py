@@ -228,7 +228,7 @@ def test_failed_refit_clears_state_and_restores_directory(fitted_array, tmp_path
     previous = Path.cwd()
     def stop(**kwargs):
         raise SystemExit(0)
-    monkeypatch.setattr(api, 'curate', stop)
+    monkeypatch.setattr(api, '_run_discovery', stop)
     with pytest.raises(RuntimeError, match='module logs'):
         model.fit(fitted_array[1], fitted_array[2])
     assert Path.cwd() == previous
