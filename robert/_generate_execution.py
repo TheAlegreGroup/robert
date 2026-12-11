@@ -12,6 +12,8 @@ class BufferedLog:
 
     def write(self, text):
         self.messages.append(text)
+        from robert._errors import last_diagnostic
+        last_diagnostic.set(text.strip())
 
     def finalize(self):
         pass

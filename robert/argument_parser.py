@@ -51,6 +51,8 @@ var_dict = {
     "time_column": "",
     "nprocs": 8,
     "ml_workers": 1,
+    "output_mode": "full",
+    "explanations": True,
     "error_type" : "rmse",
     "pfi_epochs" : 5,
     "pfi_threshold" : 0.2,

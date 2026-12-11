@@ -236,8 +236,10 @@ class verify:
                 # plot a bar graph with the results (kept with its title - the report crops
                 # the title out via a precisely-measured container height, see report.py's
                 # verify_height - but the saved PNG itself keeps the full title)
-                print_ver = plot_metrics(model_data,suffix_title,verify_metrics,verify_results,
+                from robert._presentation import figures_enabled
+                print_ver = (plot_metrics(model_data,suffix_title,verify_metrics,verify_results,
                                          destination=self.args.destination)
+                             if figures_enabled(self) else '')
 
                 # print and save results
                 _ = self.print_verify(results_print,verify_results,print_ver,model_data)

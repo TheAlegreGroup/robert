@@ -24,6 +24,11 @@ Input required
 
 This module uses a curated CSV (preferrably coming from a CURATE job).
 
+Use ``--ml_workers 2`` or ``4`` to optimize independent model families in parallel,
+with one numerical thread per job and ordered per-model summaries. Each model's
+adaptive BO sequence stays sequential. See :doc:`../Technical/performance` for
+worker controls and reproducibility details.
+
 Automated protocols
 +++++++++++++++++++
 

@@ -58,6 +58,7 @@ from sklearn.model_selection import train_test_split, cross_val_score, Stratifie
 from robert._cv import make_cv, validate_cv
 from robert._csv import read_csv, csv_header, csv_delimiter
 from robert._metrics import finite_metric
+from robert._presentation import figures_enabled, validate_presentation
 from robert._data_policy import HOLDOUTS, metadata_columns, metadata_holdout, validate_policy
 from sklearn.cluster import KMeans
 from sklearn.inspection import permutation_importance
@@ -330,6 +331,10 @@ o Required options:
 o Other common options:
 -----------------------
 
+  --ml_workers INT (default=1) : bounded outer ML jobs, with one numerical thread per job
+  --output_mode full or scores (default=full) : scores keeps numerical validation without figures/PDF
+  --explanations BOOL (default=True) : set False in scores mode to skip SHAP/PFI diagnostics
+
 * General:
   --csv_test "FILENAME.csv" (default="") : name of the CSV containing the external test set
   --discard "[COL1,COL2,etc]" (default=[]) : CSV columns that will be removed
@@ -499,6 +504,7 @@ def load_variables(kwargs, robert_module):
 
     from robert._parallel import validate_workers
     self.ml_workers = validate_workers(self.ml_workers)
+    validate_presentation(self)
 
     # CHECKML always scores exactly one, user-provided model - GENERATE never runs for it, so
     # it never stages a GENERATE/All_models folder (see stage_all_models() in
@@ -2475,7 +2481,7 @@ def _apply_full_refit_split_conformal(
     return Xy_data
 
 
-def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False):
+def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False,retain_models=False):
     '''
     Load model and calculate errors/precision and predicted values of the ML models
     '''
@@ -2483,17 +2489,19 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False):
     # set the parameters for the ML model and load it
     loaded_model = load_model(self, model_data['model'], **model_data['params'])
 
-    from robert._evaluation import retention_id
-    if getattr(self.args, '_api_retain', []) and retention_id(model_data) in self.args._api_retain:
+    from robert._evaluation import retention_id, repeatable
+    options = getattr(self, 'args', None)
+    if (verify_job or retain_models) and getattr(options, '_api_retain', []) and retention_id(model_data) in options._api_retain:
         Xy_data['_retain_models'] = True
-    Xy_data['_ml_workers'] = getattr(self.args, 'ml_workers', 1)
+    Xy_data['_ml_workers'] = getattr(options, 'ml_workers', 1)
 
     # calculate predicted y values using repeated k-fold CV
     # VERIFY's original model supplies the same predictions later consumed by
     # PREDICT. Cache its complete ordinary evaluation, independently of the
     # task-specific sorted/leverage diagnostic below. BO candidates stay lean.
+    Xy_data['_reuse_evaluation'] = verify_job or not BO_opt
     Xy_data = repeated_kfold_cv(model_data,loaded_model,Xy_data,
-                               BO_opt and not verify_job, reuse=verify_job or not BO_opt)
+                               BO_opt and not (verify_job and repeatable(loaded_model)))
 
     # combine all the predictions from the repeated CV (metrics of the train set)
     y_all_list,y_pred_all_list = [],[]
@@ -2559,7 +2567,8 @@ def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt,reuse=True):
     '''
 
     from robert._evaluation import prediction_key, get, put
-    cache_key = prediction_key(model_data, loaded_model, Xy_data, not BO_opt) if reuse else None
+    cache_key = (prediction_key(model_data, loaded_model, Xy_data, not BO_opt)
+                 if reuse and Xy_data.get('_reuse_evaluation', True) else None)
     cached = get(cache_key)
     if cached is not None:
         Xy_data.update(cached)
@@ -3128,7 +3137,7 @@ def applicability_domain_plot(self,model_data,Xy_data,path_n_suffix):
         point_ids=np.concatenate([point_ids[train_idx],point_ids[test_idx]]),
         name_column=model_data['names'],
         observed=np.concatenate([y_train_ad,y_test_ad]),
-        predicted=np.concatenate([y_pred_train_ad,y_pred_test_ad]))
+        predicted=np.concatenate([y_pred_train_ad,y_pred_test_ad]), render=figures_enabled(self))
 
     self.args.log.write(f"      -  Applicability domain (leverage) : Test RMSE = {rmse_ad:.2}, CV RMSE = {rmse_cv_ad:.2}, h* = {h_star:.2}")
 
@@ -3166,7 +3175,7 @@ def _place_legend(ax,all_x,all_y,labels,fontsize=14):
 
 
 def _williams_plot(path_n_suffix,leverage_train,resid_train,leverage_test,resid_test,h_star,
-                   print_fun=True,point_ids=None,name_column=None,observed=None,predicted=None):
+                   print_fun=True,point_ids=None,name_column=None,observed=None,predicted=None,render=True):
     '''
     Standard QSAR "Williams plot": leverage (x) vs standardized residual (y), marking the
     warning leverage h* and the +-3 SD bounds that define the applicability domain.
@@ -3175,46 +3184,48 @@ def _williams_plot(path_n_suffix,leverage_train,resid_train,leverage_test,resid_
     surrounding item text already says what the plot shows
     '''
 
-    importlib.reload(plt) # needed to avoid threading issues
-    sb.set(style="ticks")
-    graph_style = get_graph_style()
+    if render:
+        importlib.reload(plt) # needed to avoid threading issues
+        sb.set(style="ticks")
+        graph_style = get_graph_style()
 
-    _, ax = plt.subplots(figsize=(7.45,6))
-    plt.xticks(fontsize=14)
-    plt.yticks(fontsize=14)
+        _, ax = plt.subplots(figsize=(7.45,6))
+        plt.xticks(fontsize=14)
+        plt.yticks(fontsize=14)
 
-    if print_fun:
-        plt.text(0.5, 1.08, f'Applicability domain (Williams plot) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-            fontsize=14, fontweight='bold', transform = ax.transAxes)
+        if print_fun:
+            plt.text(0.5, 1.08, f'Applicability domain (Williams plot) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
+                fontsize=14, fontweight='bold', transform = ax.transAxes)
 
-    _ = ax.scatter(leverage_train, resid_train,
-                c = graph_style['color_train'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
-    _ = ax.scatter(leverage_test, resid_test,
-                c = graph_style['color_test'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=3)
+        _ = ax.scatter(leverage_train, resid_train,
+                    c = graph_style['color_train'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
+        _ = ax.scatter(leverage_test, resid_test,
+                    c = graph_style['color_test'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=3)
 
-    ax.axhline(3, color='dimgray', linestyle='--', linewidth=1, zorder=1)
-    ax.axhline(-3, color='dimgray', linestyle='--', linewidth=1, zorder=1)
-    ax.axvline(h_star, color='dimgray', linestyle='--', linewidth=1, zorder=1)
+        ax.axhline(3, color='dimgray', linestyle='--', linewidth=1, zorder=1)
+        ax.axhline(-3, color='dimgray', linestyle='--', linewidth=1, zorder=1)
+        ax.axvline(h_star, color='dimgray', linestyle='--', linewidth=1, zorder=1)
 
-    _place_legend(ax,np.concatenate([leverage_train,leverage_test]),np.concatenate([resid_train,resid_test]),
-        ['Typical 80%','High leverage 20%'],fontsize=12)
+        _place_legend(ax,np.concatenate([leverage_train,leverage_test]),np.concatenate([resid_train,resid_test]),
+            ['Typical 80%','High leverage 20%'],fontsize=12)
 
-    plt.ylabel('Standardized residual', fontsize=14)
-    plt.xlabel('Leverage', fontsize=14)
+        plt.ylabel('Standardized residual', fontsize=14)
+        plt.xlabel('Leverage', fontsize=14)
 
-    all_leverage = np.concatenate([leverage_train, leverage_test])
-    all_resid = np.concatenate([resid_train, resid_test])
-    x_max = max(max(all_leverage)*1.1, h_star*1.2)
-    y_max = max(max(np.abs(all_resid))*1.1, 3.5)
+        all_leverage = np.concatenate([leverage_train, leverage_test])
+        all_resid = np.concatenate([resid_train, resid_test])
+        x_max = max(max(all_leverage)*1.1, h_star*1.2)
+        y_max = max(max(np.abs(all_resid))*1.1, 3.5)
 
-    ax.grid(linestyle='--', linewidth=1)
-    plt.xlim(0, x_max)
-    plt.ylim(-y_max, y_max)
+        ax.grid(linestyle='--', linewidth=1)
+        plt.xlim(0, x_max)
+        plt.ylim(-y_max, y_max)
 
-    williams_plot_file = f'{os.path.dirname(path_n_suffix)}/Results_boundary_williams_{os.path.basename(path_n_suffix)}.png'
-    plt.savefig(f'{williams_plot_file}', dpi=300, bbox_inches='tight')
-    plt.close()
+        williams_plot_file = f'{os.path.dirname(path_n_suffix)}/Results_boundary_williams_{os.path.basename(path_n_suffix)}.png'
+        plt.savefig(f'{williams_plot_file}', dpi=300, bbox_inches='tight')
+        plt.close()
     if point_ids is not None:
+        williams_plot_file = f'{os.path.dirname(path_n_suffix)}/Results_boundary_williams_{os.path.basename(path_n_suffix)}.png'
         point_count = len(leverage_train) + len(leverage_test)
         pd.DataFrame({
             'point_id': point_ids,
@@ -3237,6 +3248,8 @@ def _boundary_scatter(self,model_data,path_n_suffix,file_prefix,y_rest,y_pred_re
     surrounding item text already says what the plot shows
     '''
 
+    if not figures_enabled(self):
+        return
     importlib.reload(plt) # needed to avoid threading issues
     sb.set(style="ticks")
     graph_style = get_graph_style()
@@ -3790,8 +3803,9 @@ def shap_analysis(self,Xy_data,model_data,path_n_suffix,loaded_model):
     Xy_data['X_train_scaled']/['y_train']
     '''
 
-    importlib.reload(plt) # needed to avoid threading issues
-    _, _ = plt.subplots(figsize=(7.45,6))
+    if figures_enabled(self):
+        importlib.reload(plt) # needed to avoid threading issues
+        _, _ = plt.subplots(figsize=(7.45,6))
 
     shap_plot_file = f'{os.path.dirname(path_n_suffix)}/SHAP_{os.path.basename(path_n_suffix)}.png'
 
@@ -3806,17 +3820,18 @@ def shap_analysis(self,Xy_data,model_data,path_n_suffix,loaded_model):
         # problems) explicitly and plot/summarize a plain 2D array throughout
         shap_values = shap_values[..., -1]
 
-    shap_show = [self.args.shap_show,len(Xy_data['X_train_scaled'].columns)]
-    aspect_shap = 25+((min(shap_show)-2)*5)
-    height_shap = 1.2+min(shap_show)/4
+    if figures_enabled(self):
+        shap_show = [self.args.shap_show,len(Xy_data['X_train_scaled'].columns)]
+        aspect_shap = 25+((min(shap_show)-2)*5)
+        height_shap = 1.2+min(shap_show)/4
 
-    # explainer = shap.TreeExplainer(loaded_model) # in case the standard version doesn't work
-    _ = shap.summary_plot(shap_values, Xy_data['X_train_scaled'], max_display=self.args.shap_show,
-                          show=False, plot_size=[7.45,height_shap],
-                          rng=np.random.default_rng(model_data['seed']))
+        # explainer = shap.TreeExplainer(loaded_model) # in case the standard version doesn't work
+        _ = shap.summary_plot(shap_values, Xy_data['X_train_scaled'], max_display=self.args.shap_show,
+                              show=False, plot_size=[7.45,height_shap],
+                              rng=np.random.default_rng(model_data['seed']))
 
-    # set title
-    plt.title(f'SHAP analysis of {os.path.basename(path_n_suffix)}', fontsize = 14, fontweight="bold")
+        # set title
+        plt.title(f'SHAP analysis of {os.path.basename(path_n_suffix)}', fontsize = 14, fontweight="bold")
 
     path_reduced = '/'.join(f'{shap_plot_file}'.replace('\\','/').split('/')[-2:])
     print_shap = f"\n   o  SHAP plot saved in {path_reduced}"
@@ -3834,14 +3849,19 @@ def shap_analysis(self,Xy_data,model_data,path_n_suffix,loaded_model):
     for i,desc in enumerate(desc_list):
         print_shap += f"\n      -  {desc} = min: {min_list[i]:.2}, max: {max_list[i]:.2}"
 
+    if not figures_enabled(self):
+        print_shap = print_shap.replace('SHAP plot saved in', 'SHAP analysis computed for')
     self.args.log.write(print_shap)
+    from robert._presentation import record_relevance
+    record_relevance(self, print_shap, shap=True)
 
-    # adjust width of the colorbar
-    plt.gcf().axes[-1].set_aspect(aspect_shap)
-    plt.gcf().axes[-1].set_box_aspect(aspect_shap)
+    if figures_enabled(self):
+        # adjust width of the colorbar
+        plt.gcf().axes[-1].set_aspect(aspect_shap)
+        plt.gcf().axes[-1].set_box_aspect(aspect_shap)
     
-    plt.savefig(f'{shap_plot_file}', dpi=300, bbox_inches='tight')
-    plt.close()
+        plt.savefig(f'{shap_plot_file}', dpi=300, bbox_inches='tight')
+        plt.close()
 
 
 def PFI_plot(self,Xy_data,model_data,path_n_suffix,loaded_model):
@@ -3873,17 +3893,18 @@ def PFI_plot(self,Xy_data,model_data,path_n_suffix,loaded_model):
     PFI_values_plot = PFI_values[:self.args.pfi_show][::-1]
     desc_list_plot = desc_list[:self.args.pfi_show][::-1]
 
-    # plot and print results
-    _, ax = plt.subplots(figsize=(7.45,6))
-    y_ticks = np.arange(0, len(desc_list_plot))
-    ax.barh(desc_list_plot, PFI_values_plot)
-    ax.set_yticks(y_ticks,labels=desc_list_plot,fontsize=14)
-    plt.text(0.5, 1.08, f'Permutation feature importances (PFIs) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-        fontsize=14, fontweight='bold', transform = ax.transAxes)
-    ax.set(ylabel=None, xlabel='PFI')
+    if figures_enabled(self):
+        # plot and print results
+        _, ax = plt.subplots(figsize=(7.45,6))
+        y_ticks = np.arange(0, len(desc_list_plot))
+        ax.barh(desc_list_plot, PFI_values_plot)
+        ax.set_yticks(y_ticks,labels=desc_list_plot,fontsize=14)
+        plt.text(0.5, 1.08, f'Permutation feature importances (PFIs) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
+            fontsize=14, fontweight='bold', transform = ax.transAxes)
+        ax.set(ylabel=None, xlabel='PFI')
 
-    plt.savefig(f'{pfi_plot_file}', dpi=300, bbox_inches='tight')
-    plt.close()
+        plt.savefig(f'{pfi_plot_file}', dpi=300, bbox_inches='tight')
+        plt.close()
 
     path_reduced = '/'.join(f'{pfi_plot_file}'.replace('\\','/').split('/')[-2:])
     print_PFI = f"\n   o  PFI plot saved in {path_reduced}"
@@ -3893,7 +3914,11 @@ def PFI_plot(self,Xy_data,model_data,path_n_suffix,loaded_model):
     for i,desc in enumerate(desc_list):
         print_PFI += f"\n      -  {desc} = {PFI_values[i]:.2} +- {PFI_sd[i]:.2}"
     
+    if not figures_enabled(self):
+        print_PFI = print_PFI.replace('PFI plot saved in', 'PFI analysis computed for')
     self.args.log.write(print_PFI)
+    from robert._presentation import record_relevance
+    record_relevance(self, print_PFI)
 
 
 def outlier_plot(self,Xy_data,path_n_suffix,name_points,graph_style):
@@ -3905,46 +3930,48 @@ def outlier_plot(self,Xy_data,path_n_suffix,name_points,graph_style):
     # detect outliers
     outliers_data, print_outliers = outlier_filter(self, Xy_data, name_points)
 
-    # plot data in SD units
-    sb.set(style="ticks")
-
-    _, ax = plt.subplots(figsize=(7.45,6))
-    plt.text(0.5, 1.08, f'Outlier analysis of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-    fontsize=14, fontweight='bold', transform = ax.transAxes)
-
-    plt.grid(linestyle='--', linewidth=1)
-    _ = ax.scatter(outliers_data['train_scaled'], outliers_data['train_scaled'],
-            c = graph_style['color_train'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
-    _ = ax.scatter(outliers_data['test_scaled'], outliers_data['test_scaled'],
-        c = graph_style['color_test'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
-    
-    # Set styling preferences and graph limits
-    plt.xlabel('SD of the errors',fontsize=14)
-    plt.xticks(fontsize=14)
-    plt.ylabel('SD of the errors',fontsize=14)
-    plt.yticks(fontsize=14)
-    
-    axis_limit = max(outliers_data['train_scaled'], key=abs)
-    if outliers_data.get('test_scaled') is not None and len(outliers_data['test_scaled']) > 0:
-        if max(outliers_data['test_scaled'], key=abs) > axis_limit:
-            axis_limit = max(outliers_data['test_scaled'], key=abs)
-    axis_limit = axis_limit+0.5
-    if axis_limit < 2.5: # this fixes a problem when representing rectangles in graphs with low SDs
-        axis_limit = 2.5
-    plt.ylim(-axis_limit, axis_limit)
-    plt.xlim(-axis_limit, axis_limit)
-
-    # plot rectangles in corners
-    diff_tvalue = axis_limit - self.args.t_value
-    Rectangle_top = mpatches.Rectangle(xy=(axis_limit, axis_limit), width=-diff_tvalue, height=-diff_tvalue, facecolor='grey', alpha=0.3)
-    Rectangle_bottom = mpatches.Rectangle(xy=(-(axis_limit), -(axis_limit)), width=diff_tvalue, height=diff_tvalue, facecolor='grey', alpha=0.3)
-    ax.add_patch(Rectangle_top)
-    ax.add_patch(Rectangle_bottom)
-
-    # save plot and print results
     outliers_plot_file = f'{os.path.dirname(path_n_suffix)}/Outliers_{os.path.basename(path_n_suffix)}.png'
-    plt.savefig(f'{outliers_plot_file}', dpi=300, bbox_inches='tight')
-    plt.close()
+
+    if figures_enabled(self):
+        # plot data in SD units
+        sb.set(style="ticks")
+
+        _, ax = plt.subplots(figsize=(7.45,6))
+        plt.text(0.5, 1.08, f'Outlier analysis of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
+        fontsize=14, fontweight='bold', transform = ax.transAxes)
+
+        plt.grid(linestyle='--', linewidth=1)
+        _ = ax.scatter(outliers_data['train_scaled'], outliers_data['train_scaled'],
+                c = graph_style['color_train'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
+        _ = ax.scatter(outliers_data['test_scaled'], outliers_data['test_scaled'],
+            c = graph_style['color_test'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
+    
+        # Set styling preferences and graph limits
+        plt.xlabel('SD of the errors',fontsize=14)
+        plt.xticks(fontsize=14)
+        plt.ylabel('SD of the errors',fontsize=14)
+        plt.yticks(fontsize=14)
+    
+        axis_limit = max(outliers_data['train_scaled'], key=abs)
+        if outliers_data.get('test_scaled') is not None and len(outliers_data['test_scaled']) > 0:
+            if max(outliers_data['test_scaled'], key=abs) > axis_limit:
+                axis_limit = max(outliers_data['test_scaled'], key=abs)
+        axis_limit = axis_limit+0.5
+        if axis_limit < 2.5: # this fixes a problem when representing rectangles in graphs with low SDs
+            axis_limit = 2.5
+        plt.ylim(-axis_limit, axis_limit)
+        plt.xlim(-axis_limit, axis_limit)
+
+        # plot rectangles in corners
+        diff_tvalue = axis_limit - self.args.t_value
+        Rectangle_top = mpatches.Rectangle(xy=(axis_limit, axis_limit), width=-diff_tvalue, height=-diff_tvalue, facecolor='grey', alpha=0.3)
+        Rectangle_bottom = mpatches.Rectangle(xy=(-(axis_limit), -(axis_limit)), width=diff_tvalue, height=diff_tvalue, facecolor='grey', alpha=0.3)
+        ax.add_patch(Rectangle_top)
+        ax.add_patch(Rectangle_bottom)
+
+        # save plot and print results
+        plt.savefig(f'{outliers_plot_file}', dpi=300, bbox_inches='tight')
+        plt.close()
     
     path_reduced = '/'.join(f'{outliers_plot_file}'.replace('\\','/').split('/')[-2:])
     print_outliers += f"\n   o  Outliers plot saved in {path_reduced}"
@@ -3958,7 +3985,14 @@ def outlier_plot(self,Xy_data,path_n_suffix,name_points,graph_style):
     print_outliers = outlier_analysis(print_outliers,outliers_data,'train')
     print_outliers = outlier_analysis(print_outliers,outliers_data,'test')
     
+    if not figures_enabled(self):
+        print_outliers = print_outliers.replace('Outliers plot saved in', 'Outliers analysis computed for')
     self.args.log.write(print_outliers)
+    from robert._presentation import record
+    outliers = list(outliers_data['outliers_train']) + list(outliers_data['outliers_test'])
+    count = len(outliers_data['train_scaled']) + len(outliers_data['test_scaled'])
+    record(self, 'max_sd', max([abs(float(f'{value:.2}')) for value in outliers], default=0.0))
+    record(self, 'outlier_pct', 100 * len(outliers) / count if count else 0.0)
 
 
 def outlier_analysis(print_outliers,outliers_data,outliers_set):
@@ -4048,15 +4082,17 @@ def distribution_plot(self,Xy_data,path_n_suffix,params_dict):
     Plots histogram (reg) or bin plot (clas).
     '''
 
-    # make graph
-    importlib.reload(plt) # needed to avoid threading issues
-    sb.set(style="ticks")
+    ax = None
+    if figures_enabled(self):
+        # make graph
+        importlib.reload(plt) # needed to avoid threading issues
+        sb.set(style="ticks")
 
-    _, ax = plt.subplots(figsize=(7.45,6))
-    plt.text(0.5, 1.08, f'y-values distribution (CV + test) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-    fontsize=14, fontweight='bold', transform = ax.transAxes)
+        _, ax = plt.subplots(figsize=(7.45,6))
+        plt.text(0.5, 1.08, f'y-values distribution (CV + test) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
+        fontsize=14, fontweight='bold', transform = ax.transAxes)
 
-    plt.grid(linestyle='--', linewidth=1)
+        plt.grid(linestyle='--', linewidth=1)
 
     # combine train and validation sets
     y_combined = pd.concat([Xy_data['y_train'],Xy_data['y_test']], axis=0).reset_index(drop=True)
@@ -4072,24 +4108,25 @@ def distribution_plot(self,Xy_data,path_n_suffix,params_dict):
             class_mapping_reverse = _parse_class_mapping_reverse(class_mapping_reverse)
         y_dist_dict,ax = plot_y_count(y_combined,ax,class_mapping_reverse)
 
-    # set styling preferences and graph limits
-    plt.xlabel(f'{params_dict["y"]} values',fontsize=14)
-    plt.xticks(fontsize=14)
-    plt.ylabel('Frequency',fontsize=14)
-    plt.yticks(fontsize=14)
-
-    # set limits
-    if params_dict['type'].lower() == 'reg':
-        border_y_range = 0.1*np.abs(max(y_combined)-min(y_combined))
-        plt.xlim(min(y_combined)-border_y_range, max(y_combined)+border_y_range)
-
-    # save plot and print results
-    orig_distrib_file = f'y_distribution_{os.path.basename(path_n_suffix)}.png'
-    plt.savefig(f'{orig_distrib_file}', dpi=300, bbox_inches='tight')
-    plt.close()
-    # for a VERY weird reason, I need to save the figure in the working directory and then move it into PREDICT
     final_distrib_file = f'{os.path.dirname(path_n_suffix)}/y_distribution_{os.path.basename(path_n_suffix)}.png'
-    shutil.move(orig_distrib_file, final_distrib_file)
+    if figures_enabled(self):
+        # set styling preferences and graph limits
+        plt.xlabel(f'{params_dict["y"]} values',fontsize=14)
+        plt.xticks(fontsize=14)
+        plt.ylabel('Frequency',fontsize=14)
+        plt.yticks(fontsize=14)
+
+        # set limits
+        if params_dict['type'].lower() == 'reg':
+            border_y_range = 0.1*np.abs(max(y_combined)-min(y_combined))
+            plt.xlim(min(y_combined)-border_y_range, max(y_combined)+border_y_range)
+
+        # save plot and print results
+        orig_distrib_file = f'y_distribution_{os.path.basename(path_n_suffix)}.png'
+        plt.savefig(f'{orig_distrib_file}', dpi=300, bbox_inches='tight')
+        plt.close()
+        # for a VERY weird reason, I need to save the figure in the working directory and then move it into PREDICT
+        shutil.move(orig_distrib_file, final_distrib_file)
 
     path_reduced = '/'.join(f'{final_distrib_file}'.replace('\\','/').split('/')[-2:])
     print_distrib = f"\n   o  y-values distribution plot saved in {path_reduced}"
@@ -4149,7 +4186,12 @@ def distribution_plot(self,Xy_data,path_n_suffix,params_dict):
         else:
             print_distrib += f"\n      o  Your data seems quite uniform"
 
+    if not figures_enabled(self):
+        print_distrib = print_distrib.replace('y-values distribution plot saved in', 'y-values distribution analysis computed for')
     self.args.log.write(print_distrib)
+    from robert._presentation import record
+    record(self, 'y_dist_info', print_distrib)
+    record(self, 'bimodal_y', 'WARNING! Your data seems to have two separate y-value groups' in print_distrib)
 
 
 def plot_quartiles(y_combined,ax):
@@ -4158,9 +4200,10 @@ def plot_quartiles(y_combined,ax):
     '''
 
     bins = max([round(len(y_combined)/5),5]) # at least 5 bins until 25 points
-    # histogram
-    y_hist, _, _ = ax.hist(y_combined, bins=bins,
-                color='#1f77b4', edgecolor='k', linewidth=1, alpha=1)
+    if ax is not None:
+        # histogram
+        y_hist, _, _ = ax.hist(y_combined, bins=bins,
+                    color='#1f77b4', edgecolor='k', linewidth=1, alpha=1)
 
     # uniformity lines to plot
     separation_range = np.abs(max(y_combined)-min(y_combined))/4
@@ -4170,8 +4213,9 @@ def plot_quartiles(y_combined,ax):
                     'line_4': min(y_combined) + (3*separation_range),
                     'line_5': max(y_combined)}
 
-    lines_plot = [quart_dict[line] for line in quart_dict]
-    ax.vlines([lines_plot], ymin=max(y_hist)*1.05, ymax=max(y_hist)*1.3, colors='crimson', linestyles='--')
+    if ax is not None:
+        lines_plot = [quart_dict[line] for line in quart_dict]
+        ax.vlines([lines_plot], ymin=max(y_hist)*1.05, ymax=max(y_hist)*1.3, colors='crimson', linestyles='--')
 
     # points in each quartile
     quart_dict['q1_points'] = []
@@ -4191,12 +4235,13 @@ def plot_quartiles(y_combined,ax):
         else:
             quart_dict['q4_points'].append(val)
 
-    x_quart = 0.185
-    for quart in quart_dict:
-        if 'points' in quart:
-            plt.text(x_quart, 0.845, f'Q{quart[1]}\n{len(quart_dict[quart])} points', horizontalalignment='center',
-                    fontsize=12, transform = ax.transAxes, backgroundcolor='w')
-            x_quart += 0.209
+    if ax is not None:
+        x_quart = 0.185
+        for quart in quart_dict:
+            if 'points' in quart:
+                plt.text(x_quart, 0.845, f'Q{quart[1]}\n{len(quart_dict[quart])} points', horizontalalignment='center',
+                        fontsize=12, transform = ax.transAxes, backgroundcolor='w')
+                x_quart += 0.209
 
     return quart_dict,ax
 
@@ -4216,10 +4261,11 @@ def plot_y_count(y_combined,ax,class_mapping_reverse=None):
             type_labels.append(label)
         count_labels.append(len(y_combined[y_combined == label]))
 
-    x_labels = list(range(len(type_labels)))
-    _ = ax.bar(x_labels, count_labels, tick_label=type_labels,
-                color='#1f77b4', edgecolor='k', linewidth=1, alpha=1,
-                width=0.4)
+    if ax is not None:
+        x_labels = list(range(len(type_labels)))
+        _ = ax.bar(x_labels, count_labels, tick_label=type_labels,
+                    color='#1f77b4', edgecolor='k', linewidth=1, alpha=1,
+                    width=0.4)
 
     y_dist_dict = {'type_labels': type_labels,
                    'count_labels': count_labels}
@@ -4594,6 +4640,8 @@ def pearson_map(self,csv_df_pearson,module,params_dir=None,suffix_title=None):
     # this heatmap is drawn), so csv_df_pearson can still contain raw non-numeric descriptor
     # columns - .corr() raises ValueError outright on those instead of just excluding them
     corr_matrix = csv_df_pearson.corr(numeric_only=True)
+    if not figures_enabled(self):
+        return corr_matrix
     mask = np.zeros_like(corr_matrix, dtype=bool)
     mask[np.triu_indices_from(mask)]= True
 

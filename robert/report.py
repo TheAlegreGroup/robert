@@ -215,6 +215,13 @@ class report:
     @protected_workflow
     @pdf_batch
     def __init__(self, **kwargs):
+        self.args = load_variables(kwargs, 'report')
+        if self.args.output_mode == 'scores':
+            from robert._assessment import collect, write_results
+            self.results = collect(self)
+            write_results(self.results)
+            return
+
         # check if there is a problem with weasyprint (required for this module)
         # Suppress fontconfig warnings during import on Windows
         if platform.system() == 'Windows':
@@ -241,7 +248,6 @@ class report:
             raise RobertError()
 
         # load default and user-specified variables
-        self.args = load_variables(kwargs, "report")
 
         # if CHECKML is activated, no PFI models are ever generated (it always scores the
         # model as-is on the descriptors already in the input CSV, never re-curates them) - so
@@ -458,6 +464,9 @@ class report:
         if getattr(self.args, 'all_models', False) and model_names != [None]:
             self.organize_all_models_pdfs()
 
+        from robert._assessment import write_results
+        write_results(self.results)
+
 
     @staticmethod
     def _pick_best_model(items,primary_idx,secondary_idx,rmse_idx):
@@ -593,11 +602,8 @@ class report:
         )
 
 
-    def print_score(self,dat_files,pred_type,suffix,suffix_title):
-        """
-        Generates the CheckML score section (left = Interpolation, right = Boundary robustness)
-        """
-
+    def calculate_scores(self, dat_files, pred_type, suffix):
+        """Compute calibrated numerical results independently of presentation."""
         # calculates the CheckML score (R2 is analogous for accuracy in classification)
         data_score = {}
         data_score = calc_score(dat_files,suffix,pred_type,data_score)
@@ -636,6 +642,16 @@ class report:
         # utils.py) precisely so the score keeps working normally even when an external test set
         # is also provided. Defaults to available (fail open) if the underlying line wasn't found
         # for some reason, rather than hiding the score by mistake
+        return data_score
+
+
+    def print_score(self,dat_files,pred_type,suffix,suffix_title):
+        """
+        Generates the CheckML score section (left = Interpolation, right = Boundary robustness)
+        """
+
+        data_score = self.calculate_scores(dat_files, pred_type, suffix)
+
         score_available = data_score.get(f'score_available_{suffix}', True)
 
         # starts with the icon of CheckML score - when the score isn't calibrated, the standing
@@ -1876,6 +1892,21 @@ For more information about the warnings and suggestions to fix them, please chec
                         max_SD, outlier_pct = _scan_outlier_block(lines,i)
                         warnings_dict['max_sd_PFI'] = max_SD
                         warnings_dict['outlier_pct_PFI'] = outlier_pct
+
+        # New PREDICT runs write these diagnostics independently of figures.
+        # Legacy logs remain supported for reports generated from older runs.
+        diagnostic_file = Path('PREDICT/diagnostics.json')
+        if diagnostic_file.is_file():
+            structured = json.loads(diagnostic_file.read_text(encoding='utf-8'))
+            if structured.get('schema_version') == 1:
+                model_key = self.model_suffix[1:] if self.model_suffix else 'best'
+                for variant, values in structured.get('models', {}).get(model_key, {}).items():
+                    for source, target in (('max_sd', 'max_sd'), ('outlier_pct', 'outlier_pct'),
+                                           ('low_relevance', 'low_relevance_descp'),
+                                           ('y_dist_info', 'y_dist_info'), ('bimodal_y', 'bimodal_y'),
+                                           ('pearson_info', 'pearson_info')):
+                        if source in values:
+                            warnings_dict[f'{target}_{variant}'] = values[source]
 
         # VERIFY's cluster test (regression only - N/A for classification, see
         # cluster_test() in verify.py) is the 4th of 4 fixed-order flawed-model tests

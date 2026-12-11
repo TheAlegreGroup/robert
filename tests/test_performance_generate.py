@@ -17,6 +17,23 @@ def worker_state(_):
     return os.getpid(), [pool['num_threads'] for pool in threadpool_info()]
 
 
+def trace_search(job):
+    from robert import utils
+    from robert._generate_execution import search_model
+    original = utils.BO_iteration
+    trace = []
+    def evaluate(*args, **params):
+        value = original(*args, **params)
+        trace.append((params, value))
+        return value
+    utils.BO_iteration = evaluate
+    try:
+        search_model(job)
+    finally:
+        utils.BO_iteration = original
+    return trace
+
+
 def test_workers_limit_threads_and_reuse_pool():
     with execution_scope():
         first = ordered_map(worker_state, range(4), 2)
@@ -63,3 +80,31 @@ def test_parallel_failure_preserves_previous_outputs(tmp_path, monkeypatch):
     assert (output / 'previous.txt').read_text() == 'previous results'
     assert list(output.iterdir()) == [output / 'previous.txt']
     assert not list(tmp_path.glob('.GENERATE-*'))
+
+
+@pytest.mark.parametrize('kind', ['reg', 'clas'])
+def test_parallel_search_preserves_every_bo_proposal_and_target(tmp_path, kind):
+    from types import SimpleNamespace
+    from robert import utils
+    from robert.argument_parser import set_options
+    rng = np.random.default_rng(815)
+    X = pd.DataFrame(rng.normal(size=(36, 3)), columns=list('abc'))
+    y = X.a + X.b**2
+    if kind == 'clas':
+        y = pd.qcut(y, 3, labels=False)
+    frame = X.assign(target=y, Name=[f'row-{i:03}' for i in range(len(X))])
+    args = set_options(dict(y='target', names='Name', ignore=['Name'], type=kind,
+                            kfold=3, repeat_kfolds=1, init_points=2, n_iter=2,
+                            seed=17, pfi_filter=False, error_type='rmse' if kind == 'reg' else 'mcc'))
+    args.log = SimpleNamespace(write=lambda message: None)
+    data = utils.prepare_sets(SimpleNamespace(args=args), frame, X, y,
+                             None, 'Name', None, None, None, BO_opt=True)
+    options = {key: value for key, value in vars(args).items() if key != 'log'}
+    results = []
+    with execution_scope():
+        for index, workers in enumerate((1, 2, 2)):
+            jobs = [(dict(options, destination=tmp_path / f'{index}-{model}'), model, frame, data)
+                    for model in ('RF', 'GB')]
+            results.append(ordered_map(trace_search, jobs, workers))
+    assert results[0] == results[1] == results[2]
+    assert all(len(trace) == 4 for trace in results[0])

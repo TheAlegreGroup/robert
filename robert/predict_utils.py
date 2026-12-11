@@ -71,6 +71,15 @@ def plot_predictions(self, params_dict, Xy_data, path_n_suffix):
     Plot graphs of predicted vs actual values for train, validation and test sets
     '''
 
+    from robert._presentation import figures_enabled
+    if params_dict['type'].lower() == 'reg':
+        # This is scoring data, even when figures are omitted.
+        observed = pd.concat([Xy_data['y_train'], Xy_data['y_test']])
+        Xy_data['pred_min'] = observed.min()
+        Xy_data['pred_max'] = observed.max()
+        Xy_data['pred_range'] = np.abs(Xy_data['pred_max'] - Xy_data['pred_min'])
+    if not figures_enabled(self):
+        return get_graph_style()
     set_types = [f"{params_dict['repeat_kfolds']}x {params_dict['kfold']}-fold CV",'test']
     
     graph_style = get_graph_style()
@@ -409,3 +418,5 @@ def pearson_map_predict(self,Xy_data,params_dir,suffix_title):
             print_corr += f"\n      x  WARNING! Noticeable correlations observed (up to r = {max_r:.2} or R2 = {max_r*max_r:.2}, for {max_descp_1} and {max_descp_2})"
 
     self.args.log.write(print_corr)
+    from robert._presentation import record
+    record(self, 'pearson_info', print_corr)

@@ -92,6 +92,13 @@ chooses a model; you can then predict new rows using the **same original columns
       constructing the model if you also want a PDF report; this requires the
       native PDF dependencies described in the installation instructions.
 
+      For repeated runs inside another workflow, ``output_mode="scores"``
+      skips figures and PDFs while keeping numerical validation. Results are
+      available in ``model.evaluation_results_`` and
+      ``PREDICT/evaluation_results.json``. To enable bounded process parallelism,
+      set ``ml_workers=2`` or ``4``. See :doc:`../Technical/performance` for
+      examples, output choices, and reproducibility details.
+
       This example uses a small search to help you get started. For a normal
       model screen, omit ``model``, ``filter_mode``, ``pfi_filter``, ``kfold``,
       and ``repeat_kfolds`` to use ROBERT's defaults. Training will take longer.
@@ -206,6 +213,15 @@ chooses a model; you can then predict new rows using the **same original columns
    .. tab-item:: Technical reference and integration
 
       .. rubric:: Input schema and fitted preprocessing
+
+      Efficiency options are independent of the model protocol:
+      ``ml_workers`` controls outer process jobs (default 1), with one inner
+      thread per job; ``output_mode="scores"`` skips presentation; and
+      ``explanations=False`` in scores mode explicitly skips SHAP/PFI diagnostic
+      explanations. The last choice marks feature relevance as unassessed;
+      it does not disable GENERATE's PFI feature selection. ``report=False``
+      alone retains the default PREDICT figures. Selected child-process fits
+      are transferred to the parent API for reuse when available.
 
       DataFrames require unique, nonempty string column names; names differing
       only in case are rejected. Targets must be one-dimensional, finite when

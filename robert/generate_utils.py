@@ -284,6 +284,9 @@ def heatmap_workflow(self,folder_hm):
     Create matrix of ML models, training sizes and errors/precision
     """
 
+    from robert._presentation import figures_enabled
+    if not figures_enabled(self):
+        return
     path_raw = self.args.destination.joinpath(f"Raw_data")
     csv_data, model_list = {},[]
     for csv_file in glob.glob(path_raw.joinpath(f"{folder_hm}/*.csv").as_posix()):

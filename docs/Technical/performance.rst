@@ -1,9 +1,11 @@
 Efficient and reproducible workflows
-===================================
+====================================
 
 Choose how many ML jobs may run at once with ``ml_workers``. Start with two or
 four on a machine with enough memory. The default, ``1``, uses serial execution.
 ``nprocs`` continues to control AQME descriptor generation separately.
+See :doc:`../API/robert.api` for a complete introduction to loading predictor
+tables and targets.
 
 .. code-block:: console
 
@@ -71,3 +73,92 @@ folds through sklearn/joblib's process backend, with one inner thread. Its
 one-feature elimination step, repeated stratified classification folds, scoring
 and tie handling remain unchanged. Correlation filtering reuses target
 correlations and rounded matrices without changing its thresholds.
+
+Choose the outputs you need
+---------------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 25 25 25
+
+   * - Option
+     - Predictions and validation
+     - Figures and PDF
+     - SHAP/PFI diagnostics
+   * - ``output_mode="full"`` (default)
+     - Yes
+     - Yes (API: PDF only with ``report=True``)
+     - Yes
+   * - ``output_mode="scores"``
+     - Yes
+     - No
+     - Yes
+   * - ``output_mode="scores", explanations=False``
+     - Yes
+     - No
+     - Explicitly unassessed
+
+.. tab-set::
+
+   .. tab-item:: Quick start
+
+      To evaluate a model in CheckML without creating pictures or a PDF:
+
+      .. code-block:: python
+
+         from robert.checkml import checkml
+
+         evaluation = checkml(
+             csv_name="data.csv", y="response", names="Name",
+             output_mode="scores", ml_workers=2,
+         )
+         print(evaluation.score_interpolation)
+         print(evaluation.warnings)
+
+      For ROBERT model discovery inside another workflow:
+
+      .. code-block:: python
+
+         import pandas as pd
+         from robert import RobertModel
+
+         training = pd.read_csv("data.csv")
+         X = training.drop(columns=["response"])
+         y = training["response"]
+         new_X = pd.read_csv("new_data.csv")
+
+         model = RobertModel(names="Name", workdir="robert_run",
+                             output_mode="scores", ml_workers=2, seed=17)
+         model.fit(X, y)
+         predictions = model.predict(new_X)
+         new_X.assign(predicted_response=predictions).to_csv("predictions.csv", index=False)
+
+      Here ``data.csv`` contains ``Name``, ``response``, and your predictor
+      columns. ``new_data.csv`` contains the same predictors for new rows.
+      Replace these filenames and column names with yours. Inspect
+      ``predictions.csv`` in Python or a spreadsheet; the model's structured
+      assessment is also available as ``model.evaluation_results_``.
+
+      Read the numbers from ``PREDICT/evaluation_results.json`` or use the
+      returned Python results. Prediction tables remain in ``PREDICT``.
+      The same CLI option is ``--output_mode scores``.
+
+   .. tab-item:: Technical details
+
+      Scores mode retains ordinary CV, full-data CV, flaw tests, the
+      classification leverage validation, and regression's Low/High and
+      applicability-domain calculations. It changes presentation, not the
+      optimization budget or scoring definitions. Warnings use structured
+      ``PREDICT/diagnostics.json`` data; old log-only outputs remain readable.
+      Numeric Williams-plot CSV data remain available without their figure.
+
+      ``explanations=False`` additionally skips SHAP and the display PFI
+      calculation. GENERATE's PFI feature-selection filter still runs when
+      enabled. Scores do not depend on these display explanations, but the
+      feature-relevance warning cannot be assessed. Structured results mark
+      ``explanations_assessed=False`` and list the unavailable diagnostic.
+      This option requires scores mode, so a full PDF cannot silently omit
+      its explanation figures. ``RobertModel(report=True)`` requires full mode.
+
+      To create a complete PDF later, rerun PREDICT in full mode and then
+      REPORT; scores-mode output intentionally does not contain its pictures.

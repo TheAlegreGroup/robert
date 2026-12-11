@@ -116,7 +116,7 @@ def test_api_matches_cli_in_every_module(tmp_path, monkeypatch, case):
     process = subprocess.run(command, cwd=cli_dir, env=environment, capture_output=True,
                              text=True, encoding='utf-8', timeout=600)
     assert process.returncode == 0, process.stdout[-6000:] + process.stderr[-2000:]
-    assert list(cli_dir.glob('ROBERT_report*.pdf')), process.stdout[-6000:]
+    assert list(cli_dir.rglob('ROBERT_report*.pdf')), process.stdout[-6000:]
     api_options = copy.deepcopy(common)
     task = api_options.pop('type', 'reg')
     api_X = X.drop(columns=names).to_numpy() if case == 'array_pfi' else X
@@ -152,7 +152,7 @@ def test_api_matches_cli_in_every_module(tmp_path, monkeypatch, case):
     assert _result_dict(model.report_results_) == _result_dict(cli_report.results)
     import fitz
     for folder in (api_dir, cli_dir):
-        for path in folder.glob('ROBERT_report*.pdf'):
+        for path in folder.rglob('ROBERT_report*.pdf'):
             with fitz.open(path) as document:
                 assert len(document) > 0 and 'Interpolation' in document[0].get_text()
 

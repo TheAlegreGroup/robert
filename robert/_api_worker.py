@@ -36,7 +36,7 @@ def main(argv=None):
                 if not path.name.endswith('_db.csv')]
             verify(**options)
             predicted = predict(**options)
-            results = report(**options).results if config['report'] else None
+            results = report(**options).results if config['report'] or options.get('output_mode') == 'scores' else None
             joblib.dump({'encoder': curated.input_encoder_, 'report_results': results,
                          'retained_models': predicted.retained_models}, result_path)
         return 0

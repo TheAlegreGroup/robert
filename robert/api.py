@@ -113,7 +113,11 @@ class RobertModel(BaseEstimator):
     :param seed: Integer random seed, or None for ROBERT's default.
     :param y_column: Target column extracted by ``fit(table)`` without a separate y.
     :param kwargs: ROBERT modeling options such as ``model``, ``kfold``, ``n_iter``,
-        ``ignore``, ``discard``, and ``categorical``. Unknown options raise ValueError.
+        ``ignore``, ``discard``, ``categorical``, ``ml_workers`` (default 1), and
+        ``output_mode`` (``'full'`` or ``'scores'``). Scores mode skips figures/PDF,
+        retains numerical evaluation in ``evaluation_results_``, and accepts
+        ``explanations=False`` to mark SHAP/PFI relevance as unassessed.
+        Unknown options raise ValueError.
 
     ``fit`` runs CURATE, GENERATE, VERIFY and PREDICT. ``predict`` reuses fitted
     preprocessing and the estimator in memory, without writing new plots or CSVs.
@@ -148,6 +152,12 @@ class RobertModel(BaseEstimator):
     def _validate_options(self):
         if self.problem_type not in ('reg', 'clas'):
             raise ValueError("problem_type must be 'reg' or 'clas'.")
+        from robert._parallel import validate_workers
+        from robert._presentation import validate_presentation
+        validate_workers(self._rob_kwargs.get('ml_workers', 1))
+        validate_presentation(set_options(self._rob_kwargs))
+        if self.run_report and self._rob_kwargs.get('output_mode') == 'scores':
+            raise ValueError("report=True requires output_mode='full'; scores mode produces structured results without a PDF.")
         if self.filter_mode not in ('pfi', 'no_pfi'):
             raise ValueError("filter_mode must be 'pfi' or 'no_pfi'.")
         if not isinstance(self.run_report, bool):
@@ -349,6 +359,8 @@ class RobertModel(BaseEstimator):
                                     names=names_col, options=base, report=self.run_report)
             if self.run_report:
                 self.report_results_ = result['report_results']
+            if result.get('report_results') is not None:
+                self.evaluation_results_ = result['report_results']
             encoder = result['encoder']
             self._retain_fitted_model(workdir, encoder, result.get('retained_models', {}))
             self._fit_cv_models()

@@ -16,6 +16,11 @@ Input required
 
 This module uses a GENERATE folder created in a GENERATE job.
 
+``--output_mode scores`` keeps predictions and numerical validation while skipping
+figures and PDFs. SHAP/PFI diagnostics remain enabled; explicitly add
+``--explanations False`` to skip them and mark feature relevance as unassessed.
+See :doc:`../Technical/performance` for output choices and parallel CV.
+
 Automated protocols
 +++++++++++++++++++
 
