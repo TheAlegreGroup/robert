@@ -40,6 +40,14 @@ The GENERATE module performs an exploration of various ML algorithms. It uses bu
 
 The software automatically generates a heatmap displaying RMSE values obtained from hyperoptimized algorithms. Furthermore, it performs permutation feature importance (PFI) analysis to identify the most influential descriptors and generate new models with only those descriptors. Users have the flexibility to fine-tune the PFI filter threshold using the "pfi_threshold" parameter. By default (0.2), descriptors are removed when their PFI is lower than 20% of the model's score or 20% of the PFI of the most important descriptor (whichever is larger). While this filter is activated by default, users can deactivate it by setting the "pfi_filter" option to False.
 
+PFI importance determines which descriptors are retained. The retained descriptors
+keep their original input order for scoring, saved ``X_descriptors`` metadata,
+and later VERIFY/PREDICT/API refits. All raw and scaled training, test and external
+matrices use that same order. This matters for seeded stochastic models such as
+random forests, whose fitted predictions can change when columns are permuted.
+The rule applies to regression and classification. Older PFI results are not
+rewritten; rerun GENERATE to obtain scores and metadata with consistent ordering.
+
 Users can choose between different modes for data splitting using the "split" option: (KN, RND, STRATIFIED, EVEN, EXTRA_Q1, EXTRA_Q5). The selection of ML algorithms during screening is tuned through the "model" parameter, offering a range of popular options such as Random Forests (RF), Multivariate Linear Models (MVL), Gradient Boosting (GB), Gaussian Process (GP), AdaBoost (ADAB), MLP Neural Network (NN), ridge regression (RIDGE, regression only) and logistic regression (LOGISTIC, classification only). By default, RF, GB, NN and MVL are screened (LOGISTIC replaces MVL in classification).
 
 20% of the data (with a minimum of 4 points) is used as a test set before hyperoptimization. With the default split, this ensures an even distribution of test points across the range of y values (regression) or across the classes (classification), facilitating a balanced evaluation of the predictions.

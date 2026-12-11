@@ -109,7 +109,7 @@ def PFI_workflow(self, csv_df, ML_model, Xy_data):
 
     desc_keep = calc_desc_keep(self,Xy_data,PFI_discard_cols)
 
-    discard_idx, descriptors_PFI = [],[]
+    descriptors_PFI = []
     # if no descriptors pass the filter, just choose them based on importance until having the number of descps from desc_keep
     if len(PFI_discard_cols) == len(descp_cols_pfi):
         PFI_discard_cols = []
@@ -117,12 +117,16 @@ def PFI_workflow(self, csv_df, ML_model, Xy_data):
     for _,column in enumerate(descp_cols_pfi):
         if column not in PFI_discard_cols and len(descriptors_PFI) < desc_keep:
             descriptors_PFI.append(column)
-        else:
-            discard_idx.append(column)
 
-    # only use the descriptors that passed the PFI filter
+    # Importance ranks decide membership. Retain the original input order for
+    # fitting and serialization so seeded models reproduce on reload.
+    selected = set(descriptors_PFI)
+    descriptors_PFI = [column for column in Xy_data['X_train_scaled'].columns if column in selected]
     Xy_data_PFI = Xy_data.copy()
-    Xy_data_PFI['X_train_scaled'] = Xy_data['X_train_scaled'].drop(discard_idx, axis=1)
+    for key in ('X_train', 'X_train_scaled', 'X_test', 'X_test_scaled', 'X_external', 'X_external_scaled'):
+        if key in Xy_data:
+            Xy_data_PFI[key] = Xy_data[key].loc[:, descriptors_PFI].copy()
+    Xy_data_PFI['X_descriptors'] = descriptors_PFI
 
     PFI_dict['X_descriptors'] = descriptors_PFI
 

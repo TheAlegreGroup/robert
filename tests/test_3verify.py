@@ -96,7 +96,7 @@ def test_VERIFY(test_job):
                 results_line = True
                 if test_job == "clas":
                     assert (
-                        "Original MCC (10x 5-fold CV) 0.56 - 15% & 30% threshold = 0.48 & 0.39"
+                        "Original MCC (10x 5-fold CV) 0.6 - 15% & 30% threshold = 0.51 & 0.42"
                         in outlines[i + 1]
                     )
                     assert (
@@ -104,11 +104,11 @@ def test_VERIFY(test_job):
                         in outlines[i + 2]
                     )
                     assert (
-                        "o y_shuffle: PASSED, MCC = -0.17, lower than thresholds"
+                        "o y_shuffle: PASSED, MCC = -0.2, lower than thresholds"
                         in outlines[i + 3]
                     )
                     assert (
-                        "x onehot: FAILED, MCC = 0.59, higher than thresholds"
+                        "x onehot: FAILED, MCC = 0.58, higher than thresholds"
                         in outlines[i + 4]
                     )
                     assert (
