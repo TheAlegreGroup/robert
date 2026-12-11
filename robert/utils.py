@@ -26,7 +26,6 @@ import matplotlib.patches as mpatches
 import matplotlib.colors as mcolor
 from matplotlib.legend_handler import HandlerPatch
 from matplotlib.ticker import FormatStrFormatter
-import shap
 import seaborn as sb
 from scipy import stats
 from scipy.spatial.distance import cdist
@@ -3792,39 +3791,9 @@ def shap_analysis(self,Xy_data,model_data,path_n_suffix,loaded_model):
 
     shap_plot_file = f'{os.path.dirname(path_n_suffix)}/SHAP_{os.path.basename(path_n_suffix)}.png'
 
-    # run the SHAP analysis and save the plot
-    shap_values = None
-    if model_data['model'].upper() in ['RF', 'GB']:
-        # exact Shapley values for tree ensembles in polynomial time, instead of
-        # the Exact/Permutation fallback that shap.Explainer(model.predict, X) uses
-        # (that fallback can't detect the tree structure and gets very slow on
-        # datasets with many rows and/or descriptors). Some tree models aren't supported by
-        # TreeExplainer (i.e. GradientBoostingClassifier with more than two classes) - those
-        # use the generic fallback below instead of crashing PREDICT
-        try:
-            explainer = shap.TreeExplainer(loaded_model)
-            shap_values = explainer(Xy_data['X_train_scaled'])
-        except Exception:
-            shap_values = None
-    elif model_data['model'].upper() == 'MVL':
-        # exact Shapley values in closed form for linear models (no repeated
-        # model evaluations), instead of the black-box Exact/Permutation fallback
-        explainer = shap.LinearExplainer(loaded_model, Xy_data['X_train_scaled'])
-        shap_values = explainer(Xy_data['X_train_scaled'])
-    if shap_values is None:
-        # black-box models (NN, GP, AdaB) still need the generic Exact/Permutation
-        # fallback, which gets slow because its cost scales with the size of the
-        # background data. Summarizing the background speeds this up a lot on large
-        # datasets; below 100 points summarizing barely helps and only adds
-        # approximation error, so the full training set is used as-is in that case
-        background = Xy_data['X_train_scaled']
-        if len(background) > 100:
-            background = shap.sample(background, nsamples=100, random_state=model_data['seed'])
-        explainer = shap.Explainer(loaded_model.predict, background, seed=model_data['seed'])
-        try:
-            shap_values = explainer(Xy_data['X_train_scaled'])
-        except ValueError:
-            shap_values = explainer(Xy_data['X_train_scaled'],max_evals=(2*len(Xy_data['X_train_scaled'].columns))+1)
+    import shap
+    from robert._shap import explain
+    shap_values = explain(loaded_model, Xy_data['X_train_scaled'], model_data['model'], model_data['seed'])
 
     if np.asarray(shap_values.values).ndim == 3:
         # classifiers return SHAP values per class (n_samples, n_features, n_classes);

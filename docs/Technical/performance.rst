@@ -58,3 +58,10 @@ GENERATE search, CV stays serial: parallel layers never multiply. Cheap linear
 fits, stateful/unseeded estimators, and imported estimators requesting their own
 multiple jobs keep serial repeat execution. Use ``n_jobs=1`` in imported models
 when enabling outer parallelism.
+
+Supplied regression forests/trees and supported linear regressors use specialized
+SHAP explainers with the same independent background and prediction output as
+the generic explainer. Unsupported models keep the generic fallback. Supplied
+classifiers still explain hard class predictions: switching to probabilities or
+logits would change the explanation and is not an efficiency-only substitution.
+ROBERT's existing RF/GB/MVL short-code explanation policies stay unchanged.
