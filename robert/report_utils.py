@@ -4,6 +4,8 @@
 
 import os
 import tempfile
+from contextvars import ContextVar
+from functools import wraps
 import sys
 import re
 import glob
@@ -25,6 +27,22 @@ title_pfi = 'PFI (only important descriptors):'
 # shared left indent for the Boundary robustness column in Section A, so the caption, the
 # description text (even once it wraps) and the metrics line below all share one left edge
 BOUNDARY_INDENT = '18px'
+
+# Resources live for one REPORT invocation. Repeated workflows must reload images
+# at the same paths, including plots regenerated with different data.
+_pdf_resources = ContextVar('robert_pdf_resources', default=None)
+
+
+def pdf_batch(function):
+    """Share font/image resources within a report batch, releasing them on exit."""
+    @wraps(function)
+    def run(*args, **kwargs):
+        token = _pdf_resources.set({'fonts': None, 'images': {}, 'css': {}})
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _pdf_resources.reset(token)
+    return run
 
 def get_csv_names(self,command_line):
     """
@@ -2205,6 +2223,21 @@ def make_report(report_html, HTML, pdf_name='ROBERT_report.pdf'):
 def make_pdf(html, HTML, css_files):
     """Generate a PDF file from a string of HTML"""
     htmldoc = HTML(string=html, base_url="")
+    resources = _pdf_resources.get()
+    if resources is not None:
+        from weasyprint import CSS
+        from weasyprint.text.fonts import FontConfiguration
+        if resources['fonts'] is None:
+            resources['fonts'] = FontConfiguration()
+        stylesheets = []
+        for filename in css_files or []:
+            path = Path(filename).resolve()
+            key = (str(path), path.read_bytes())
+            if key not in resources['css']:
+                resources['css'][key] = CSS(filename=str(path), font_config=resources['fonts'])
+            stylesheets.append(resources['css'][key])
+        return htmldoc.write_pdf(stylesheets=stylesheets,
+                                 font_config=resources['fonts'], cache=resources['images'])
     if css_files:
         htmldoc = htmldoc.write_pdf(stylesheets=css_files)
     else:

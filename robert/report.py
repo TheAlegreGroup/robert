@@ -18,6 +18,7 @@ Parameters
 #####################################################.
 
 from robert.reproducibility import reproducible
+from robert.report_utils import pdf_batch
 from robert._output import protected_workflow
 
 import os
@@ -212,6 +213,7 @@ class report:
 
     @reproducible
     @protected_workflow
+    @pdf_batch
     def __init__(self, **kwargs):
         # check if there is a problem with weasyprint (required for this module)
         # Suppress fontconfig warnings during import on Windows
