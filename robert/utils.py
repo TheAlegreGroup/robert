@@ -331,7 +331,7 @@ o Required options:
 o Other common options:
 -----------------------
 
-  --ml_workers INT (default=1) : bounded outer ML jobs, with one numerical thread per job
+  --ml_workers INT (default=4) : outer ML job budget, capped to usable CPUs; one numerical thread per job
   --output_mode full or scores (default=full) : scores keeps numerical validation without figures/PDF
   --explanations BOOL (default=True) : set False in scores mode to skip SHAP/PFI diagnostics
 
@@ -502,8 +502,9 @@ def load_variables(kwargs, robert_module):
     if self.varfile is not None:
         self, txt_yaml = load_from_yaml(self)
 
-    from robert._parallel import validate_workers
-    self.ml_workers = validate_workers(self.ml_workers)
+    from robert._parallel import validate_workers, resolve_workers
+    self.ml_workers_requested = validate_workers(self.ml_workers)
+    self.ml_workers = resolve_workers(self.ml_workers_requested)
     validate_presentation(self)
 
     # CHECKML always scores exactly one, user-provided model - GENERATE never runs for it, so

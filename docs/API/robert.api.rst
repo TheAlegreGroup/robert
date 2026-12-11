@@ -95,8 +95,9 @@ chooses a model; you can then predict new rows using the **same original columns
       For repeated runs inside another workflow, ``output_mode="scores"``
       skips figures and PDFs while keeping numerical validation. Results are
       available in ``model.evaluation_results_`` and
-      ``PREDICT/evaluation_results.json``. To enable bounded process parallelism,
-      set ``ml_workers=2`` or ``4``. See :doc:`../Technical/performance` for
+      ``PREDICT/evaluation_results.json``. The default ``ml_workers=4`` enables
+      bounded process parallelism and automatically adjusts to the usable CPU
+      allocation. Set ``ml_workers=1`` for serial execution. See :doc:`../Technical/performance` for
       examples, output choices, and reproducibility details.
 
       This example uses a small search to help you get started. For a normal
@@ -215,7 +216,8 @@ chooses a model; you can then predict new rows using the **same original columns
       .. rubric:: Input schema and fitted preprocessing
 
       Efficiency options are independent of the model protocol:
-      ``ml_workers`` controls outer process jobs (default 1), with one inner
+      ``ml_workers`` controls outer process jobs (default 4, reduced to the
+      usable CPUs and any administrator-enforced limit), with one inner
       thread per job; ``output_mode="scores"`` skips presentation; and
       ``explanations=False`` in scores mode explicitly skips SHAP/PFI diagnostic
       explanations. The last choice marks feature relevance as unassessed;

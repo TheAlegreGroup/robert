@@ -113,7 +113,8 @@ class RobertModel(BaseEstimator):
     :param seed: Integer random seed, or None for ROBERT's default.
     :param y_column: Target column extracted by ``fit(table)`` without a separate y.
     :param kwargs: ROBERT modeling options such as ``model``, ``kfold``, ``n_iter``,
-        ``ignore``, ``discard``, ``categorical``, ``ml_workers`` (default 1), and
+        ``ignore``, ``discard``, ``categorical``, ``ml_workers`` (default 4, capped
+        to usable CPUs and the administrator's worker limit), and
         ``output_mode`` (``'full'`` or ``'scores'``). Scores mode skips figures/PDF,
         retains numerical evaluation in ``evaluation_results_``, and accepts
         ``explanations=False`` to mark SHAP/PFI relevance as unassessed.
@@ -154,7 +155,7 @@ class RobertModel(BaseEstimator):
             raise ValueError("problem_type must be 'reg' or 'clas'.")
         from robert._parallel import validate_workers
         from robert._presentation import validate_presentation
-        validate_workers(self._rob_kwargs.get('ml_workers', 1))
+        validate_workers(self._rob_kwargs.get('ml_workers', var_dict['ml_workers']))
         validate_presentation(set_options(self._rob_kwargs))
         if self.run_report and self._rob_kwargs.get('output_mode') == 'scores':
             raise ValueError("report=True requires output_mode='full'; scores mode produces structured results without a PDF.")

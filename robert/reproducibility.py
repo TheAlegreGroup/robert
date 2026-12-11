@@ -88,6 +88,8 @@ def write_runtime_manifest(args, module):
         'requested_openblas_coretype': os.environ.get('ROBERT_OPENBLAS_CORETYPE'),
         'seed': args.seed, 'kfold': args.kfold, 'repeat_kfolds': args.repeat_kfolds,
         'ml_workers': getattr(args, 'ml_workers', 1),
+        'ml_workers_requested': getattr(args, 'ml_workers_requested', getattr(args, 'ml_workers', 1)),
+        'ml_workers_limit': os.environ.get('ROBERT_MAX_ML_WORKERS'),
         'input_sha256': hashlib.sha256(csv_path.read_bytes()).hexdigest()
                         if csv_path is not None and csv_path.is_file() else None,
         'source_sha256': {p.name: hashlib.sha256(p.read_bytes()).hexdigest()

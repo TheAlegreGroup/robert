@@ -5,6 +5,7 @@ from contextvars import ContextVar
 import multiprocessing
 from numbers import Integral
 import os
+from robert._resources import available_cpus
 
 _scope = ContextVar('robert_execution', default=None)
 _in_worker = False
@@ -17,8 +18,23 @@ def validate_workers(value):
     return int(value)
 
 
+def resolve_workers(value):
+    """Respect the request, OS allocation, and an administrator's hard cap."""
+    requested = validate_workers(value)
+    cap = os.environ.get('ROBERT_MAX_ML_WORKERS')
+    if cap is not None:
+        try:
+            limit = int(cap)
+            if limit < 1:
+                raise ValueError()
+        except ValueError as error:
+            raise ValueError('ROBERT_MAX_ML_WORKERS must be a positive integer.') from error
+        requested = min(requested, limit)
+    return min(requested, available_cpus())
+
+
 def worker_budget(value):
-    return 1 if _in_worker else validate_workers(value)
+    return 1 if _in_worker else resolve_workers(value)
 
 
 def _initialize():
@@ -52,7 +68,7 @@ def execution_scope():
 def ordered_map(function, jobs, workers=1, completed=None):
     """Return input order, while the parent can report completed task indices."""
     jobs = list(jobs)
-    workers = min(validate_workers(workers), len(jobs), os.cpu_count() or 1)
+    workers = min(worker_budget(workers), len(jobs))
     if workers <= 1 or _in_worker:
         results = []
         for index, job in enumerate(jobs):

@@ -1,8 +1,9 @@
 Efficient and reproducible workflows
 ====================================
 
-Choose how many ML jobs may run at once with ``ml_workers``. Start with two or
-four on a machine with enough memory. The default, ``1``, uses serial execution.
+Choose how many ML jobs may run at once with ``ml_workers``. The default is
+``4``, automatically reduced to the CPUs available to the process. Set ``1``
+for serial execution, or ``2`` to reserve more resources for other applications.
 ``nprocs`` continues to control AQME descriptor generation separately.
 See :doc:`../API/robert.api` for a complete introduction to loading predictor
 tables and targets.
@@ -25,10 +26,31 @@ printed together in the requested model order. Worker tables never interleave.
 Results are published after every search succeeds. A failed search preserves
 the previous GENERATE directory.
 
+.. list-table:: Default ML worker budgets
+   :header-rows: 1
+
+   * - Execution environment
+     - Effective budget
+   * - Local process with at least four usable CPUs
+     - 4
+   * - Process restricted to two CPUs
+     - 2
+   * - Process restricted to one CPU
+     - 1 (serial)
+   * - CheckML public web evaluation
+     - 1 (enforced by the server)
+
+CPU detection respects process affinity, Linux container CPU quotas (including
+parent cgroups), and ``SLURM_CPUS_PER_TASK`` when present. It measures the CPU
+allocation, not momentary CPU load. A fractional quota never enables another
+whole worker; there is always a minimum of one. A stage can use fewer workers
+when it has fewer independent tasks. Cheap linear CV stays serial.
+
 Every job uses one BLAS/OpenMP thread. Splits, seeds, descriptor order and result
 aggregation stay fixed. Repeated runs in the same software/numerical environment
 should agree; different numerical builds can still differ. The runtime manifest
-records the requested worker count. Parallel startup and data transfer can cost
+records both ``ml_workers_requested`` and the effective ``ml_workers`` budget,
+plus any administrator limit. Parallel startup and data transfer can cost
 more than fitting very small linear models, so compare ``1``, ``2`` and ``4`` on
 your own data. More workers also require more memory.
 
@@ -60,6 +82,15 @@ GENERATE search, CV stays serial: parallel layers never multiply. Cheap linear
 fits, stateful/unseeded estimators, and imported estimators requesting their own
 multiple jobs keep serial repeat execution. Use ``n_jobs=1`` in imported models
 when enabling outer parallelism.
+
+Administrators can enforce a lower limit with ``ROBERT_MAX_ML_WORKERS``. For
+example, ``ROBERT_MAX_ML_WORKERS=1`` forces serial ML execution even when the CLI,
+YAML configuration or API requests a larger budget. This is separate from
+BLAS/OpenMP thread limits and from the number of concurrent web requests.
+The CheckML server sets this limit for every evaluation and explicitly selects
+one worker on backend versions supporting ``ml_workers``; older releases keep
+their existing serial behavior. Updating a local library default cannot expand
+an evaluation's server CPU allocation.
 
 Supplied regression forests/trees and supported linear regressors use specialized
 SHAP explainers with the same independent background and prediction output as
