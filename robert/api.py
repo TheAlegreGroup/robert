@@ -378,9 +378,16 @@ class RobertModel(BaseEstimator):
 
         y_col = str(y_series.name) if y_series.name is not None else _DEFAULT_Y
         y_series.name = y_col
+        if y_col.casefold() in X_df.columns.str.casefold():
+            raise ValueError(
+                f"Target name {y_col!r} also occurs in X. Remove the target column "
+                "from X, rename y, or use fit(table) with y_column."
+            )
         return X_df, y_series, names_col
 
     def _build_train_frame(self, X_df: pd.DataFrame, y_series: pd.Series) -> pd.DataFrame:
+        if str(y_series.name).casefold() in X_df.columns.str.casefold():
+            raise ValueError(f"Target name {y_series.name!r} would overwrite a predictor.")
         out = X_df.copy()
         out[y_series.name] = y_series.values
         return out
@@ -402,13 +409,13 @@ class RobertModel(BaseEstimator):
     ) -> "RobertModel":
         _ = fit_params
         self._fit_input_was_dataframe = isinstance(X, pd.DataFrame)
-        workdir = self._ensure_workdir()
         X_df, y_series, names_col = self._coerce_xy(X, y, names)
-        train_csv = workdir / "_robert_train.csv"
-        train_rel = train_csv.name
         y_col = str(y_series.name)
 
         train_frame = self._build_train_frame(X_df, y_series)
+        workdir = self._ensure_workdir()
+        train_csv = workdir / "_robert_train.csv"
+        train_rel = train_csv.name
         train_frame.to_csv(train_csv, index=False)
 
         base = dict(self._rob_kwargs)

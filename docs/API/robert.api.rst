@@ -81,6 +81,15 @@ Example
    preds3, sd_cv2, hw2 = model.predict(X.iloc[25:], return_uncertainty="both")
    r2 = model.score(X.iloc[25:], y.iloc[25:])
 
+Targets and predictor names
+--------------------------
+
+When passing y separately, its name must differ from every predictor column,
+including names differing only in case. Remove an included target from X or
+rename the target Series with ``y = y.rename("response")``. Alternatively,
+set ``y_column`` and call ``fit(table)`` to extract the target automatically.
+A collision raises ValueError before workflow outputs are written.
+
 .. autoclass:: robert.api.RobertModel
    :members:
    :no-inherited-members:
