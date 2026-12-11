@@ -3831,7 +3831,10 @@ def PFI_plot(self,Xy_data,model_data,path_n_suffix,loaded_model):
     pfi_plot_file = f'{os.path.dirname(path_n_suffix)}/PFI_{os.path.basename(path_n_suffix)}.png'
 
     # select scoring function for PFI analysis based on the error type
-    scoring, _, error_type = scoring_n_score(self,model_data,Xy_data,loaded_model)
+    # This plot uses a fitted model; the CV baseline is only needed by
+    # PFI_filter, where it determines which descriptors survive selection.
+    error_type = model_data['error_type'].lower()
+    scoring = get_scoring_key(model_data['type'], error_type)
 
     perm_importance = permutation_importance(loaded_model, Xy_data['X_train_scaled'], Xy_data['y_train'], scoring=scoring, n_repeats=self.args.pfi_epochs, random_state=model_data['seed'], n_jobs=1)
 
