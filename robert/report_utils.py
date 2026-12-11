@@ -1315,6 +1315,11 @@ def get_verify_scores(dat_verify,suffix,pred_type,data_score):
                         failed_tests += 1
                     elif 'UNCLEAR' in dat_verify[j]:
                         unclear_tests += 1
+                if '- Leverage validation :' in dat_verify[i+5]:
+                    match = re.search(r'MCC = ([-+\d.eE]+)', dat_verify[i+5])
+                    if match:
+                        # Diagnostic only; it does not add a score or consistency term.
+                        data_score[f'leverage_mcc_{suffix}'] = float(match.group(1))
                 if '- Sorted ' in dat_verify[i+5]:
                     sorted_cv_results = dat_verify[i+5].split(f'{error_keyword.upper()} = ')[-1]
                     sorted_cv_results = ast.literal_eval(sorted_cv_results)

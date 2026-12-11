@@ -28,7 +28,7 @@ Automated protocols
 +++++++++++++++++++
 
 *  Splits the dataset into training and test sets using various strategies (KN, RND, STRATIFIED, EVEN, EXTRA_Q1, EXTRA_Q5). By default (``split = auto``), the "EVEN" strategy is used for regression, which creates bins across the full y-value range and selects central points, and the "STRATIFIED" strategy is used for classification, which keeps the proportion of each class in the test set.
-*  Hyperoptimizes multiple ML models using a Bayesian Optimization approach, employing an objective function that combines the error from a 10-times 5-fold CV and a sorted CV to minimize overfitting.
+*  Hyperoptimizes multiple ML models using Bayesian Optimization. Regression combines repeated CV and sorted-CV boundary performance. Classification combines repeated stratified CV and an automatic high-leverage validation holdout.
 *  Filters off descriptors with low permutation feature importance (PFI). New models are generated parallely, (1) No PFI and (2) PFI-filtered models.  
 *  Creates a heatmap plot with different model types. One plot is generated for No PFI models and another for PFI-filtered models.  
 *  Selects and stores the best No PFI and PFI models.  
@@ -44,16 +44,107 @@ Users can choose between different modes for data splitting using the "split" op
 
 20% of the data (with a minimum of 4 points) is used as a test set before hyperoptimization. With the default split, this ensures an even distribution of test points across the range of y values (regression) or across the classes (classification), facilitating a balanced evaluation of the predictions.
 
-This module is designed to handle both regression and classification problems, optimizing either the RMSE (regression) or MCC (classification) during the hyperoptimization process. The objective function averages the error of the 10x 5-fold CV and the error of a sorted CV (in regression, the worse of the folds with the lowest and highest y values), so models that only work in the middle of the y range are penalized. Users can adjust the error type for optimization with the "error_type" keyword, which offers the following options: RMSE, MAE, and R2 for regression tasks, and Matthew's correlation coefficient (MCC), F1 score, and accuracy for classification tasks.
+Regression optimizes RMSE by default. Its objective averages repeated-CV error
+and the worse of the lowest/highest target folds in sorted CV. This regression
+procedure is unchanged. ``error_type`` also supports MAE and R2 for regression.
 
-For classification, the sorted-CV contribution is the arithmetic mean of the
-signed fold scores. MCC ranges from -1 (inverse association) through 0 to +1
-(perfect agreement); a negative fold score stays negative during optimization.
-For example, five MCC scores of -1 contribute -1, not +1. The combined objective
-averages the repeated-CV score and this sorted-fold mean, and higher is better.
-This term measures performance, not fold stability. Accuracy and F1 keep their
-usual nonnegative scores. Existing saved results are unchanged; rerun GENERATE
-to apply the correction to model selection.
+Classification: familiar and unusual observations
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+.. image:: images/classification_objective.svg
+   :alt: Classification combines ordinary repeated CV performance and performance on an automatically selected high-leverage holdout, with equal weights.
+   :width: 100%
+
+.. tab-set::
+
+   .. tab-item:: How it works
+
+      ROBERT now asks two questions when choosing a classifier:
+
+      .. list-table::
+         :header-rows: 1
+         :widths: 25 55 20
+
+         * - Evaluation
+           - What it asks
+           - Weight
+         * - Ordinary repeated stratified CV
+           - Can the model predict observations under ordinary resampling?
+           - 50%
+         * - Automatic leverage holdout
+           - Can it predict unusual combinations of descriptors?
+           - 50%
+
+      ROBERT chooses the unusual observations automatically. You do not need
+      to define chemical families or supply an extra grouping column. It ranks
+      observations by leverage, reserves roughly 20% of the training+validation
+      pool, fits on the remaining observations and evaluates the reserved rows.
+      The independent internal test set is excluded from this optimization.
+
+      MCC is the default metric. Higher is better, and a negative MCC remains
+      negative: inverse predictions are penalized. Consistency between CV
+      partitions is **not** an optimization criterion or a tie-breaker.
+
+      If preserving every class on both sides requires different observations,
+      ROBERT adjusts the extreme tail automatically and records this adjustment.
+      Very small or unsuitable datasets may not support this evaluation. In that
+      case, ROBERT explains why and optimizes ordinary CV alone; it does not
+      insert a zero or remove observations from the dataset.
+
+      Leverage measures unusual descriptor combinations. It does not guarantee
+      that every structurally unfamiliar molecule will be identified. The actual
+      holdout size is reported because a score from very few rows can be noisy.
+
+   .. tab-item:: Technical details
+
+      The default maximized objective is
+      :math:`0.5\,MCC_{CV} + 0.5\,MCC_{leverage}`. ``MCC_CV`` uses pooled
+      out-of-fold predictions from the configured repeated stratified CV;
+      ``MCC_leverage`` uses a single estimator fitted on the complementary pool.
+      Explicit ``error_type="acc"`` or ``"f1"`` continues to use that metric in
+      both components. The ordinary CV settings remain ``kfold`` and
+      ``repeat_kfolds``. The leverage component is a descriptor-tail stress test,
+      rather than five folds obtained by binning leverage ranks.
+
+      GENERATE freezes a common curated descriptor reference before screening.
+      The existing internal train/test splitting procedure is unchanged. Leverage
+      geometry uses only training+validation rows; the reference columns are
+      standardized within that pool. Within a common training pool, model-specific
+      curation, hyperparameters and PFI do not change the held-out row positions.
+      A descriptor-based internal split can give different models different
+      training pools; each such pool receives its own fixed leverage plan.
+
+      Centered ridge leverage is computed as
+      :math:`h(x)=1/n+(x-\bar{x})^T(X_c^TX_c+\lambda I)^{-1}(x-\bar{x})`, with
+      :math:`\lambda=10^{-6}\max(\operatorname{tr}(X_c^TX_c)/p,1)`.
+      An initial ranking selects a provisional typical pool; a second ranking
+      uses that pool as its reference. Displayed leverages are recomputed against
+      the final fitting pool. Ranking is deterministic, with stable row-order
+      tie handling, and never uses model scores to choose a partition.
+
+      Target labels constrain class coverage only. Each class must have at least
+      one fitting and one held-out observation. The nominal holdout size is
+      ``round(0.2*n)``, enlarged when needed to represent every class and bounded
+      to retain every class for fitting. An indistinguishable leverage ranking,
+      singleton class or unusable descriptor matrix produces an explicit
+      unavailable status and the ordinary-CV-only objective. Existing ordinary
+      CV feasibility requirements still apply.
+
+      Parameter CSVs retain ``classification_validation`` as JSON: the protocol,
+      reference descriptors, training-pool signature, fitting/holdout positions,
+      final leverages and any fallback reason. ``ordinary_cv_score`` and
+      ``leverage_score`` store the winning candidate's components; an unavailable
+      leverage score is empty. The plan is reused for every hyperparameter
+      candidate and both No-PFI/PFI variants, and is checked when VERIFY reloads
+      it. A modified training pool is rejected instead of silently changing the
+      validation observations. The pool signature checks row identifiers and
+      target codes; it is not a fingerprint of all descriptor values.
+
+      These tuning scores are separate from the CheckML score. Existing saved
+      optimization results are unchanged: rerun GENERATE to select models with
+      the new objective. VERIFY can reconstruct a clearly labeled diagnostic
+      from older models' saved descriptors without claiming they used leverage
+      during their original optimization.
 
 * [1] `Scikit-learn: Machine Learning in Python <https://jmlr.csail.mit.edu/papers/v12/pedregosa11a.html>`__
 * [2] `Bayesian Optimization: Open source constrained global optimization tool for Python <https://github.com/bayesian-optimization/BayesianOptimization>`

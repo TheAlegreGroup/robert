@@ -327,6 +327,14 @@ chooses a model; you can then predict new rows using the **same original columns
       with the same per-row SD. ``prediction_mode="full_refit"`` is an explicit
       alternative and can produce different point predictions.
 
+      Classification searches use the same automatic objective in the API and
+      CLI: 50% ordinary repeated stratified CV and 50% high-leverage holdout
+      performance (MCC by default). No grouping input is required. The shared
+      holdout excludes internal test rows and is frozen across candidate models
+      and PFI variants. If unavailable, the search uses ordinary CV alone and
+      records the reason. Consistency is not used in optimization or selection.
+      See :doc:`../Modules/generate` for the visual guide and technical details.
+
       Training-row predictions saved by PREDICT are **out-of-fold** results.
       Passing those rows to ``model.predict`` treats them as external inputs;
       use the saved PREDICT CSVs for the OOF results and their assessment metrics.

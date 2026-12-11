@@ -2069,7 +2069,7 @@ def BO_optimizer(self,bo_data,Xy_data):
 def BO_iteration(self, bo_data, Xy_data, **params):
     '''
     Evaluate a model with given parameters using cross-validation.
-    Returns the mean negative root mean squared error (higher is better).
+    Returns the combined configured score (MAE/RMSE negated; higher is better).
     '''
 
     bo_data['params'] = model_adjust_params(self, bo_data['model'], params)
@@ -2155,13 +2155,18 @@ def BO_hyperparams(model_name):
 
 def BO_metrics(self, bo_data, Xy_data):
     '''
-    Get combined score for repeated k-fold and top-bottom sorted CVs (used in BO)
+    Get the combined ordinary-CV/task-specific validation score used in BO.
     '''
 
     metric_combined = load_n_predict(self, bo_data, Xy_data, BO_opt=True)
     if bo_data['error_type'].upper() in ['RMSE','MAE']:
         metric_combined  = -metric_combined
     bo_data[f"combined_{bo_data['error_type']}"] = metric_combined
+    if bo_data['type'].lower() == 'clas':
+        bo_data['classification_validation'] = json.dumps(Xy_data['classification_validation'], sort_keys=True)
+        bo_data['optimization_protocol'] = 'ordinary_cv_plus_leverage_v1'
+        bo_data['ordinary_cv_score'] = Xy_data[f"{bo_data['error_type']}_train"]
+        bo_data['leverage_score'] = Xy_data[f"{bo_data['error_type']}_leverage"]
 
     return bo_data
 
@@ -2490,14 +2495,17 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False):
             # in-fold training fit (used for the train-vs-validation gap score)
             Xy_data[f'{error1}_train_infold'], Xy_data[f'{error2}_train_infold'], Xy_data[f'{error3}_train_infold'] = get_prediction_results(model_data,Xy_data['y_train'],Xy_data['y_pred_train_infold'])
     if BO_opt:
-        # calculate sorted CV and its metrics
-        # print the target that is above the BO
-        # print the final result of the BO just after finishing all the iterations
-        # include_test=verify_job: the Low/High report metrics (VERIFY's call, verify_job=True)
-        # need the sorted CV over the whole dataset, but GENERATE's BO/PFI hyperparameter
-        # search (verify_job=False here) must never let the test set leak into tuning
-        Xy_data = sorted_kfold_cv(loaded_model, model_data, Xy_data, error_labels, include_test=verify_job)
-        combined_score = (Xy_data[f'{model_data["error_type"]}_train'] + Xy_data[f'{model_data["error_type"]}_up_bottom']) / 2
+        # Regression retains its sorted-CV objective and include_test behavior.
+        # Classification replaces that component with a training-pool-only
+        # leverage holdout. Ordinary CV and its pooled metrics above are unchanged.
+        if model_data['type'].lower() == 'clas':
+            Xy_data = classification_leverage_validation(loaded_model, model_data, Xy_data)
+            combined_score = Xy_data[f'{model_data["error_type"]}_train']
+            if Xy_data['classification_validation']['status'] == 'available':
+                combined_score = (combined_score + Xy_data[f'{model_data["error_type"]}_leverage']) / 2
+        else:
+            Xy_data = sorted_kfold_cv(loaded_model, model_data, Xy_data, error_labels, include_test=verify_job)
+            combined_score = (Xy_data[f'{model_data["error_type"]}_train'] + Xy_data[f'{model_data["error_type"]}_up_bottom']) / 2
 
         # Return if this is part of a verify job
         if verify_job:
@@ -2720,6 +2728,38 @@ def sort_n_load(Xy_data,include_test=False):
     sorted_y_all = y_all[sorted_indices]
 
     return sorted_X_all, sorted_y_all
+
+
+def classification_leverage_validation(loaded_model, model_data, Xy_data):
+    """Evaluate one fixed, class-covered descriptor-tail holdout; no test rows."""
+    from robert._classification_validation import make_leverage_plan, read_plan
+    y = np.asarray(Xy_data['y_train'])
+    X = np.asarray(Xy_data['X_train_scaled'])
+    names = Xy_data.get('names_train')
+    saved = Xy_data.get('classification_validation', model_data.get('classification_validation'))
+    if isinstance(saved, (str, dict)):
+        plan = read_plan(saved, y, names)
+    else:
+        plan = make_leverage_plan(X, y, names, model_data.get('X_descriptors'))
+    Xy_data['classification_validation'] = plan
+    for metric in ('acc', 'f1', 'mcc'):
+        Xy_data[f'{metric}_leverage'] = float('nan')
+    if plan['status'] != 'available':
+        return Xy_data
+    fit, holdout = plan['fit_positions'], plan['holdout_positions']
+    estimator = clone(loaded_model)
+    try:
+        estimator.fit(X[fit], y[fit])
+    except ValueError as error:
+        if 'worse than random' not in str(error).lower():
+            raise
+        from sklearn.dummy import DummyClassifier
+        estimator = DummyClassifier(strategy='most_frequent').fit(X[fit], y[fit])
+    predicted = estimator.predict(X[holdout])
+    for metric, value in zip(('acc', 'f1', 'mcc'), get_prediction_results(model_data, y[holdout], predicted)):
+        Xy_data[f'{metric}_leverage'] = value
+    Xy_data['y_leverage'], Xy_data['y_pred_leverage'] = y[holdout], predicted
+    return Xy_data
 
 
 def sorted_kfold_cv(loaded_model,model_data,Xy_data,error_labels,include_test=False):
@@ -4363,6 +4403,29 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
 
     # also store the descriptors used (the labels disappear after test_select() )
     Xy_data['X_descriptors'] = csv_X.columns.tolist()
+
+    if BO_opt and self.args.type.lower() == 'clas':
+        from robert._classification_validation import make_leverage_plan, pool_signature
+        reference = getattr(self, '_classification_reference', csv_X)
+        if (not reference.index.equals(csv_X.index) or
+                hasattr(self, '_classification_names') and
+                list(csv_df[column_names].astype(str)) != self._classification_names):
+            raise ValueError('Model-specific rows do not match the shared classification descriptor reference.')
+        pool = reference.loc[Xy_data['X_train'].index]
+        key = pool_signature(Xy_data['y_train'], Xy_data['names_train'])
+        if not hasattr(self, '_classification_plans'):
+            self._classification_plans = {}
+        if key not in self._classification_plans:
+            plan = make_leverage_plan(pool, Xy_data['y_train'], Xy_data['names_train'], list(pool.columns))
+            self._classification_plans[key] = plan
+            if plan['status'] == 'available':
+                self.args.log.write(f"   o Automatic leverage validation: {len(plan['holdout_positions'])}/{plan['pool_size']} "
+                                    'training-pool observations held out; fixed partition for candidates and PFI variants sharing this pool.')
+                if plan['class_coverage_adjusted']:
+                    self.args.log.write('      Class coverage required adjusting the global high-leverage tail.')
+            else:
+                self.args.log.write(f"   o Leverage validation unavailable: {plan['reason']} Optimizing ordinary CV only.")
+        Xy_data['classification_validation'] = self._classification_plans[key]
 
     return Xy_data
 

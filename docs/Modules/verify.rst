@@ -30,6 +30,12 @@ Technical information
 
 Each test is compared with the original model through the relative difference in RMSE (regression) or MCC (classification), regardless of the optimization objective selected in GENERATE. The saved model and optimization objective are preserved. A test fails when the "flawed" model is less than 15% worse than the original model, it is unclear between 15% and 30%, and it passes when it is more than 30% worse.
 The CheckML score converts this difference into a gradual penalty (see the CheckML score section).
+For classification, VERIFY also logs performance on the automatic leverage holdout
+within the training+validation pool. New GENERATE models reuse their saved row
+partition, including PFI variants. This diagnostic is separate from the flawed-model
+penalties and does not add a consistency term or a classification boundary score.
+Older models receive a clearly labeled reconstructed diagnostic; their original
+optimization results are preserved. An unavailable holdout includes its reason.
 Lastly, the VERIFY module generates a bar plot summarizing the test outcomes. This visual representation distinguishes between passed, unclear and failed tests, using blue, yellow and red colors, respectively.
 
 Example

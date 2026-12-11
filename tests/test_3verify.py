@@ -91,7 +91,8 @@ def test_VERIFY(test_job):
         ):  # focus on the PFI since there is an unclear test
             start_reading = True
         if start_reading:
-            if "Results of flawed models and sorted cross-validation:" in line:
+            if ("Results of flawed models and sorted cross-validation:" in line
+                    or (test_job == "clas" and "Results of flawed models and leverage validation:" in line)):
                 results_line = True
                 if test_job == "clas":
                     assert (
@@ -115,7 +116,7 @@ def test_VERIFY(test_job):
                         in outlines[i + 5]
                     )
                     assert (
-                        "- Sorted CV : Accuracy = [0.88, 0.88, 0.86, 0.57, 1.0], F1 score = [0.89, 0.89, 0.89, 0.4, 1.0], MCC = [0.77, 0.77, 0.73, 0.35, 1.0]"
+                        "- Leverage validation : Accuracy = 0.8333, F1 score = 0.8, MCC = 0.7071; 6/30 training-pool rows held out"
                         in outlines[i + 6]
                     )
                 elif test_job == "standard":

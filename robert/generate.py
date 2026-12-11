@@ -142,6 +142,10 @@ class generate:
         # adjust classification labels and auto-detect binary classification
         if self.args.type.lower() == 'clas' or (self.args.type.lower() == 'reg' and self.args.auto_type):
             self = check_clas_problem(self,csv_df)
+        if self.args.type.lower() == 'clas':
+            excluded = self.args.ignore + self.args.discard + [self.args.y, 'Set']
+            self._classification_reference = csv_df.drop(columns=excluded, errors='ignore').copy()
+            self._classification_names = list(csv_df[self.args.names].astype(str))
         
         # scan different ML models
         txt_heatmap = f"\no  Starting heatmap scan with {len(self.args.model)} ML models ({self.args.model})."
@@ -151,9 +155,12 @@ class generate:
         self.args.log.write(txt_heatmap)
 
         # scan different ML models
+        boundary_target = (f'{self.args.error_type.upper()} on an automatic high-leverage holdout (descriptor-space validation)'
+                           if self.args.type.lower() == 'clas' else
+                           f'{self.args.error_type.upper()} from the bottom or top (worst performing) fold in a sorted {self.args.kfold}-fold CV (boundary robustness)')
         self.args.log.write(f'''   o Starting BO-based hyperoptimization using the combined target:
                     \n     1. 50% = {self.args.error_type.upper()} from a {self.args.repeat_kfolds}x repeated {self.args.kfold}-fold CV (interpolation)
-                    \n     2. 50% = {self.args.error_type.upper()} from the bottom or top (worst performing) fold in a sorted {self.args.kfold}-fold CV (boundary robustness)
+                    \n     2. 50% = {boundary_target}
                     \n''')
 
         # BO_workflow and PFI_workflow (right below) load the exact same csv_to_load within one

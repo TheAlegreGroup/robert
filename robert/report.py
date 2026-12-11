@@ -366,6 +366,13 @@ class report:
                 pred_type = params_df['type'][0].lower()
                 # model of this PDF, used by analyze_warnings() for the tree-based model warning
                 self.report_model_name = str(params_df['model'][0]) if 'model' in params_df.columns else ''
+                self.report_optimization_protocol = str(params_df['optimization_protocol'][0]) if 'optimization_protocol' in params_df else ''
+                self.report_validation = (json.loads(params_df['classification_validation'][0])
+                                          if 'classification_validation' in params_df else {})
+                self.report_objective_metric = str(params_df['error_type'][0]).upper()
+                self.report_objective_components = (
+                    float(params_df['ordinary_cv_score'][0]), float(params_df['leverage_score'][0])
+                ) if 'ordinary_cv_score' in params_df else None
 
                 # print header
                 report_html = self.print_header(citation_dat)
@@ -2733,6 +2740,24 @@ For more information about the warnings and suggestions to fix them, please chec
             module_name = 'Section F. Model Screening'
             if eval_only:
                 section_explain = f'<p style="margin-top:-7px;"><i style="text-align: justify;">The screening of models is disabled when using the CHECKML module.</i>'
+            elif pred_type == 'clas':
+                if getattr(self, 'report_optimization_protocol', '') == 'ordinary_cv_plus_leverage_v1':
+                    if self.report_validation.get('status') == 'available':
+                        explanation = ('Classification screening combines 50% ordinary repeated stratified CV and '
+                                       '50% automatic high-leverage holdout performance, using the configured metric '
+                                       '(MCC by default). Class coverage is preserved; consistency is not an optimization criterion.')
+                        ordinary, leverage = self.report_objective_components
+                        explanation += (f' This model: ordinary CV {self.report_objective_metric} = {ordinary:.3g}; '
+                                        f'leverage holdout = {leverage:.3g} '
+                                        f"({len(self.report_validation['holdout_positions'])} of "
+                                        f"{self.report_validation['pool_size']} training-pool rows).")
+                    else:
+                        explanation = ('Leverage validation was unavailable for this training pool. Classification screening '
+                                       'used ordinary repeated stratified CV only; no artificial leverage score was assigned.')
+                else:
+                    explanation = ('This saved classification model predates the automatic leverage objective. '
+                                   'Its original optimization results are shown unchanged; rerun GENERATE to use the new objective.')
+                section_explain = f'<p style="margin-top:-7px;"><i style="text-align: justify;">{explanation}</i>'
             else:
                 section_explain = f'<p style="margin-top:-7px;"><i style="text-align: justify;">This section compares the hyperoptimized algorithms. The combined error is the average of the 10x 5-fold CV error and the sorted CV error (worst of the lowest/highest y folds in regression).</i>'
         elif module == 'repro':

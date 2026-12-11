@@ -465,6 +465,14 @@ CheckML score
       low-y points, and the 80% remaining after holding out high-leverage points. For classification,
       only the interpolation CV pool is compared, using the MCC instead of the RMSE.
 
+      Classification's GENERATE objective is separate: it combines ordinary CV
+      and an automatic high-leverage holdout within the training+validation pool,
+      with equal weights when leverage validation is available. The objective
+      never includes the independent internal test rows, a CV-consistency term,
+      or a consistency tie-breaker. This change does not add a classification
+      Boundary robustness score. See :doc:`../Modules/generate` for the exact
+      procedure, small-data fallback and saved partition metadata.
+
       Each absolute percentage difference is
       ``abs((CV RMSE / full-data CV RMSE) - 1) * 100`` (or the same with MCC). Differences up to 15% show **Pass** (small
       differences between CV and full-data CV), above 15% through 30% show **Unclear**, and above 

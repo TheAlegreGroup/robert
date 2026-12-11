@@ -195,18 +195,20 @@ class verify:
                 # this dictionary will keep the results of the tests
                 verify_results = {'error_type': model_data['error_type']}
 
-                # get data about repeated and sorted CVs
+                # Ordinary CV plus task-specific validation; classification never
+                # incorporates the internal test rows into its leverage holdout.
                 Xy_data = load_n_predict(self, model_data, Xy_data, BO_opt=True, verify_job=True)
                 verify_results['CV_score'] = Xy_data[f'{verify_results["error_type"]}_train']
-                verify_results['sorted_CV_score'] = Xy_data[f'{model_data["error_type"]}_train_sorted_CV']
                 if model_data['type'].lower() == 'reg':
+                    verify_results['sorted_CV_score'] = Xy_data[f'{model_data["error_type"]}_train_sorted_CV']
                     verify_results[f'r2_train_sorted_CV'] = [float(f"{val:.2f}") for val in Xy_data[f'r2_train_sorted_CV']]
                     verify_results[f'mae_train_sorted_CV'] = [float(f"{val:.2f}") for val in Xy_data[f'mae_train_sorted_CV']]
                     verify_results[f'rmse_train_sorted_CV'] = [float(f"{val:.2f}") for val in Xy_data[f'rmse_train_sorted_CV']]
                 elif model_data['type'].lower() == 'clas':
-                    verify_results[f'acc_train_sorted_CV'] = [float(f"{val:.2f}") for val in Xy_data[f'acc_train_sorted_CV']]
-                    verify_results[f'f1_train_sorted_CV'] = [float(f"{val:.2f}") for val in Xy_data[f'f1_train_sorted_CV']]
-                    verify_results[f'mcc_train_sorted_CV'] = [float(f"{val:.2f}") for val in Xy_data[f'mcc_train_sorted_CV']]
+                    verify_results['classification_validation'] = Xy_data['classification_validation']
+                    for metric in ('acc', 'f1', 'mcc'):
+                        verify_results[f'{metric}_leverage'] = Xy_data[f'{metric}_leverage']
+                    verify_results['leverage_reconstructed'] = 'classification_validation' not in model_data
 
                 # calculate scores for the y-mean test
                 verify_results = self.ymean_test(verify_results,copy.deepcopy(Xy_data_pristine),model_data)
@@ -602,7 +604,8 @@ class verify:
         Print and store the results of VERIFY
         '''
 
-        print_ver += f'\n      Results of flawed models and sorted cross-validation:'
+        validation_name = 'sorted cross-validation' if model_data['type'].lower() == 'reg' else 'leverage validation'
+        print_ver += f'\n      Results of flawed models and {validation_name}:'
         CV_type = f"{model_data['repeat_kfolds']}x {model_data['kfold']}-fold CV"
         # the printing order should be y-mean, y-shuffle, one-hot and cluster
         if verify_results['error_type'].lower() in ['mae','rmse']:
@@ -616,7 +619,21 @@ class verify:
         if model_data['type'].lower() == 'reg':
             print_ver += f"\n         - Sorted {model_data['kfold']}-fold CV : R2 = {verify_results['r2_train_sorted_CV']}, MAE = {verify_results['mae_train_sorted_CV']}, RMSE = {verify_results['rmse_train_sorted_CV']}"
         elif model_data['type'].lower() == 'clas':
-            print_ver += f"\n         - Sorted CV : Accuracy = {verify_results['acc_train_sorted_CV']}, F1 score = {verify_results['f1_train_sorted_CV']}, MCC = {verify_results['mcc_train_sorted_CV']}"
+            plan = verify_results.get('classification_validation')
+            if plan is not None:
+                if plan['status'] == 'available':
+                    print_ver += (f"\n         - Leverage validation : Accuracy = {verify_results['acc_leverage']:.4g}, "
+                                  f"F1 score = {verify_results['f1_leverage']:.4g}, MCC = {verify_results['mcc_leverage']:.4g}; "
+                                  f"{len(plan['holdout_positions'])}/{plan['pool_size']} training-pool rows held out")
+                    if plan['class_coverage_adjusted']:
+                        print_ver += '; global tail adjusted for class coverage'
+                else:
+                    print_ver += f"\n         - Leverage validation unavailable: {plan['reason']} Ordinary CV only."
+                if verify_results.get('leverage_reconstructed'):
+                    print_ver += '\n           Diagnostic reconstructed from saved descriptors; the original optimization is unchanged.'
+            else:
+                # Preserve the legacy log formatter for callers supplying older results.
+                print_ver += f"\n         - Sorted CV : Accuracy = {verify_results['acc_train_sorted_CV']}, F1 score = {verify_results['f1_train_sorted_CV']}, MCC = {verify_results['mcc_train_sorted_CV']}"
         # after the Sorted CV line on purpose (REPORT reads the 4 scored tests by position)
         print_ver += verify_results.get('mvl_print','')
 

@@ -51,6 +51,8 @@ def BO_workflow(self, Xy_data, csv_df, ML_model):
     if ML_model.upper() != 'MVL':
         bo_data['params'], bo_data[f"combined_{bo_data['error_type']}"] = BO_optimizer(self,bo_data,Xy_data)
         bo_data['params'] = model_adjust_params(self, bo_data['model'], bo_data['params'])
+        if bo_data['type'] == 'clas':
+            bo_data = BO_metrics(self, bo_data, Xy_data)
 
     else:
         bo_data['params'] = {}
@@ -59,6 +61,9 @@ def BO_workflow(self, Xy_data, csv_df, ML_model):
         self.args.log.write(f"   o Combined {bo_data['error_type'].upper()} for {bo_data['model']} (no BO needed) (no PFI filter): {metric_combined:.2}")
 
     # include the Set column to differentiate between train and test sets (and external test, if any)
+    if bo_data['type'] == 'clas':
+        self.args.log.write(f"      Ordinary CV {bo_data['error_type'].upper()} = {bo_data['ordinary_cv_score']:.4g}; "
+                            f"leverage holdout = {bo_data['leverage_score']:.4g}")
     csv_df = set_sets(csv_df,Xy_data)
 
     # save csv files with model params and with Xy datapoints - both filenames must use the
