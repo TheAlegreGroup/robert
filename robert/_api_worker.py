@@ -16,17 +16,29 @@ def main(argv=None):
         from robert.verify import verify
         from robert.predict import predict
         from robert.report import report
+        from robert._evaluation import evaluation_scope
+        from robert._parallel import execution_scope
 
         config = deserialize(request_path.read_text(encoding='utf-8'))
         options = config['options']
-        with preserve_outputs():
+        with preserve_outputs(), execution_scope(), evaluation_scope():
             curated = curate(csv_name=config['csv_name'], y=config['y'], names=config['names'], **options)
             options['discard'] = []
             generate(csv_name='', y='', **options)
+            from types import SimpleNamespace
+            from robert.utils import load_params
+            from robert._evaluation import retention_id
+            from robert.argument_parser import set_options
+            adapter = SimpleNamespace(args=set_options(options))
+            adapter.args.log = SimpleNamespace(write=lambda message: None)
+            options['_api_retain'] = [retention_id(load_params(adapter, str(path)))
+                for path in sorted(Path('GENERATE/Best_model').glob('*/*.csv'))
+                if not path.name.endswith('_db.csv')]
             verify(**options)
-            predict(**options)
+            predicted = predict(**options)
             results = report(**options).results if config['report'] else None
-            joblib.dump({'encoder': curated.input_encoder_, 'report_results': results}, result_path)
+            joblib.dump({'encoder': curated.input_encoder_, 'report_results': results,
+                         'retained_models': predicted.retained_models}, result_path)
         return 0
     except BaseException as error:
         error_path.write_text(json.dumps({'type': type(error).__name__, 'message': str(error)}), encoding='utf-8')

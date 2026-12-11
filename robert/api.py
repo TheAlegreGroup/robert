@@ -41,7 +41,7 @@ _RESERVED_OPTIONS = {
     'varfile', 'command_line', 'extra_cmd', 'curate', 'generate', 'predict',
     'verify', 'aqme', 'report', 'cheers', 'checkml', 'destination', 'csv_name',
     'csv_test', 'y', 'names', 'params_dir', 'eval_model', 'model_obj',
-    'model_file', 'model_params', '_api_predict',
+    'model_file', 'model_params', '_api_predict', '_api_retain',
 }
 
 
@@ -350,7 +350,7 @@ class RobertModel(BaseEstimator):
             if self.run_report:
                 self.report_results_ = result['report_results']
             encoder = result['encoder']
-            self._retain_fitted_model(workdir, encoder)
+            self._retain_fitted_model(workdir, encoder, result.get('retained_models', {}))
             self._fit_cv_models()
         except SystemExit as error:
             self._reset_fit()
@@ -367,7 +367,7 @@ class RobertModel(BaseEstimator):
         self.is_fitted_ = True
         return self
 
-    def _retain_fitted_model(self, workdir, encoder):
+    def _retain_fitted_model(self, workdir, encoder, retained_models=None):
         subdir = 'PFI' if self.filter_mode == 'pfi' else 'No_PFI'
         path = _find_params_csv(workdir / 'GENERATE/Best_model' / subdir)
         adapter = _ParamsAdapter(self._seed_explicit if self._seed_explicit is not None else var_dict['seed'], self.problem_type)
@@ -390,9 +390,16 @@ class RobertModel(BaseEstimator):
         # categories absent from CURATE's fitted mapping.
         selector = DescriptorSelector(tuple(self.X_columns_)).fit(selected)
         self.preprocessor_ = Pipeline([('encode', encoder), ('select', selector), ('scale', scaler)])
-        self.estimator_ = load_model(adapter, model_data['model'], **copy.deepcopy(model_data['params']))
-        self.estimator_.fit(self._training_X_, self._training_y_)
-        self._cv_models_ = None
+        from robert._evaluation import fitted_id
+        retained = (retained_models or {}).get(fitted_id(model_data, self._training_X_, self._training_y_))
+        if retained is None:
+            self.estimator_ = load_model(adapter, model_data['model'], **copy.deepcopy(model_data['params']))
+            self.estimator_.fit(self._training_X_, self._training_y_)
+            self._cv_models_ = None
+        else:
+            self.estimator_ = retained['estimator']
+            self._cv_models_ = retained.get('models')
+            self._oof_predictions_ = retained['oof']
         self._conformal_half_width_ = None
         self._conformal_unavailable_reason_ = None
         self.conformal_calibration_method_ = None

@@ -74,6 +74,7 @@ var_dict = {
     "debug_report": False,
     # Internal API/BO uncertainty options. Normal ROBERT workflows leave them unused.
     "_api_predict": False,
+    "_api_retain": [],
     "conformal_enable": True,
     "conformal_calib_frac": 0.15,
     "conformal_coverage": 0.9,

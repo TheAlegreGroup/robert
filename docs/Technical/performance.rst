@@ -38,3 +38,14 @@ points internally.
 PDFs share fonts, parsed stylesheets and an image cache within each REPORT call.
 The cache expires after the call so a later report loads regenerated figures.
 This keeps the existing resolution and report contents.
+
+Identical ordinary-CV evaluations share a bounded in-memory cache during a
+workflow (up to 64 MiB). Keys include the actual values, column and row order,
+estimator parameters and CV protocol. The original VERIFY evaluation can be
+reused by PREDICT; changed targets in flaw tests cannot reuse that evaluation.
+Sorted/leverage validation and PFI's distinct fold-scoring policy remain
+separate. Explicitly unseeded or stateful estimators bypass prediction caching.
+The cache expires at workflow completion and never loads files from disk.
+The Python API also transfers selected fitted estimators from its own child
+process; if retention is too large for the cache, ordinary refitting remains
+available as a fallback.

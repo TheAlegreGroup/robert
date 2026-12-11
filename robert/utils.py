@@ -2480,8 +2480,16 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False):
     # set the parameters for the ML model and load it
     loaded_model = load_model(self, model_data['model'], **model_data['params'])
 
+    from robert._evaluation import retention_id
+    if getattr(self.args, '_api_retain', []) and retention_id(model_data) in self.args._api_retain:
+        Xy_data['_retain_models'] = True
+
     # calculate predicted y values using repeated k-fold CV
-    Xy_data = repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt)
+    # VERIFY's original model supplies the same predictions later consumed by
+    # PREDICT. Cache its complete ordinary evaluation, independently of the
+    # task-specific sorted/leverage diagnostic below. BO candidates stay lean.
+    Xy_data = repeated_kfold_cv(model_data,loaded_model,Xy_data,
+                               BO_opt and not verify_job, reuse=verify_job or not BO_opt)
 
     # combine all the predictions from the repeated CV (metrics of the train set)
     y_all_list,y_pred_all_list = [],[]
@@ -2541,10 +2549,17 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False):
         return Xy_data
 
 
-def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt):
+def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt,reuse=True):
     '''
     Performs a repeated k-fold cross-validation on the Xy dataset
     '''
+
+    from robert._evaluation import prediction_key, get, put
+    cache_key = prediction_key(model_data, loaded_model, Xy_data, not BO_opt) if reuse else None
+    cached = get(cache_key)
+    if cached is not None:
+        Xy_data.update(cached)
+        return Xy_data
 
     # create a list of lists with the same number of entries as y
     y_global,y_pred_global = [],[]
@@ -2565,13 +2580,15 @@ def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt):
             y_global_external.append([])
 
     # start the repeated CV
+    retained_models = [] if Xy_data.get('_retain_models', False) else None
     for CV_repeat in range(int(model_data['repeat_kfolds'])):
         _,y_pred_global,y_pred_global_test,y_pred_global_external,y_pred_global_train_infold = kfold_cv(y_global,y_pred_global,
                                         y_pred_global_test,
                                         y_pred_global_external,
                                         model_data,loaded_model,
                                         Xy_data,CV_repeat,BO_opt=BO_opt,
-                                        y_pred_global_train_infold=y_pred_global_train_infold)
+                                        y_pred_global_train_infold=y_pred_global_train_infold,
+                                        retained_models=retained_models)
 
     # the per-point SDs are kept unrounded: rounding them here (e.g. to 2 decimals) made the
     # stability scores depend on the units of y, since small-scale targets (e.g. a y range of
@@ -2624,6 +2641,11 @@ def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt):
                 y_train_infold_pred.append(_classification_vote(y_val_trin))
         Xy_data['y_pred_train_infold'] = y_train_infold_pred
 
+    if retained_models is not None:
+        Xy_data['_cv_models'] = retained_models
+    prediction_keys = {f'y_pred_{subset}{suffix}' for subset in ('train', 'test', 'external')
+                       for suffix in ('', '_all', '_sd')} | {'y_pred_train_infold', '_cv_models'}
+    put(cache_key, {key: value for key, value in Xy_data.items() if key in prediction_keys})
     return Xy_data
 
 
@@ -2632,7 +2654,7 @@ def kfold_cv(y_global,y_pred_global,
              y_pred_global_external,
              model_data,loaded_model,Xy_data,random_state,
              BO_opt=False,shuffle=True,kfold_cv_type='repeated',
-             y_pred_global_train_infold=None,include_test=False):
+             y_pred_global_train_infold=None,include_test=False,retained_models=None):
     '''
     Perform a k-fold CV
     Uses StratifiedKFold for classification problems to maintain class distribution
@@ -2692,6 +2714,9 @@ def kfold_cv(y_global,y_pred_global,
             from sklearn.dummy import DummyClassifier
             fit = DummyClassifier(strategy='most_frequent').fit(X_train, y_train)
         y_pred_valid = fit.predict(X_valid)
+        if retained_models is not None:
+            import copy
+            retained_models.append(copy.deepcopy(fit))
         if not BO_opt:
             y_pred_test = fit.predict(X_test) if has_test else np.array([])
             if 'X_external_scaled' in Xy_data:

@@ -51,8 +51,9 @@ def reproducible(function):
         import matplotlib as mpl
         from threadpoolctl import threadpool_info, threadpool_limits
         from robert._parallel import execution_scope
+        from robert._evaluation import evaluation_scope
 
-        with _WORKFLOW_LOCK, execution_scope():
+        with _WORKFLOW_LOCK, execution_scope(), evaluation_scope():
             with threadpool_limits(limits=1):
                 validate_openblas_kernel(threadpool_info())
                 # Preserve the caller's backend and interactive mode while making
