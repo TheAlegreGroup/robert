@@ -36,6 +36,20 @@ Furthermore, this module conducts feature importance analysis through PFI and SH
 Example
 +++++++
 
+External prediction rows keep their original order, including repeated identifiers.
+They are never removed for missing data, and prediction columns are never dropped
+because a new batch is incomplete. Numeric gaps use training-fitted KNN neighbors;
+ignored/discarded metadata and the target do not affect those distances. If an
+older model has no CURATE encoder, already encoded numeric input uses the saved
+model database as its imputation reference. It never fits an imputer on new rows.
+
+An invalid value (such as infinity, an unseen category, or a numeric gap when
+``auto_fill=False``) stops the batch with the original row positions, column names
+and reasons. No partial prediction table is silently returned. In Python,
+``PredictionInputError.failures`` contains that per-row table and
+``row_positions`` identifies the affected input positions. Correct those rows and
+retry the batch. Missing raw columns produce an explicit schema error.
+
 An example is available in **Examples/Use of individual modules**.
 
 .. predict-modules-end

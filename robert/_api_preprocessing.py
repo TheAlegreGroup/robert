@@ -21,6 +21,16 @@ def validate_frame(frame):
         raise ValueError('X contains duplicate column names (including names differing only in case).')
 
 
+class PredictionInputError(ValueError):
+    """Invalid rows with their original positions; the batch is never shortened."""
+
+    def __init__(self, failures):
+        self.failures = pd.DataFrame(failures, columns=['row_position', 'index', 'column', 'reason'])
+        self.row_positions = sorted(self.failures.row_position.unique().tolist())
+        super().__init__('Prediction input contains invalid rows (positions start at 0):\n' +
+                         self.failures.to_string(index=False))
+
+
 class InputEncoder(TransformerMixin, BaseEstimator):
     """Learn numeric imputation and category mappings once, before ROBERT curation."""
 
@@ -101,11 +111,37 @@ class InputEncoder(TransformerMixin, BaseEstimator):
         missing = [col for col in self.feature_names_in_ if col not in X]
         if missing:
             raise ValueError(f'Missing predictor columns: {missing!r}. Pass the original training columns.')
-        if getattr(self, 'core_imputer_', None) is not None and X[self.numeric_columns_].isna().any().any():
+        failures = []
+        for column in self.feature_names_in_:
+            values = X[column]
+            if column in self.numeric_columns_:
+                converted = pd.to_numeric(values, errors='coerce')
+                invalid = values.notna() & converted.isna()
+                reason = 'Numeric predictor contains nonnumeric or infinite values; Complex values are unsupported'
+                if pd.api.types.is_complex_dtype(converted):
+                    invalid = pd.Series(True, index=X.index)
+                else:
+                    invalid |= np.isinf(converted.to_numpy(dtype=float, na_value=np.nan))
+                if not self.auto_fill:
+                    invalid |= values.isna()
+                    reason += ' or missing values (auto_fill=False)'
+            else:
+                allowed = self.encoders_[column].categories_[0]
+                invalid = values.notna() & ~values.astype(str).isin(allowed)
+                if not self.allow_missing_categories:
+                    invalid |= values.isna()
+                reason = 'Cannot encode categorical predictor: unseen or unsupported missing category'
+            for position in np.flatnonzero(invalid.to_numpy()):
+                failures.append((int(position), X.index[position], column, reason))
+        if failures:
+            raise PredictionInputError(failures)
+        core_columns = getattr(self, 'core_imputer_columns_', [])
+        if (getattr(self, 'core_imputer_', None) is not None
+                and set(core_columns).issubset(self.numeric_columns_)
+                and X[self.numeric_columns_].isna().any().any()):
             X = X.copy()
             columns = self.core_imputer_columns_
-            # Ignored numeric metadata can be absent from new inputs. They are
-            # missing distances, not invented identifiers, in the fitted imputer.
+            # Only descriptor columns participate in neighbor distances.
             numeric = X.reindex(columns=columns).to_numpy(dtype=float, na_value=np.nan)
             filled = self.core_imputer_.transform(numeric)
             for i, column in enumerate(columns):

@@ -1458,13 +1458,19 @@ def load_database(self,csv_load,module,print_info=True,external_test=False,fitte
     # used. Done after the row-number diagnostics above (which report positions in the ORIGINAL
     # file, so those need the original order) but before KNN imputation and any other
     # order-sensitive step
-    if module.lower() not in ['aqme', 'aqme_test'] and self.args.names and self.args.names in csv_df.columns:
+    if not external_test and module.lower() not in ['aqme', 'aqme_test'] and self.args.names and self.args.names in csv_df.columns:
         csv_df = csv_df.sort_values(by=self.args.names, kind='stable').reset_index(drop=True)
 
-    if external_test and fitted_encoder is not None:
+    if external_test:
         # New rows use the fitted CURATE transformations, without batch-specific
         # filtering, imputation or category codes. Preserve every requested row.
-        csv_X = fitted_encoder.transform(csv_df)
+        if fitted_encoder is not None:
+            csv_X = fitted_encoder.transform(csv_df)
+        elif module.lower() == 'aqme_test':
+            csv_X = csv_df.drop(columns=self.args.ignore + self.args.discard + [self.args.y], errors='ignore')
+        else:
+            raise ValueError('External prediction requires training-fitted preprocessing; '
+                             'load the saved model descriptors or CURATE encoder first.')
         csv_y = csv_df[self.args.y] if self.args.y in csv_df else None
         if print_info:
             self.args.log.write(f'\no  External set {csv_name_load} loaded successfully, including:\n'
@@ -1496,9 +1502,10 @@ def load_database(self,csv_load,module,print_info=True,external_test=False,fitte
     if module.lower() == 'curate':
         self._curate_imputer = None
     if self.args.auto_fill:
-        numeric_columns = csv_df.select_dtypes(include=['float']).columns.drop(self.args.y, errors='ignore')
+        numeric_columns = [col for col in descriptor_cols
+                           if pd.api.types.is_numeric_dtype(csv_df[col]) and col != 'Set']
         if csv_df[numeric_columns].isna().any().any():
-            imputer = KNNImputer(n_neighbors=5)
+            imputer = KNNImputer(n_neighbors=5, keep_empty_features=True)
             csv_df[numeric_columns] = pd.DataFrame(imputer.fit_transform(csv_df[numeric_columns]), columns=numeric_columns, index=csv_df.index)
             if module.lower() == 'curate':
                 self._curate_imputer = imputer
@@ -4239,6 +4246,11 @@ def load_db_n_params(self,params_dir,suffix,suffix_title,module,print_load):
     csv_external_df, csv_X_external,csv_y_external = None,None,None
     if self.args.csv_test != '':
         fitted_encoder = external_input_encoder(params_dir, self.args.csv_test, model_data['X_descriptors'])
+        if fitted_encoder is None:
+            # Legacy or explicitly encoded inputs still use training neighbors,
+            # restricted to the saved selected descriptors, never the new batch.
+            from robert._api_preprocessing import InputEncoder
+            fitted_encoder = InputEncoder(auto_fill=self.args.auto_fill).fit(csv_X)
         csv_external_df,csv_X_external,csv_y_external = load_database(
             self,self.args.csv_test,'predict',external_test=True,fitted_encoder=fitted_encoder)
         if (
