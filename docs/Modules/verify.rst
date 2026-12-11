@@ -16,6 +16,37 @@ Input required
 
 This module uses a GENERATE folder created in a GENERATE job.
 
+Parameter artifact trust
+++++++++++++++++++++++++
+
+Current parameter serialization uses typed JSON for supported values, including
+tuples, NumPy arrays, numeric dictionary keys, registered scikit-learn estimators
+and GP kernels. It does not import arbitrary Python constructors from CSV text.
+Plain legacy JSON/Python-literal parameter files continue to work.
+
+Older CSVs can contain embedded pickle payloads. These are **executable trusted
+artifacts**, even though their filename ends in ``.csv``. Loading them is blocked
+by default. Prefer regenerating them. If you trust the creator and contents,
+explicitly opt in for each imported-artifact workflow:
+
+.. code-block:: console
+
+   python -m robert --verify --params_dir exported_model --trust_artifacts True
+
+The same flag applies to embedded CSV payloads in PREDICT/REPORT. Explicit
+CheckML ``model_file`` imports retain their existing behavior and emit a trust
+warning; no extra flag is required for those pickle/joblib files.
+That explicit import also authorizes this CheckML run to round-trip custom
+Python-valued hyperparameters through its own freshly written artifacts. If
+those CSVs contain pickle, importing them later in a separate workflow still
+requires the explicit CSV trust flag.
+For direct helper use, the equivalent is
+``deserialize_model_params(text, allow_unsafe_pickle=True)``.
+This opt-in permits code execution; it is not a sandbox or a file safety check.
+Keep it off for unfamiliar artifacts. Joblib/pickle estimator exports and
+``input_encoder.joblib`` also require trusted provenance; typed parameter JSON
+does not make their accompanying binary files safe.
+
 Automated protocols
 +++++++++++++++++++
 

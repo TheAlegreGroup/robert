@@ -1397,7 +1397,7 @@ class report:
         hyper_rows = ''
         if 'params' in params_df.columns:
             try:
-                hyperparams = deserialize_model_params(params_df['params'][0])
+                hyperparams = deserialize_model_params(params_df['params'][0], allow_unsafe_pickle=self.args.trust_artifacts)
             except Exception:
                 hyperparams = {}
             if isinstance(hyperparams, dict):
@@ -2663,7 +2663,7 @@ For more information about the warnings and suggestions to fix them, please chec
                 self.report_db_file = file_param
         params_dict = pd_to_dict(params_df) # (using a dict to keep the same format of load_model)
 
-        column_repro = get_col_transpa(params_dict,suffix,section,'')
+        column_repro = get_col_transpa(params_dict,suffix,section,'',trust_artifacts=self.args.trust_artifacts)
         section_dat = combine_cols([column_repro,''])
         section_dat += '<p style="text-align: justify; margin-top: -70px;">'
 

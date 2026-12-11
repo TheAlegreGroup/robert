@@ -244,6 +244,11 @@ class checkml:
         # Keep user options (including model objects) without forwarding internal
         # attributes such as the closed CHECKML logger or its output directory.
         options = dict(kwargs)
+        # An explicit model_file is already a trusted pickle import. Preserve
+        # that decision for this run's freshly written parameter artifacts,
+        # including custom Python-valued hyperparameters from that model.
+        if getattr(self, '_trusted_model_file', False):
+            options['trust_artifacts'] = True
         for option in ('csv_name', 'names', 'y', 'type'):
             options[option] = getattr(self.args, option)
         # Preparation already excludes names and optional SMILES columns.
@@ -319,7 +324,10 @@ class checkml:
             if not os.path.exists(self.args.model_file):
                 self.args.log.write(f"\nx  WARNING! The model_file specified ({self.args.model_file}) does not exist!")
                 raise RobertError()
+            self.args.log.write('\nx  WARNING! model_file is a trusted executable artifact: loading joblib/pickle '
+                                'can execute code. Continue only with files whose creator and contents you trust.')
             model_obj = joblib.load(self.args.model_file)
+            self._trusted_model_file = True
             model_name = type(model_obj).__name__
             params = model_obj.get_params(deep=False)
             self.args.log.write(f"\no  Loaded a pre-fitted model from {self.args.model_file}: {model_name}")
@@ -494,7 +502,9 @@ class checkml:
         # serialize_model_params() keeps objects (i.e. GP kernels, base estimators), tuples and
         # dicts with numeric keys (i.e. class_weight) exactly as they are - plain JSON would turn
         # them into text that VERIFY/PREDICT can't use to rebuild the model
-        df_params['params'] = serialize_model_params(self.model_params_dict)
+        df_params['params'] = serialize_model_params(
+            self.model_params_dict,
+            allow_unsafe_pickle=self.args.trust_artifacts or getattr(self, '_trusted_model_file', False))
         df_params['X_descriptors'] = [list(Xy_data['X_descriptors'])]
 
         # class label mapping for text targets (i.e. "active"/"inactive"), saved the same way

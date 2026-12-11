@@ -534,6 +534,8 @@ def load_variables(kwargs, robert_module):
         if self.names not in self.ignore and self.names != '':
             self.ignore.append(self.names)
 
+        if not isinstance(self.trust_artifacts, bool):
+            raise RobertError('trust_artifacts must be True or False.')
         validate_policy(self)
         for column in metadata_columns(self):
             if column not in self.ignore:
@@ -4496,7 +4498,7 @@ def load_params(self,path_csv):
     
     PFI_df = pd.read_csv(path_csv, encoding='utf-8')
     PFI_dict = pd_to_dict(PFI_df)
-    PFI_dict = dict_formating(PFI_dict)
+    PFI_dict = dict_formating(PFI_dict, allow_unsafe_pickle=getattr(self.args, 'trust_artifacts', False))
     PFI_dict['params'] = model_adjust_params(self, PFI_dict['model'], PFI_dict['params'])
 
     return PFI_dict
@@ -4843,25 +4845,15 @@ def _to_builtin(value):
     return value
 
 
-def serialize_model_params(params):
+def serialize_model_params(params, *, allow_unsafe_pickle=False):
     '''
-    Text version of a model's hyperparameters, saved in the GENERATE CSV and read back by
-    VERIFY/PREDICT/REPORT (see deserialize_model_params()). Values JSON can't store exactly
-    (objects such as GP kernels or base estimators, tuples, dicts with numeric keys such as
-    class_weight) are pickled and base64-encoded so they come back exactly as they were.
+    Typed JSON for plain values, tuples, numeric dictionary keys, NumPy arrays,
+    registered sklearn estimators and known GP kernels. Unsupported Python objects
+    require explicit allow_unsafe_pickle=True and remain trusted executable artifacts.
     '''
 
-    import base64
-    import pickle
-
-    serializable = {}
-    for param, value in params.items():
-        value = _to_builtin(value)
-        if _is_json_native(value):
-            serializable[param] = value
-        else:
-            serializable[param] = {_PICKLED_PARAM_KEY: base64.b64encode(pickle.dumps(value)).decode('ascii')}
-    return json.dumps(serializable)
+    from robert._param_codec import serialize
+    return serialize(params, allow_unsafe_pickle=allow_unsafe_pickle)
 
 
 def _restore_numeric_keys(value):
@@ -4887,31 +4879,15 @@ def _restore_numeric_keys(value):
     return restored
 
 
-def deserialize_model_params(params):
+def deserialize_model_params(params, *, allow_unsafe_pickle=False):
     '''
-    Inverse of serialize_model_params(): accepts the saved text (JSON, or the older
-    Python-literal format) or an already-parsed dict, and returns the hyperparameters with
-    their original Python types.
+    Read typed JSON or legacy JSON/Python literals. Embedded pickle payloads are
+    blocked unless allow_unsafe_pickle is explicitly True. Never enable it for
+    an artifact whose creator and contents you do not trust.
     '''
 
-    import base64
-    import pickle
-
-    if isinstance(params, str):
-        try:
-            params = json.loads(params)
-        except (json.JSONDecodeError, TypeError):
-            params = ast.literal_eval(params)
-    if not isinstance(params, dict):
-        return params
-
-    restored = {}
-    for param, value in params.items():
-        if isinstance(value, dict) and set(value) == {_PICKLED_PARAM_KEY}:
-            restored[param] = pickle.loads(base64.b64decode(value[_PICKLED_PARAM_KEY]))
-        else:
-            restored[param] = _restore_numeric_keys(value)
-    return restored
+    from robert._param_codec import deserialize
+    return deserialize(params, allow_unsafe_pickle=allow_unsafe_pickle)
 
 
 def parse_param_value(value):
@@ -4935,7 +4911,7 @@ def parse_param_value(value):
         return text
 
 
-def dict_formating(dict_csv):
+def dict_formating(dict_csv, *, allow_unsafe_pickle=False):
     '''
     Adapt format of dictionaries that come from dataframes loaded from CSV
     '''
@@ -4950,7 +4926,7 @@ def dict_formating(dict_csv):
             dict_csv['X_descriptors'] = ast.literal_eval(dict_csv['X_descriptors'])
 
     if 'params' in dict_csv:
-        dict_csv['params'] = deserialize_model_params(dict_csv['params'])
+        dict_csv['params'] = deserialize_model_params(dict_csv['params'], allow_unsafe_pickle=allow_unsafe_pickle)
 
     if 'class_mapping_reverse' in dict_csv:
         dict_csv['class_mapping_reverse'] = _parse_class_mapping_reverse(

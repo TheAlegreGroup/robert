@@ -41,6 +41,7 @@ var_dict = {
     "eval_model" : 'MVL',
     "model_obj" : None,
     "model_file" : '',
+    "trust_artifacts": False,
     "model_params" : '',
     "type" : "reg",
     "split" : "auto",

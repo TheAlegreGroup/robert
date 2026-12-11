@@ -1113,7 +1113,7 @@ def get_col_text(type_thres):
     return column
 
 
-def get_col_transpa(params_dict,suffix,section,spacing):
+def get_col_transpa(params_dict,suffix,section,spacing,*,trust_artifacts=False):
     """
     Gather the information regarding the model parameters represented in the Reproducibility section
     """
@@ -1156,7 +1156,7 @@ def get_col_transpa(params_dict,suffix,section,spacing):
                 if ele == 'params':
                     # same reader VERIFY/PREDICT use (JSON or the old format, with objects such as
                     # GP kernels decoded back), so the report shows i.e. "kernel: RBF(...)"
-                    model_params = deserialize_model_params(params_dict['params'])
+                    model_params = deserialize_model_params(params_dict['params'], allow_unsafe_pickle=trust_artifacts)
                     for param in model_params:
                         col_info += f"""{reduced_line}{param}: {model_params[param]}</p>"""
             elif section == 'misc_section' and ele.lower() in misc_params:
