@@ -4,6 +4,7 @@
 # 	        Testing CURATE with pytest 	             #
 ######################################################.
 
+from pathlib import Path
 import os
 import sys
 import glob
@@ -345,53 +346,33 @@ def test_CURATE(test_job):
         assert "ynoise" in db_final.columns
 
     elif test_job == "csv_separator":
-        # restore original files
-        if os.path.exists(f"{path_tests}/Robert_example_separator_original.csv"):
-            if os.path.exists(f"{path_tests}/Robert_example_separator.csv"):
-                os.remove(f"{path_tests}/Robert_example_separator.csv")
-                shutil.move(
-                    f"{path_tests}/Robert_example_separator_original.csv",
-                    f"{path_tests}/Robert_example_separator.csv",
-                )
-
-        # Test to check if the separator of the CSV file is correctly read
+        source = Path(path_curate).parent / "tests" / "Robert_example_separator.csv"
+        original = source.read_bytes()
+        original_frame = pd.read_csv(source, sep=";")
         csv_separator_kwargs = {
-            "csv_name": f"{path_tests}/Robert_example_separator.csv",
+            "csv_name": str(source),
             "y": "Target_values",
             "names": "Name",
             "discard": ["xtest"],
         }
         _ = curate(**csv_separator_kwargs)
 
-        # check that the DAT file has a warning about the separator
         assert not os.path.exists("CURATE_data.dat")
-        outfile = open(f"{path_curate}/CURATE_data.dat", "r")
-        outlines = outfile.readlines()
-        outfile.close()
-        input_found = False
-        for line in outlines:
-            if (
-                "x  WARNING! The original database was not a valid CSV (i.e., formatting issues from Microsoft Excel?)."
-                in line
-            ):
-                input_found = True
-        assert input_found
+        log = (Path(path_curate) / "CURATE_data.dat").read_text(encoding="utf-8")
+        assert "CSV delimiter detected: semicolon. Input file preserved unchanged." in log
+        assert source.read_bytes() == original
+        assert not source.with_name("Robert_example_separator_original.csv").exists()
 
-        # check that the CSV file has the correct separator
-        csv_file = pd.read_csv(
-            f"{path_tests}/Robert_example_separator_original.csv", sep=";"
-        )
-        csv_file_new = pd.read_csv(
-            f"{path_tests}/Robert_example_separator.csv", sep=","
-        )
-        assert csv_file.equals(csv_file_new)
-
-        # restore original files
-        os.remove(f"{path_tests}/Robert_example_separator.csv")
-        shutil.move(
-            f"{path_tests}/Robert_example_separator_original.csv",
-            f"{path_tests}/Robert_example_separator.csv",
-        )
+        # The parsed input must curate identically to an ordinary comma CSV.
+        comma_source = source.with_name("separator_comma_reference.csv")
+        original_frame.to_csv(comma_source, index=False)
+        reference_dir = Path(path_curate).with_name("CURATE_comma_reference")
+        reference_kwargs = dict(csv_separator_kwargs, csv_name=str(comma_source),
+                                destination=str(reference_dir))
+        _ = curate(**reference_kwargs)
+        actual = pd.read_csv(Path(path_curate) / "Robert_example_separator_CURATE.csv")
+        expected = pd.read_csv(reference_dir / "separator_comma_reference_CURATE.csv")
+        pd.testing.assert_frame_equal(actual, expected)
 
     elif test_job == "missing_input":
         # since we're inputting values for input() prompts, we use command lines and provide

@@ -29,6 +29,7 @@ from robert._errors import RobertError
 import shutil
 from pathlib import Path
 import pandas as pd
+from robert._csv import read_csv
 from robert.curate import curate
 from robert.generate import generate
 from robert.verify import verify
@@ -156,7 +157,7 @@ def set_aqme_args(args):
     """
 
     if os.path.exists(args.csv_name):
-        aqme_df = pd.read_csv(args.csv_name, encoding='utf-8')
+        aqme_df = read_csv(args.csv_name)
     else:
         print(f'\nx  The path of your CSV file doesn\'t exist! You specified: {args.csv_name}')
         raise RobertError()

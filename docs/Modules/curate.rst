@@ -16,6 +16,12 @@ Input required
 
 This module uses a CSV containing the initial database.
 
+Comma, semicolon and tab separators are detected automatically. Semicolon files
+can use decimal commas (``1,25``) or decimal points (``1.25``) in numeric columns.
+Quoted text such as ``"a,b"`` or ``"a;b"`` keeps its punctuation. ROBERT reads
+your original file without changing it; the curated CSV is written separately
+inside ``CURATE`` using commas as separators.
+
 Automated protocols
 +++++++++++++++++++
 

@@ -56,6 +56,7 @@ from sklearn.impute import KNNImputer
 from sklearn.base import clone
 from sklearn.model_selection import train_test_split, cross_val_score, StratifiedShuffleSplit
 from robert._cv import make_cv, validate_cv
+from robert._csv import read_csv, csv_header, csv_delimiter
 from sklearn.cluster import KMeans
 from sklearn.inspection import permutation_importance
 from sklearn.exceptions import ConvergenceWarning
@@ -707,23 +708,20 @@ def load_variables(kwargs, robert_module):
         elif robert_module.upper() in ['AQME', 'AQME_TEST']: 
             # Check if the csv has 2 columns named smiles or smiles_Suffix. The file is read as text because pandas assigns automatically
             # .1 to duplicate columns. (i.e. SMILES and SMILES.1 if there are two columns named SMILES)
-            unique_columns=[]
-            with open(self.csv_name, 'r') as datfile:
-                lines = datfile.readlines()
-                for column in lines[0].split(','):
-                    if column in unique_columns:
-                        print(f"\nWARNING! The CSV file contains duplicate columns ({column}). Please, rename or remove these columns. If you want to use more than one SMILES column, use _Suffix (i.e. SMILES_1, SMILES_2, ...)")
-                        raise RobertError()
-                    else:
-                        unique_columns.append(column)
-            
+            unique_columns = []
+            for column in csv_header(self.csv_name):
+                if column in unique_columns:
+                    print(f"\nWARNING! The CSV file contains duplicate columns ({column}). Please, rename or remove these columns. If you want to use more than one SMILES column, use _Suffix (i.e. SMILES_1, SMILES_2, ...)")
+                    raise RobertError()
+                unique_columns.append(column)
+
             # Check if there is a column with the name "smiles" or "smiles_" followed by any characters
             if not any(col.lower().startswith("smiles") for col in unique_columns):
                 print("\nWARNING! The CSV file does not contain a column with the name 'smiles' or a column starting with 'smiles_'. Please make sure the column exists.")
                 raise RobertError()
 
             # Check if there are duplicate names in code_names in the csv file.
-            df = pd.read_csv(self.csv_name, encoding='utf-8')
+            df = read_csv(self.csv_name)
             unique_entries=[]
             for entry in df['code_name']:
                 if entry in unique_entries:
@@ -1406,22 +1404,11 @@ def load_database(self,csv_load,module,print_info=True,external_test=False,fitte
         external_test = True
 
     txt_load = ''
-    # this part fixes CSV files that use ";" as separator
-    with open(csv_load, 'r', encoding='utf-8') as file:
-        lines = file.readlines()
-    if len(lines) > 1 and lines[1].count(';') > 1:
-        new_csv_name = os.path.basename(csv_load).split('.csv')[0].split('.CSV')[0]+'_original.csv'
-        shutil.move(csv_load, Path(os.path.dirname(csv_load)).joinpath(new_csv_name))
-        new_csv_file = open(csv_load, "w", encoding='utf-8')
-        for line in lines:
-            line = line.replace(',','.')
-            line = line.replace(';',',')
-            # line = line.replace(':',',')
-            new_csv_file.write(line)
-        new_csv_file.close()
-        txt_load += f'\nx  WARNING! The original database was not a valid CSV (i.e., formatting issues from Microsoft Excel?). A new database using commas as separators was created and used instead, and the original database was stored as {new_csv_name}. To prevent this issue from happening again, you should use commas as separators: https://support.edapp.com/change-csv-separator.\n\n'
-
-    csv_df = pd.read_csv(csv_load, encoding='utf-8')
+    delimiter = csv_delimiter(csv_load)
+    csv_df = read_csv(csv_load)
+    if delimiter != ',':
+        name = 'semicolon' if delimiter == ';' else 'tab'
+        txt_load += f'\no  CSV delimiter detected: {name}. Input file preserved unchanged.\n'
     csv_name_load = os.path.basename(csv_load)
 
     # AQME workflows calculate descriptors from SMILES, so every row needs one: a missing SMILES
@@ -4244,7 +4231,7 @@ def load_input_encoder(params_dir):
 def external_input_encoder(params_dir, csv_test, descriptors):
     """Choose raw fitted input or explicit encoded descriptors without refitting."""
     encoder = load_input_encoder(params_dir)
-    header = pd.read_csv(csv_test, nrows=0).columns
+    header = read_csv(csv_test, nrows=0).columns
     if encoder is not None and set(encoder.feature_names_in_).issubset(header):
         return encoder
     if not set(descriptors).issubset(header):

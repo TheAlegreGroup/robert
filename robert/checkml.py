@@ -69,6 +69,7 @@ import json
 import shutil
 import time
 import pandas as pd
+from robert._csv import read_csv
 from pathlib import Path
 from robert.utils import (load_variables, finish_print, load_database, prepare_sets,
     check_clas_problem, resolve_sklearn_estimator, model_adjust_params, _csv_row_numbers_txt,
@@ -109,7 +110,7 @@ def smiles_columns(csv_name):
     '''
 
     try:
-        columns = pd.read_csv(csv_name, nrows=0, encoding='utf-8').columns
+        columns = read_csv(csv_name, nrows=0).columns
     except (OSError, ValueError):
         return []
     return [col for col in columns if str(col).strip().lower() == 'smiles']
@@ -187,7 +188,7 @@ class checkml:
         # with zero warning - quietly changing which descriptors the model is evaluated on.
         # Checked on the raw CSV (not csv_X, which load_database() may have already cleaned up
         # by this point) so this always catches it, regardless of --auto_fill
-        raw_df = pd.read_csv(self.args.csv_name, encoding='utf-8')
+        raw_df = read_csv(self.args.csv_name)
         expected_descriptors = [
             col for col in raw_df.columns
             if col not in self.args.ignore + self.args.discard + [self.args.y, self.args.names, 'Set']
