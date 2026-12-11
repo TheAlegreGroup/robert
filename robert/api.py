@@ -392,6 +392,8 @@ class RobertModel(BaseEstimator):
         self.estimator_.fit(self._training_X_, self._training_y_)
         self._cv_models_ = None
         self._conformal_half_width_ = None
+        self._conformal_unavailable_reason_ = None
+        self.conformal_calibration_method_ = None
         if self.problem_type_ == 'clas':
             mapping = model_data.get('class_mapping_reverse') or {}
             self._class_mapping_ = mapping
@@ -450,8 +452,11 @@ class RobertModel(BaseEstimator):
                 adapter, self.model_data_, data, self.estimator_,
                 y_cv_mean_train=self._oof_predictions_.mean(axis=1))
             self._conformal_half_width_ = float(result['full_refit_conformal_half_width'])
+            self.conformal_calibration_method_ = result['full_refit_conformal_method']
+            self._conformal_unavailable_reason_ = result['full_refit_conformal_reason']
         if not np.isfinite(self._conformal_half_width_):
-            raise RuntimeError('No finite conformal interval is available for this training set.')
+            raise RuntimeError('No finite conformal interval is available for this training set. '
+                               + (self._conformal_unavailable_reason_ or ''))
         return self._conformal_half_width_
 
     @reproducible

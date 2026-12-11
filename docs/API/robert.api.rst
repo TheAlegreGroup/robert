@@ -383,6 +383,19 @@ chooses a model; you can then predict new rows using the **same original columns
         ``conformal_enable`` (default True). Disabled or unavailable intervals
         raise an error when requested. This is separate from CV SD.
 
+        Calibration selects the residual at one-based rank
+        ``ceil((n_calibration + 1) * conformal_coverage)`` directly. For example,
+        20 residuals at 90% coverage select residual 19 in ascending order.
+        A finite split-calibration interval at 90% needs at least 9 residuals.
+        If the requested split cannot supply that rank while leaving enough
+        fitting rows, ROBERT uses its existing approximate OOF-mean residual
+        fallback. ``conformal_calibration_method_`` records ``"split"`` or
+        ``"oof_mean"`` after an interval request. If neither source supports a
+        finite interval, the request raises an actionable error; it never clips
+        the rank to claim unsupported coverage. Ordinary predictions and CV SD
+        remain available. The split-conformal rank argument is described in
+        `these lecture notes <https://www.stat.berkeley.edu/~ryantibs/statlearn-s24/lectures/conformal.pdf>`_.
+
       .. rubric:: Save, reload, and manage output files
 
       .. code-block:: python

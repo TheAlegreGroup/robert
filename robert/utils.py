@@ -12,6 +12,7 @@ import json
 import yaml
 import ast
 import shutil
+from decimal import Decimal, ROUND_CEILING
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -2312,20 +2313,28 @@ def setup_hidden_layers(params):
     return params
 
 
+def _conformal_rank(n, coverage):
+    """One-based finite-sample rank, without floating-point integer overshoot."""
+    return int((Decimal(n + 1) * Decimal(str(coverage))).to_integral_value(rounding=ROUND_CEILING))
+
+
 def _conformal_abs_residual_quantile(abs_residuals, coverage):
     """
     Finite-sample quantile for split-style conformal symmetric intervals
     (nonconformity score = absolute residual).
     """
-    abs_r = np.asarray(abs_residuals, dtype=float)
+    abs_r = np.asarray(abs_residuals, dtype=float).ravel()
     n = int(abs_r.size)
-    if n < 1:
+    if n < 1 or not np.isfinite(abs_r).all() or np.any(abs_r < 0):
         return float("nan")
-    alpha = 1.0 - float(coverage)
-    if not (0.0 < alpha < 1.0):
+    if not (0.0 < float(coverage) < 1.0):
         return float("nan")
-    level = min(1.0, np.ceil((n + 1) * (1 - alpha)) / n)
-    return float(np.quantile(abs_r, level, method="higher"))
+    rank = _conformal_rank(n, coverage)
+    # The augmented (n+1)-st score is infinity: do not claim finite coverage
+    # by silently clipping an unsupported rank to the largest residual.
+    if rank > n:
+        return float('inf')
+    return float(np.partition(abs_r, rank - 1)[rank - 1])
 
 
 def _apply_full_refit_split_conformal(
@@ -2379,6 +2388,8 @@ def _apply_full_refit_split_conformal(
         )
 
     hw = float("nan")
+    calibration_method = 'unavailable'
+    calibration_reason = 'Conformal intervals require regression and conformal_enable=True.'
     if reg and bool(getattr(self.args, "conformal_enable", True)):
         cov = float(getattr(self.args, "conformal_coverage", 0.9))
         cal_frac = float(getattr(self.args, "conformal_calib_frac", 0.15))
@@ -2388,7 +2399,8 @@ def _apply_full_refit_split_conformal(
         min_cal = 3
         n_cal_target = max(min_cal, int(round(n * cal_frac)))
         n_fit = n - n_cal_target
-        if n_cal_target >= min_cal and n_fit >= min_fit:
+        if (n_cal_target >= min_cal and n_fit >= min_fit
+                and _conformal_rank(n_cal_target, cov) <= n_cal_target):
             idx = np.arange(n)
             fit_ix, cal_ix = train_test_split(
                 idx,
@@ -2405,15 +2417,28 @@ def _apply_full_refit_split_conformal(
             pred_cal = np.asarray(est_cal.predict(X_cal), dtype=float).ravel()
             abs_res = np.abs(y_cal_arr - pred_cal)
             hw = _conformal_abs_residual_quantile(abs_res, cov)
+            calibration_method = 'split'
         elif y_cv_mean_train is not None:
             y_cv = np.asarray(y_cv_mean_train, dtype=float).ravel()
             if y_cv.size == y_flat.size:
-                finite_mask = np.isfinite(y_flat) & np.isfinite(y_cv)
-                abs_res = np.abs(y_flat[finite_mask] - y_cv[finite_mask])
+                abs_res = np.abs(y_flat - y_cv)
                 hw = _conformal_abs_residual_quantile(abs_res, cov)
+                calibration_method = 'oof_mean'
+
+        if np.isfinite(hw):
+            calibration_reason = None
+        else:
+            calibration_method = 'unavailable'
+            calibration_reason = (
+                f'Not enough valid calibration residuals for coverage={cov}. '
+                'Increase conformal_calib_frac or add training data, or request lower '
+                'conformal_coverage. CV SD remains available with return_std=True.')
 
     hw_key = "conformal_half_width" if overwrite_predictions else f"{output_prefix}_conformal_half_width"
     Xy_data[hw_key] = hw
+    metadata_prefix = '' if overwrite_predictions else f'{output_prefix}_'
+    Xy_data[f'{metadata_prefix}conformal_method'] = calibration_method
+    Xy_data[f'{metadata_prefix}conformal_reason'] = calibration_reason
     return Xy_data
 
 
