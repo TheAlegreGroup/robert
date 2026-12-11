@@ -1648,13 +1648,13 @@ def check_y_column(y_name, log_proc, discard_cols, ignore_cols, csv_df, csv_name
 
 
 def categorical_transform(self,csv_df,module):
-    ''' converts all columns with strings into categorical values (one hot encoding
-    by default, can be set to numerical 1,2,3... with categorical = True).
-    Troubleshooting! For one-hot encoding, don't use variable names that are
-    also column headers! i.e. DESCRIPTOR "C_atom" contain C2 as a value,
-    but C2 is already a header of a different column in the database. Same applies
-    for multiple columns containing the same variable names.
+    '''Fit categorical mappings during curation, with collision-safe feature names.
+
+    Prediction must reuse the persisted encoder, never infer batch-local codes.
     '''
+    if module.lower() != 'curate':
+        raise ValueError('Categorical prediction requires the fitted CURATE input_encoder.joblib. '
+                         'Rerun CURATE and GENERATE, or provide already encoded numeric descriptors.')
 
     if module.lower() == 'curate':
         txt_categor = f'\no  Analyzing categorical variables'
@@ -4190,6 +4190,35 @@ def get_error_labels(model_type):
     return error_labels[model_type_lower]
 
 
+def load_input_encoder(params_dir):
+    """Find the fitted schema beside an exported model or in its GENERATE root."""
+    import joblib
+    model_folder = Path(params_dir).resolve()
+    for folder in (model_folder, *model_folder.parents):
+        if folder == model_folder or folder.name == 'GENERATE':
+            path = folder / 'input_encoder.joblib'
+            if path.is_file():
+                return joblib.load(path)
+    return None
+
+
+def external_input_encoder(params_dir, csv_test, descriptors):
+    """Choose raw fitted input or explicit encoded descriptors without refitting."""
+    encoder = load_input_encoder(params_dir)
+    header = pd.read_csv(csv_test, nrows=0).columns
+    if encoder is not None and set(encoder.feature_names_in_).issubset(header):
+        return encoder
+    if not set(descriptors).issubset(header):
+        expected = list(encoder.feature_names_in_) if encoder is not None else descriptors
+        raise ValueError(
+            f'Missing prediction columns. Required raw predictors: {expected}. '
+            'Raw categorical inputs require the fitted CURATE input_encoder.joblib; '
+            'rerun CURATE and GENERATE for older models. Alternatively, supply all '
+            'selected descriptors already encoded as numeric columns.'
+        )
+    return None
+
+
 def load_db_n_params(self,params_dir,suffix,suffix_title,module,print_load):
     '''
     Loads the parameters and Xy databases from a folder, add scaled X data and print information
@@ -4209,18 +4238,7 @@ def load_db_n_params(self,params_dir,suffix,suffix_title,module,print_load):
     # load and adjust external set (if any)
     csv_external_df, csv_X_external,csv_y_external = None,None,None
     if self.args.csv_test != '':
-        import joblib
-        fitted_encoder = None
-        model_folder = Path(params_dir).resolve()
-        for folder in (model_folder, *model_folder.parents):
-            if folder == model_folder or folder.name == 'GENERATE':
-                path = folder / 'input_encoder.joblib'
-                if path.is_file():
-                    candidate = joblib.load(path)
-                    header = pd.read_csv(self.args.csv_test, nrows=0).columns
-                    if set(candidate.feature_names_in_).issubset(header):
-                        fitted_encoder = candidate
-                    break
+        fitted_encoder = external_input_encoder(params_dir, self.args.csv_test, model_data['X_descriptors'])
         csv_external_df,csv_X_external,csv_y_external = load_database(
             self,self.args.csv_test,'predict',external_test=True,fitted_encoder=fitted_encoder)
         if (
@@ -4234,19 +4252,13 @@ def load_db_n_params(self,params_dir,suffix,suffix_title,module,print_load):
                 csv_y_external = csv_y_external.map(
                     lambda value: class_mapping.get(str(value), value)
                 ).astype(int)
-        try:
-            csv_X_external = csv_X_external[model_data['X_descriptors']]
-        except KeyError:
-            # this might fail if the initial categorical variables have not been transformed
+        csv_X_external = csv_X_external[model_data['X_descriptors']]
+        if fitted_encoder is None:
             try:
-                self.args.log.write(f"\n   x  There are missing descriptors in the test set! Looking for categorical variables converted from CURATE")
-                csv_X_external = categorical_transform(self,csv_X_external,'predict')
-                csv_X_external = csv_X_external[model_data['X_descriptors']]
-                self.args.log.write(f"   o  The missing descriptors were successfully created")
-            except KeyError:
-                self.args.log.write(f"   x  There are still missing descriptors in the test set! The following descriptors are needed: {model_data['X_descriptors']}")
-                self.args.log.finalize()
-                sys.exit()
+                csv_X_external = csv_X_external.apply(pd.to_numeric, errors='raise')
+            except (TypeError, ValueError) as error:
+                raise ValueError('Raw categorical prediction requires the fitted CURATE input_encoder.joblib. '
+                                 'Rerun CURATE and GENERATE; older models accept only encoded numeric descriptors.') from error
 
     # split tests
     Xy_data = prepare_sets(self,csv_df,csv_X,csv_y,test_points,model_data['names'],csv_external_df,csv_X_external,csv_y_external,BO_opt=False)

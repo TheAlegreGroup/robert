@@ -38,6 +38,19 @@ numerical or one-hot encoding values. For example, consider a variable that repr
 Example
 +++++++
 
+Category mappings are fitted once during CURATE and saved in
+``CURATE/input_encoder.joblib``. GENERATE carries this artifact into its own
+folder so PREDICT can reuse the same codes. Keep it with an exported model.
+For example, if ``b`` receives code 1 during training, a new batch containing
+only ``b`` still receives code 1.
+
+One-hot names are unique, including when two descriptors share category labels
+or a label matches another column. Missing training categories in a new batch
+produce zero columns. A missing text value uses an all-zero one-hot vector or
+ordinal code -1; an unseen nonmissing category raises an error. For older models
+without the artifact, rerun CURATE and GENERATE to predict raw categories, or
+supply numeric descriptors encoded using the original training mapping.
+
 An example is available in **Examples/Use of individual modules**.
 
 .. curate-modules-end
