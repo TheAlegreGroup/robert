@@ -59,6 +59,7 @@ from sklearn.model_selection import train_test_split, cross_val_score, Stratifie
 from robert._cv import make_cv, validate_cv
 from robert._csv import read_csv, csv_header, csv_delimiter
 from robert._metrics import finite_metric
+from robert._data_policy import HOLDOUTS, metadata_columns, metadata_holdout, validate_policy
 from sklearn.cluster import KMeans
 from sklearn.inspection import permutation_importance
 from sklearn.exceptions import ConvergenceWarning
@@ -533,6 +534,11 @@ def load_variables(kwargs, robert_module):
         if self.names not in self.ignore and self.names != '':
             self.ignore.append(self.names)
 
+        validate_policy(self)
+        for column in metadata_columns(self):
+            if column not in self.ignore:
+                self.ignore.append(column)
+
         # creates destination folder
         if robert_module.upper() != 'REPORT':
             self = destination_folder(self,robert_module)
@@ -648,7 +654,9 @@ def load_variables(kwargs, robert_module):
                 'y': self.y,
                 'names': self.names,
                 'ignore': self.ignore,
-                'csv_name': self.csv_name
+                'csv_name': self.csv_name,
+                'group_column': self.group_column, 'smiles_column': self.smiles_column,
+                'time_column': self.time_column, 'split': self.split
             }
             curate_folder = Path(self.initial_dir).joinpath('CURATE')
             curate_csv = f'{curate_folder}/CURATE_options.csv'
@@ -656,6 +664,11 @@ def load_variables(kwargs, robert_module):
                 curate_df = pd.read_csv(curate_csv, encoding='utf-8')
 
                 for option in options_dict:
+                    if option not in curate_df:
+                        continue
+                    if option == 'split' and self.split.lower() == 'auto':
+                        self.split = str(curate_df[option][0])
+                        continue
                     if option == 'ignore':
                         # ignore is a list (never ''): merge the columns ignored in CURATE (they
                         # are still in the curated CSV, i.e. SMILES) with the ones given here
@@ -664,13 +677,15 @@ def load_variables(kwargs, robert_module):
                         for col in curate_ignore:
                             if col not in self.ignore:
                                 self.ignore.append(col)
-                    elif options_dict[option] == '':
+                    elif options_dict[option] == '' and pd.notna(curate_df[option][0]):
                         if option == 'y':
                             self.y = curate_df['y'][0]
                         elif option == 'names':
                             self.names = curate_df['names'][0]
                         elif option == 'csv_name':
                             self.csv_name = curate_df['csv_name'][0]
+                        elif option in ('group_column', 'smiles_column', 'time_column'):
+                            setattr(self, option, str(curate_df[option][0]))
                 # names loaded from CURATE must be ignored as descriptors too (see above)
                 if self.names != '' and self.names not in self.ignore:
                     self.ignore.append(self.names)
@@ -812,6 +827,8 @@ def correlation_filter(self, csv_df):
     txt_corr = ''
     
     # Sort columns alphabetically and rows by y value for reproducibility
+    validate_policy(self.args, csv_df)
+
     descriptor_cols = [col for col in csv_df.columns if col not in self.args.ignore and col != self.args.y]
     descriptor_cols_sorted = sorted(descriptor_cols)
     other_cols = [col for col in csv_df.columns if col in self.args.ignore or col == self.args.y]
@@ -1227,8 +1244,8 @@ def sanity_checks(self, type_checks, module, csv_df):
         
         elif module.lower() in ['generate','checkml']:
             
-            if self.split.lower() not in ['kn','rnd','stratified','even','extra_q1','extra_q5','auto']:
-                self.log.write(f"\nx  The split option used is not valid! Options: 'KN', 'RND', 'stratified', 'even', 'extra_q1', 'extra_q5', 'auto'")
+            if self.split.lower() not in ['kn','rnd','stratified','even','extra_q1','extra_q5','auto','group','scaffold','time']:
+                self.log.write(f"\nx  The split option used is not valid! Options: 'KN', 'RND', 'stratified', 'even', 'extra_q1', 'extra_q5', 'auto', 'group', 'scaffold', 'time'")
                 curate_valid = False
 
             if self.split == 'auto':
@@ -1755,7 +1772,7 @@ def Xy_split(csv_df,csv_X,X_scaled_df,csv_y,csv_external_df,csv_X_external,X_sca
     return Xy_data
 
 
-def test_select(self,X_scaled,csv_y):
+def test_select(self,X_scaled,csv_y,csv_df=None):
     '''
     Selection of test set (if any)
     '''
@@ -1773,6 +1790,12 @@ def test_select(self,X_scaled,csv_y):
     # resolve it here too so this function is correct regardless of whether the caller already did
     if self.args.split.lower() == 'auto':
         self.args.split = 'stratified' if self.args.type.lower() == 'clas' else 'even'
+
+    if self.args.split.lower() in HOLDOUTS:
+        if csv_df is None:
+            raise RobertError('Metadata-based holdouts require the source dataframe.')
+        positions = metadata_holdout(csv_df, self.args, selected_size)
+        return sorted(csv_y.index[positions].tolist())
 
     # KN's classification branch only handles exactly 2 classes (hardcoded class_0/class_1
     # groups below); EVEN/EXTRA_Q1/EXTRA_Q5 rely on a continuous, ordered target value (the
@@ -4363,7 +4386,9 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
 
         if self.args.test_set > 0:
             try:
-                test_points = test_select(self,X_scaled_df,csv_y)
+                test_points = (test_select(self,X_scaled_df,csv_y,csv_df)
+                               if self.args.split.lower() in HOLDOUTS
+                               else test_select(self,X_scaled_df,csv_y))
             except TypeError:
                 self.args.log.write(f'   x The data split process failed! This is probably due to using strings/words as values (use --curate to curate the data first)')
                 raise RobertError()
@@ -4380,6 +4405,9 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
                 'even': ', using an even distribution of data points across the range of y values.',
                 'rnd': ', using a random distribution of data points.',
                 'stratified': ', using a stratified distribution of data points.',
+                'group': ', using whole metadata groups (test holdout only; ordinary CV).',
+                'scaffold': ', using whole Murcko scaffold groups (test holdout only; ordinary CV).',
+                'time': ', using the latest times with ties kept together (test holdout only; ordinary CV).',
                 'kn': ', using k-means clustering to keep the most diverse points in the training set.',
             }.get(split_mode, '.')
             if split_mode in ['extra_q1','extra_q5']:
@@ -4448,6 +4476,12 @@ def load_dfs(self,folder_model,module,sanity_check=False,print_info=True):
                 csv_df,csv_X,csv_y = pd.DataFrame(),pd.DataFrame(),pd.DataFrame()
                 # convert df to dict, then adjust params to a valid format
                 model_data = load_params(self,csv_file)
+                for key in ('group_column', 'smiles_column', 'time_column'):
+                    column = model_data.get(key)
+                    if isinstance(column, str) and column:
+                        setattr(self.args, key, column)
+                        if column not in self.args.ignore:
+                            self.args.ignore.append(column)
     else:
         self.args.log.write(f"\nx  The folder with the model and database ({path_db}) does not exist! Did you use the destination=PATH option in the other modules?")
         raise RobertError()

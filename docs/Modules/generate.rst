@@ -56,6 +56,63 @@ Regression optimizes RMSE by default. Its objective averages repeated-CV error
 and the worse of the lowest/highest target folds in sorted CV. This regression
 procedure is unchanged. ``error_type`` also supports MAE and R2 for regression.
 
+Optional group, scaffold and time test sets
+++++++++++++++++++++++++++++++++++++++++++++++++
+
+.. tab-set::
+
+   .. tab-item:: Choose a test set
+
+      These options reserve a different **held-out test set** without requiring
+      you to assign class groups manually:
+
+      .. list-table::
+         :header-rows: 1
+
+         * - Goal
+           - Options for CLI or Python
+         * - Keep experiments from a batch/family together
+           - ``split="group", group_column="Batch"``
+         * - Hold out whole molecular scaffolds automatically
+           - ``split="scaffold", smiles_column="SMILES"``
+         * - Predict later measurements from earlier measurements
+           - ``split="time", time_column="Date"``
+
+      For example:
+
+      .. code-block:: console
+
+         python -m robert --csv_name data.csv --y Activity --names Name --split scaffold --smiles_column SMILES
+
+      Metadata columns are excluded from predictors automatically. Keep those
+      columns in your training table. Whole groups and tied times can make the
+      actual test fraction differ from ``test_set``; ROBERT logs the size.
+      Invalid/missing metadata produces an error instead of splitting it silently.
+
+   .. tab-item:: Technical limits
+
+      These options change **test selection only**. Training-pool CV, RFECV,
+      PFI and the existing sorted/leverage diagnostics retain their ordinary
+      protocols. Related observations can therefore share those CV folds.
+      Use the independent held-out test results to assess group/scaffold/time
+      generalization; this is not grouped or forward-chaining CV, nor a guarantee
+      that hyperparameter tuning is free of related-compound leakage.
+      Curation and scaling also retain their existing data scope; selecting a
+      chronological test set does not create a fully isolated prospective pipeline.
+      CheckML scores are unavailable for these nonstandard test protocols.
+
+      GROUP orders group identifiers using the saved seed, checks both sides of
+      each group boundary, and chooses the test set closest to the requested row
+      count. SCAFFOLD uses RDKit's
+      `Murcko scaffolds <https://www.rdkit.org/docs/source/rdkit.Chem.Scaffolds.MurckoScaffold.html>`_
+      without chirality; all acyclic molecules share one scaffold group. RDKit
+      must be installed, or use GROUP with precomputed scaffold identifiers.
+      This scaffold definition does not combine all chemically similar compounds.
+      TIME holds out the latest numeric times or consistently formatted dates;
+      equal times stay together. Input row/name sorting does not change temporal
+      order. Every mode requires at least two groups/times and a feasible
+      remaining CV pool; folds are never silently reduced.
+
 Classification: familiar and unusual observations
 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 

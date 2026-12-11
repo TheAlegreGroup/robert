@@ -327,7 +327,9 @@ class report:
                     rmse_low = data_score_pre.get(f'scaled_rmse_low_{suffix}')
                     rmse_high = data_score_pre.get(f'scaled_rmse_high_{suffix}')
                     rmse_bound = (rmse_low+rmse_high)/2 if rmse_low is not None and rmse_high is not None else None
-                    available = data_score_pre.get(f'score_available_{suffix}', True)
+                    available = (data_score_pre.get(f'score_available_{suffix}', True) and
+                                 ('split' not in params_df_pre or str(params_df_pre['split'][0]).lower()
+                                  not in ('group', 'scaffold', 'time')))
                     model_scores[suffix][score_model_name] = (
                         data_score_pre.get(f'interp_score_{suffix}') if available else None,
                         data_score_pre.get(f'extrap_score_{suffix}') if available else None,
@@ -368,6 +370,7 @@ class report:
                 pred_type = params_df['type'][0].lower()
                 # model of this PDF, used by analyze_warnings() for the tree-based model warning
                 self.report_model_name = str(params_df['model'][0]) if 'model' in params_df.columns else ''
+                self.report_split = str(params_df['split'][0]).lower() if 'split' in params_df else ''
                 self.report_optimization_protocol = str(params_df['optimization_protocol'][0]) if 'optimization_protocol' in params_df else ''
                 self.report_validation = (json.loads(params_df['classification_validation'][0])
                                           if 'classification_validation' in params_df else {})
@@ -596,6 +599,10 @@ class report:
         # calculates the CheckML score (R2 is analogous for accuracy in classification)
         data_score = {}
         data_score = calc_score(dat_files,suffix,pred_type,data_score)
+
+        if getattr(self, 'report_split', '') in ('group', 'scaffold', 'time'):
+            data_score[f'score_available_{suffix}'] = False
+            data_score[f'score_unavailable_reason_{suffix}'] = 'split'
 
         # a test set picked by the user (CHECKML's 'Set' column) is never the systematic split
         # the score was calibrated for, even if it happens to have ~20% of the points (in which

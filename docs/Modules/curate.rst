@@ -22,6 +22,37 @@ Quoted text such as ``"a,b"`` or ``"a;b"`` keeps its punctuation. ROBERT reads
 your original file without changing it; the curated CSV is written separately
 inside ``CURATE`` using commas as separators.
 
+Replicate measurements
+++++++++++++++++++++++
+
+Two rows with the same predictors and target are duplicates even when their
+names differ. Choose ``replicate_policy`` explicitly when repeated measurements
+are meaningful:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
+
+   * - Policy
+     - Behavior
+   * - ``drop_exact`` (default)
+     - Keep the first matching predictors/target row. Different target values survive.
+   * - ``keep``
+     - Keep every measurement, including identical rows.
+   * - ``error``
+     - Stop if predictors repeat, including conflicting target measurements.
+   * - ``mean``
+     - Regression only: average targets for identical predictors; retain the first identifier/metadata.
+
+Matching excludes names and ignored metadata. Explicit group, SMILES and time
+columns remain part of the replicate key so distinct experimental partitions
+are not merged. ``CURATE/replicates.csv`` records affected identifiers, target
+values, curation row positions and actions. Its positions refer to the loaded,
+sorted curation table, not original file line numbers. Matching uses the
+descriptors after categorical conversion and missing-data handling, before
+feature selection. It is not chemical identity matching or a similarity search.
+``mean`` is an explicit choice; ROBERT does not average conflicting targets by default.
+
 Automated protocols
 +++++++++++++++++++
 

@@ -170,6 +170,7 @@ class checkml:
         user_excluded = [
             col for col in self.args.ignore + self.args.discard
             if col != self.args.names and str(col).strip().lower() not in ('set', 'smiles')
+            and col not in (self.args.group_column, self.args.smiles_column, self.args.time_column)
         ]
         if user_excluded:
             self.args.log.write(f"\nx  The --ignore and --discard options are not available in CHECKML (columns requested: {user_excluded}). Remove these columns from the CSV: CheckML accepts ONLY the names, target and descriptors used by the model (plus an optional SMILES column, which is excluded from the descriptors automatically).")
@@ -486,6 +487,9 @@ class checkml:
         df_params['seed'] = [self.args.seed]
         df_params['y'] = [self.args.y]
         df_params['names'] = [self.args.names]
+        df_params['split'] = [self.args.split]
+        for key in ('group_column', 'smiles_column', 'time_column'):
+            df_params[key] = [getattr(self.args, key)]
         df_params['error_type'] = [self.args.error_type]
         # serialize_model_params() keeps objects (i.e. GP kernels, base estimators), tuples and
         # dicts with numeric keys (i.e. class_weight) exactly as they are - plain JSON would turn

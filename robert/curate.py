@@ -137,25 +137,8 @@ class curate:
         corr_filter_x/corr_filter_y are enabled.
         '''
 
-        txt_dup = f'\no  Duplication filters activated'
-        txt_dup += f'\n   Excluded datapoints:'
-
-        # remove duplicated entries (by position, so it also works when the index of the
-        # dataframe isn't 0..n-1, i.e. after rows were removed in load_database())
-        duplicated = csv_df_dup.duplicated().to_numpy()
-        datapoint_drop = [i for i,is_dup in enumerate(duplicated) if is_dup]
-        for datapoint in datapoint_drop:
-            txt_dup += f'\n   - Datapoint number {datapoint}'
-
-        if len(datapoint_drop) == 0:
-            txt_dup += f'\n   -  No datapoints were removed'
-
-        csv_df_dup = csv_df_dup[~duplicated]
-
-        csv_df_dup = csv_df_dup.reset_index(drop=True)
-        self.args.log.write(txt_dup)
-
-        return csv_df_dup
+        from robert._data_policy import curate_replicates
+        return curate_replicates(self, csv_df_dup)
 
 
     def save_curate(self,csv_df):
@@ -211,6 +194,8 @@ class curate:
         options_df['ignore'] = [self.args.ignore]
         options_df['names'] = [self.args.names]
         options_df['csv_name'] = [csv_curate_name_general]
+        for key in ('group_column', 'smiles_column', 'time_column', 'split'):
+            options_df[key] = [getattr(self.args, key)]
         
         # Save class label mapping if it exists (for classification with string labels)
         if hasattr(self.args, 'class_mapping_reverse'):

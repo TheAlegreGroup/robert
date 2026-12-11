@@ -48,6 +48,10 @@ def BO_workflow(self, Xy_data, csv_df, ML_model):
                 'error_type': self.args.error_type.lower(),
                 'y': self.args.y,
                 'names': self.args.names,
+                'split': self.args.split,
+                'group_column': self.args.group_column,
+                'smiles_column': self.args.smiles_column,
+                'time_column': self.args.time_column,
                 'X_descriptors': Xy_data['X_descriptors']}
 
     if ML_model.upper() != 'MVL':
