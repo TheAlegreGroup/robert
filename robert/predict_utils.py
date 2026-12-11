@@ -34,7 +34,8 @@ def full_data_cv(self, Xy_data, model_data):
 
     X_full = pd.concat([Xy_data['X_train_scaled'], Xy_data['X_test_scaled']]).sort_index(kind='stable')
     y_full = pd.concat([Xy_data['y_train'], Xy_data['y_test']]).sort_index(kind='stable')
-    full_data = {'X_train_scaled': X_full, 'y_train': y_full, 'y_test': y_full.iloc[:0]}
+    full_data = {'X_train_scaled': X_full, 'y_train': y_full, 'y_test': y_full.iloc[:0],
+                 '_ml_workers': getattr(self.args, 'ml_workers', 1)}
     loaded_model = load_model(self, model_data['model'], **model_data['params'])
     # BO_opt here only suppresses unused held-out/in-fold predictions in the CV
     # engine; this diagnostic never runs hyperparameter optimization or sorted CV.

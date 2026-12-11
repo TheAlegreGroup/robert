@@ -49,3 +49,12 @@ The cache expires at workflow completion and never loads files from disk.
 The Python API also transfers selected fitted estimators from its own child
 process; if retention is too large for the cache, ordinary refitting remains
 available as a fallback.
+
+For expensive single-model evaluations, the same ``ml_workers`` budget runs
+ordinary CV repeats in separate processes, reusing the pool across modules.
+Results are assembled in repeat/fold order. This also covers regression's
+Low/High and applicability-domain partition evaluations. Within a parallel
+GENERATE search, CV stays serial: parallel layers never multiply. Cheap linear
+fits, stateful/unseeded estimators, and imported estimators requesting their own
+multiple jobs keep serial repeat execution. Use ``n_jobs=1`` in imported models
+when enabling outer parallelism.

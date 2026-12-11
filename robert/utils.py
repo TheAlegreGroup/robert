@@ -2483,6 +2483,7 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False):
     from robert._evaluation import retention_id
     if getattr(self.args, '_api_retain', []) and retention_id(model_data) in self.args._api_retain:
         Xy_data['_retain_models'] = True
+    Xy_data['_ml_workers'] = getattr(self.args, 'ml_workers', 1)
 
     # calculate predicted y values using repeated k-fold CV
     # VERIFY's original model supplies the same predictions later consumed by
@@ -2581,8 +2582,27 @@ def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt,reuse=True):
 
     # start the repeated CV
     retained_models = [] if Xy_data.get('_retain_models', False) else None
-    for CV_repeat in range(int(model_data['repeat_kfolds'])):
-        _,y_pred_global,y_pred_global_test,y_pred_global_external,y_pred_global_train_infold = kfold_cv(y_global,y_pred_global,
+    from robert._parallel import ordered_map, worker_budget
+    from robert._cv_execution import run_repeat, worthwhile
+    workers = worker_budget(Xy_data.get('_ml_workers', 1))
+    repeats = int(model_data['repeat_kfolds'])
+    if workers > 1 and repeats > 1 and worthwhile(loaded_model):
+        input_keys = ('X_train_scaled', 'y_train', 'X_test_scaled', 'y_test',
+                      'X_external', 'X_external_scaled')
+        inputs = {key: Xy_data[key] for key in input_keys if key in Xy_data}
+        jobs = [(loaded_model, model_data, inputs, repeat, BO_opt, retained_models is not None)
+                for repeat in range(repeats)]
+        results = ordered_map(run_repeat, jobs, workers)
+        for result, models in results:
+            for destination, values in zip((y_global, y_pred_global, y_pred_global_test,
+                                           y_pred_global_external, y_pred_global_train_infold), result):
+                for row, additions in zip(destination, values):
+                    row.extend(additions)
+            if retained_models is not None:
+                retained_models.extend(models)
+    else:
+        for CV_repeat in range(repeats):
+            _,y_pred_global,y_pred_global_test,y_pred_global_external,y_pred_global_train_infold = kfold_cv(y_global,y_pred_global,
                                         y_pred_global_test,
                                         y_pred_global_external,
                                         model_data,loaded_model,
@@ -2874,6 +2894,7 @@ def _cv_within_partition(self,model_data,X_train_pool,y_train_pool,X_test_pool,y
         'y_train': y_train_pool,
         'X_test_scaled': X_test_pool,
         'y_test': y_test_pool,
+        '_ml_workers': getattr(self.args, 'ml_workers', 1),
     }
     temp_Xy_data = repeated_kfold_cv(model_data,loaded_model,temp_Xy_data,BO_opt=False)
 

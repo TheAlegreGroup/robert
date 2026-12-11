@@ -17,6 +17,10 @@ def validate_workers(value):
     return int(value)
 
 
+def worker_budget(value):
+    return 1 if _in_worker else validate_workers(value)
+
+
 def _initialize():
     global _in_worker, _limits
     _in_worker = True
