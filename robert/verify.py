@@ -22,6 +22,7 @@ Parameters
 #####################################################.
 
 from robert.reproducibility import reproducible
+from pathlib import Path
 from robert._output import staged_output
 
 import os
@@ -110,7 +111,7 @@ def _mvl_screened_in_generate(baseline_code='MVL'):
     import pandas as pd
     models = set()
     for csv_file in glob.glob(f'{os.getcwd()}/GENERATE/Raw_data/**/*.csv', recursive=True):
-        if '_db' in os.path.basename(csv_file):
+        if Path(csv_file).name.endswith('_db.csv'):
             continue
         try:
             models.add(str(pd.read_csv(csv_file, nrows=1)['model'][0]).upper())

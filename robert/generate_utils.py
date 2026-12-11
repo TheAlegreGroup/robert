@@ -8,6 +8,7 @@ import pandas as pd
 import numpy as np
 import glob
 import json
+from pathlib import Path
 from robert.utils import (
     load_params,
     PFI_filter,
@@ -224,7 +225,7 @@ def detect_best(folder):
     errors = []
     results_model = None
     for file in file_list:
-        if '_db' not in file:
+        if not Path(file).name.endswith('_db.csv'):
             results_model = pd.read_csv(f'{file}', encoding='utf-8')
             training_error = results_model[f"combined_{results_model['error_type'][0]}"][0]
             errors.append(training_error)
@@ -259,7 +260,7 @@ def stage_all_models(folder):
 
     file_list = glob.glob(f'{folder}/*.csv')
     for file in file_list:
-        if '_db' not in file:
+        if not Path(file).name.endswith('_db.csv'):
             file_stem = os.path.basename(file).split('.csv')[0]
             db_file = f'{os.path.dirname(file)}/{file_stem}_db.csv'
             # PFI params files are already named e.g. "RF_PFI" (see save_pfi_csv()) - strip
@@ -281,7 +282,7 @@ def heatmap_workflow(self,folder_hm):
     path_raw = self.args.destination.joinpath(f"Raw_data")
     csv_data, model_list = {},[]
     for csv_file in glob.glob(path_raw.joinpath(f"{folder_hm}/*.csv").as_posix()):
-        if '_db' not in csv_file:
+        if not Path(csv_file).name.endswith('_db.csv'):
             basename = os.path.basename(csv_file)
             csv_model = basename.replace('.','_').split('_')[0]
             if csv_model not in model_list:

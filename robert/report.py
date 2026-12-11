@@ -1757,7 +1757,7 @@ For more information about the warnings and suggestions to fix them, please chec
         error_type = str(getattr(self.args, 'error_type', 'rmse')).lower()
         model_errors = {}
         for csv_file in glob.glob(str(raw_dir / '*.csv')):
-            if '_db' in os.path.basename(csv_file):
+            if Path(csv_file).name.endswith('_db.csv'):
                 continue
             try:
                 params_df = pd.read_csv(csv_file, encoding='utf-8')
@@ -2333,7 +2333,7 @@ For more information about the warnings and suggestions to fix them, please chec
 
         model_errors = {}
         for csv_file in glob.glob(str(raw_dir / '*.csv')):
-            if '_db' in os.path.basename(csv_file):
+            if Path(csv_file).name.endswith('_db.csv'):
                 continue
             try:
                 params_df = pd.read_csv(csv_file, encoding='utf-8')
@@ -2624,7 +2624,7 @@ For more information about the warnings and suggestions to fix them, please chec
                 params_dir = params_dir_model
         files_param = glob.glob(f'{params_dir}/*.csv')
         for file_param in files_param:
-            if '_db' not in file_param:
+            if not Path(file_param).name.endswith('_db.csv'):
                 params_df = pd.read_csv(file_param, encoding='utf-8')
             else:
                 # database (with its Set column) of this model, used by print_summary_page()
