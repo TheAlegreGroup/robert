@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="280" viewBox="0 0 880 280" role="img" aria-labelledby="title desc">
+  <title id="title">Train once, predict new rows with the same model</title>
+  <desc id="desc">Training data with known targets go to model.fit. The fitted model is reused by model.predict for new data with the original predictor columns. Predictions can be exported to CSV.</desc>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#526579"/></marker></defs>
+  <rect width="880" height="280" rx="12" fill="#f3f6fa"/>
+  <g font-family="Arial, sans-serif" text-anchor="middle">
+    <text x="440" y="31" font-size="20" font-weight="bold" fill="#173453">Train once · Predict new rows whenever you need</text>
+    <g stroke="#526579" stroke-width="2" marker-end="url(#arrow)">
+      <path d="M 237 100 H 302"/><path d="M 539 100 H 602"/>
+      <path d="M 237 214 H 302"/><path d="M 539 214 H 602"/>
+      <path d="M 721 137 V 157 H 421 V 175" fill="none"/>
+    </g>
+    <rect x="26" y="61" width="211" height="77" rx="8" fill="white" stroke="#b8c6d5"/>
+    <text x="132" y="92" font-size="17" font-weight="bold" fill="#173453">Training table</text>
+    <text x="132" y="116" font-size="14" fill="#42586f">Predictors X + known target y</text>
+    <rect x="303" y="61" width="236" height="77" rx="8" fill="#175d9c"/>
+    <text x="421" y="93" font-size="19" font-weight="bold" fill="white">model.fit(X, y)</text>
+    <text x="421" y="117" font-size="14" fill="white">ROBERT chooses and fits a model</text>
+    <rect x="604" y="61" width="248" height="77" rx="8" fill="white" stroke="#175d9c" stroke-width="2"/>
+    <text x="728" y="93" font-size="17" font-weight="bold" fill="#173453">Your fitted model</text>
+    <text x="728" y="117" font-size="14" fill="#42586f">Ready to reuse in Python</text>
+    <rect x="26" y="176" width="211" height="77" rx="8" fill="white" stroke="#b8c6d5"/>
+    <text x="132" y="207" font-size="17" font-weight="bold" fill="#173453">New table</text>
+    <text x="132" y="231" font-size="13" fill="#42586f">Same predictors · no target needed</text>
+    <rect x="303" y="176" width="236" height="77" rx="8" fill="#23715b"/>
+    <text x="421" y="208" font-size="19" font-weight="bold" fill="white">model.predict(new_X)</text>
+    <text x="421" y="232" font-size="14" fill="white">Reuse what was learned during fit</text>
+    <rect x="604" y="176" width="248" height="77" rx="8" fill="white" stroke="#23715b" stroke-width="2"/>
+    <text x="728" y="208" font-size="17" font-weight="bold" fill="#173453">Predictions in row order</text>
+    <text x="728" y="232" font-size="14" fill="#42586f">Use in Python or save as a CSV</text>
+  </g>
+</svg>

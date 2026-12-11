@@ -249,4 +249,11 @@ class generate:
                 _ = stage_all_models(f'{dir_csv}/PFI')
             _ = heatmap_workflow(self,"PFI")
 
+        # Only attach the encoder belonging to the curated input used by this run.
+        import shutil
+        curate_folder = self.args.initial_dir / 'CURATE'
+        encoder_path = curate_folder / 'input_encoder.joblib'
+        if encoder_path.is_file() and os.path.dirname(os.path.abspath(self.args.csv_name)) == str(curate_folder):
+            shutil.copyfile(encoder_path, self.args.destination / encoder_path.name)
+
         _ = finish_print(self,start_time,'GENERATE')

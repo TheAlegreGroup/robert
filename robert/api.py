@@ -1,653 +1,522 @@
-"""
-Sklearn-style facade over the ROBERT CLI pipeline.
-
-``RobertModel`` runs CURATE through PREDICT (optional REPORT). Point
-predictions, uncertainty columns, and matplotlib handling are documented in
-``docs/API/robert.api.rst``.
-"""
-
+"""Python estimator API: discover a ROBERT model, then predict with fitted state."""
 from __future__ import annotations
 
-import glob
+import copy
 import os
 import tempfile
-import uuid
 import warnings
 from contextlib import contextmanager
+from numbers import Integral, Real
 from pathlib import Path
-from typing import Any, Literal, Optional, Tuple, Union
+from types import SimpleNamespace
 
 import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator
-from sklearn.metrics import accuracy_score, r2_score
+from sklearn.base import BaseEstimator, clone
+from sklearn.dummy import DummyClassifier
+from sklearn.metrics import r2_score
+from sklearn.model_selection import KFold, StratifiedKFold
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.utils import ClassifierTags, RegressorTags
+from sklearn.utils.validation import check_is_fitted
 
-from robert.argument_parser import options_add, var_dict
+from robert._api_preprocessing import DescriptorSelector, validate_frame
+from robert.argument_parser import set_options, var_dict
 from robert.curate import curate
 from robert.generate import generate
 from robert.predict import predict as predict_module
 from robert.report import report as report_module
-from robert.utils import load_params
+from robert.reproducibility import reproducible
+from robert.utils import _apply_full_refit_split_conformal, load_model, load_params
 from robert.verify import verify
 
-_NAME_COL = "__robert_name__"
-_DEFAULT_Y = "__robert_y__"
+_NAME_COL = '__robert_name__'
+_DEFAULT_Y = '__robert_y__'
+_RESERVED_OPTIONS = {
+    'varfile', 'command_line', 'extra_cmd', 'curate', 'generate', 'predict',
+    'verify', 'aqme', 'report', 'cheers', 'checkml', 'destination', 'csv_name',
+    'csv_test', 'y', 'names', 'params_dir', 'eval_model', 'model_obj',
+    'model_file', 'model_params', '_api_predict',
+}
 
 
-def _filter_robert_kwargs(kwargs: dict) -> dict:
-    """Keep only keys accepted by ``set_options`` / ``load_variables``."""
-    return {k: v for k, v in kwargs.items() if k in var_dict}
+def _filter_robert_kwargs(kwargs):
+    unknown = set(kwargs) - set(var_dict)
+    if unknown:
+        raise ValueError(f'Unknown ROBERT option(s): {sorted(unknown)}. Check the option names.')
+    reserved = set(kwargs) & _RESERVED_OPTIONS
+    if reserved:
+        raise ValueError(
+            f'RobertModel manages these options internally: {sorted(reserved)}. '
+            'Pass data to fit/predict, and use workdir for output files.'
+        )
+    return dict(kwargs)
 
 
 @contextmanager
-def _chdir(path: Path):
-    prev = os.getcwd()
+def _chdir(path):
+    previous = os.getcwd()
     os.chdir(path)
     try:
         yield
     finally:
-        os.chdir(prev)
+        os.chdir(previous)
 
 
 @contextmanager
 def _noninteractive_mpl():
-    """Use Agg during ROBERT steps; restore the previous backend afterward."""
-    prev = matplotlib.get_backend()
-    was_interactive = matplotlib.is_interactive()
-    matplotlib.use("Agg", force=True)
+    """Use Agg during the workflow and restore the caller's plotting state."""
+    previous = matplotlib.get_backend()
+    interactive = matplotlib.is_interactive()
+    matplotlib.use('Agg', force=True)
     plt.ioff()
     try:
         yield
     finally:
-        matplotlib.use(prev, force=True)
-        if was_interactive:
-            plt.ion()
+        matplotlib.use(previous, force=True)
+        plt.interactive(interactive)
 
 
 class _ParamsAdapter:
-    """Minimal ``self`` for :func:`robert.utils.load_params` / ``model_adjust_params``."""
-
-    __slots__ = ("args",)
-
-    def __init__(self, seed: int, type_: str):
-        self.args = options_add()
-        self.args.seed = seed
-        self.args.type = type_
+    def __init__(self, seed, type_):
+        self.args = set_options({'seed': seed, 'type': type_})
+        self.args.log = SimpleNamespace(write=lambda message: warnings.warn(message, UserWarning))
 
 
-def _suffix_title(filter_mode: str) -> str:
-    if filter_mode == "pfi":
-        return "PFI"
-    if filter_mode == "no_pfi":
-        return "No_PFI"
-    raise ValueError("filter_mode must be 'pfi' or 'no_pfi'")
-
-
-def _find_params_csv(best_subdir: Path) -> Path:
-    if not best_subdir.is_dir():
-        raise FileNotFoundError(str(best_subdir))
-    csvs = sorted(p for p in best_subdir.glob("*.csv") if not p.name.endswith("_db.csv"))
-    if len(csvs) != 1:
-        raise RuntimeError(
-            "Expected exactly one parameter CSV in "
-            f"{best_subdir}, found: {[p.name for p in csvs]}"
-        )
-    return csvs[0]
-
-
-def _resolve_prediction_id_column(
-    result_df: pd.DataFrame, names_key: str, model_names: str
-) -> str:
-    """
-    Column in the PREDICT external CSV used to align rows to the API input order.
-
-    Prefer the API names column, then the name stored in GENERATE params, then a
-    single case-insensitive match. Avoid assuming ``result_df.columns[0]`` is the id
-    column (column order may change).
-    """
-    cols = list(result_df.columns)
-    if names_key in result_df.columns:
-        return names_key
-    if model_names and model_names in result_df.columns:
-        return model_names
-    candidates = [c for c in (names_key, model_names) if c]
-    for cand in candidates:
-        cf = cand.casefold()
-        matches = [c for c in cols if str(c).casefold() == cf]
-        if len(matches) == 1:
-            return str(matches[0])
-        if len(matches) > 1:
-            raise RuntimeError(
-                f"Ambiguous id column for predictions: {matches!r} all match {cand!r} "
-                f"(case-insensitive). Columns in CSV: {cols!r}"
-            )
-    raise RuntimeError(
-        f"Could not find row id column for predictions (tried {names_key!r} and "
-        f"{model_names!r}). Columns in CSV: {cols!r}"
-    )
-
-
-def _resolve_predict_csv(workdir: Path, pred_stem: str, model_code: str, suffix: str) -> str:
-    """Path to PREDICT output CSV for the external set (exact file, else sorted glob)."""
-    csv_dir = workdir / "PREDICT" / "csv_test"
-    exact = csv_dir / f"{pred_stem}_{model_code}_{suffix}.csv"
-    if exact.is_file():
-        return str(exact)
-    # exact match failed - fall back to a glob that still requires model_code, so a workdir
-    # holding CSVs from more than one model can't silently return another model's predictions
-    pattern = str(csv_dir / f"{pred_stem}_{model_code}*{suffix}*.csv")
-    matches = sorted(glob.glob(pattern))
-    if not matches:
-        raise RuntimeError(f"No prediction CSV found matching {pattern!r}")
-    if len(matches) > 1:
-        warnings.warn(
-            "Multiple prediction CSVs matched; using the first after lexicographic sort: "
-            f"{matches[0]!r}",
-            UserWarning,
-            stacklevel=3,
-        )
-    return matches[0]
+def _find_params_csv(folder):
+    if not folder.is_dir():
+        raise FileNotFoundError(str(folder))
+    paths = sorted(path for path in folder.glob('*.csv') if not path.name.endswith('_db.csv'))
+    if len(paths) != 1:
+        raise RuntimeError(f'Expected exactly one parameter CSV in {folder}, found {[p.name for p in paths]}.')
+    return paths[0]
 
 
 class RobertModel(BaseEstimator):
-    """
-    High-level ROBERT workflow with ``fit``, ``predict``, and ``score``.
+    """Run ROBERT model discovery and predict from the original input columns.
 
-    Subclasses :class:`~sklearn.base.BaseEstimator` for ``get_params`` and
-    ``set_params``. Preprocessing (CURATE encoding, ROBERT-internal
-    ``StandardScaler`` on the design matrix) runs inside ROBERT; do not stack a
-    separate ``StandardScaler`` on the same raw descriptors. Refitting with the same
-    ``workdir`` leaves prior outputs on disk. ``fit`` and ``predict`` change the
-    process working directory and are not safe to run concurrently on multiple
-    instances in one process.
+    :param problem_type: ``'reg'`` or ``'clas'`` (default ``'reg'``).
+        ``auto_type`` can detect a binary target; ``problem_type_`` records the fitted task.
+    :param filter_mode: ``'pfi'`` or ``'no_pfi'`` (default ``'pfi'``).
+        Select the PFI-filtered or unfiltered winning model.
+    :param workdir: Output folder, or None for managed temporary output.
+        ROBERT module folders are replaced on fit; ``cleanup`` removes managed output.
+    :param names: Optional identifier column in a DataFrame, treated as metadata.
+        Identifiers and indices may repeat; predictions preserve row order.
+    :param report: Generate the PDF report during fit (default False).
+        Requires native PDF libraries.
+    :param seed: Integer random seed, or None for ROBERT's default.
+    :param y_column: Target column extracted by ``fit(table)`` without a separate y.
+    :param kwargs: ROBERT modeling options such as ``model``, ``kfold``, ``n_iter``,
+        ``ignore``, ``discard``, and ``categorical``. Unknown options raise ValueError.
 
-    :param problem_type: ``"reg"`` or ``"clas"``.
-    :param filter_mode: ``"pfi"`` or ``"no_pfi"``; which ``GENERATE/Best_model``
-        variant ``predict`` loads.
-    :param workdir: Directory for ROBERT outputs, or ``None`` for a managed temp dir.
-    :param names: Column in ``X`` used as row identifiers (CURATE ``names``), or ``None``.
-    :param report: If ``True``, run REPORT after PREDICT during ``fit``.
-    :param seed: Random seed forwarded to ROBERT, or ``None`` for package default.
-    :param y_column: If ``fit(X)`` is called with ``y is None``, name of the target column
-        in ``X`` (DataFrame only).
-    :param kwargs: Additional ROBERT options (keys in ``robert.argument_parser.var_dict``),
-        e.g. ``model``, ``n_iter``. Regression uncertainty tuning includes
-        ``conformal_enable``, ``conformal_calib_frac``, and ``conformal_coverage``.
+    ``fit`` runs CURATE, GENERATE, VERIFY and PREDICT. ``predict`` reuses fitted
+    preprocessing and the estimator in memory, without writing new plots or CSVs.
+    The CLI's splitting, curation and scaling protocols are unchanged.
     """
 
-    def __init__(
-        self,
-        problem_type: Literal["reg", "clas"] = "reg",
-        filter_mode: Literal["pfi", "no_pfi"] = "pfi",
-        workdir: Optional[Union[str, Path]] = None,
-        names: Optional[str] = None,
-        report: bool = False,
-        seed: Optional[int] = None,
-        y_column: Optional[str] = None,
-        **kwargs: Any,
-    ) -> None:
-        super().__init__()
-        kwargs = dict(kwargs)
-        if "type" in kwargs:
-            warnings.warn(
-                "Passing 'type' to RobertModel is deprecated; use 'problem_type' instead.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            if problem_type != "reg":
+    def __init__(self, problem_type='reg', filter_mode='pfi', workdir=None,
+                 names=None, report=False, seed=None, y_column=None, **kwargs):
+        if 'type' in kwargs:
+            warnings.warn("Passing 'type' is deprecated; use 'problem_type'.", DeprecationWarning, stacklevel=2)
+            if problem_type != 'reg':
                 raise ValueError("Pass only one of 'problem_type' or deprecated 'type'.")
-            problem_type = kwargs.pop("type")  # type: ignore[assignment]
-        if "filter" in kwargs:
-            warnings.warn(
-                "Passing 'filter' to RobertModel is deprecated; use 'filter_mode' instead.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            if filter_mode != "pfi":
+            problem_type = kwargs.pop('type')
+        if 'filter' in kwargs:
+            warnings.warn("Passing 'filter' is deprecated; use 'filter_mode'.", DeprecationWarning, stacklevel=2)
+            if filter_mode != 'pfi':
                 raise ValueError("Pass only one of 'filter_mode' or deprecated 'filter'.")
-            filter_mode = kwargs.pop("filter")  # type: ignore[assignment]
-
+            filter_mode = kwargs.pop('filter')
         self.problem_type = problem_type
         self.filter_mode = filter_mode
         self._user_names_col = names
         self.run_report = report
         self.y_column_init = y_column
-        self._workdir_raw: Optional[Union[str, Path]] = workdir
+        self._workdir_raw = workdir
         self._seed_explicit = seed
-
-        raw_kw = _filter_robert_kwargs(kwargs)
-        if seed is not None:
-            raw_kw["seed"] = seed
-        raw_kw["type"] = problem_type
-        self._rob_kwargs = raw_kw
-
-        self._managed_temp = workdir is None
-        self.workdir_: Optional[Path] = (
-            Path(workdir).resolve() if workdir is not None else None
-        )
-        self._tempdir_obj: Optional[tempfile.TemporaryDirectory[str]] = None
-
+        self._rob_kwargs = _filter_robert_kwargs(kwargs)
+        self._validate_options()
+        self.workdir_ = Path(workdir).resolve() if workdir is not None else None
+        self._tempdir_obj = None
         self.is_fitted_ = False
-        self.y_col_: str = ""
-        self.X_columns_: list[str] = []
-        self.model_data_: dict[str, Any] = {}
-        self.names_col_: str = ""
-        self.n_features_in_: int = 0
-        self.feature_names_in_: Optional[np.ndarray] = None
-        self._fit_input_was_dataframe = False
 
-    def get_params(self, deep: bool = True) -> dict[str, Any]:
-        """Estimator and ROBERT option names from ``__init__`` (no nested estimators)."""
-        _ = deep
-        out: dict[str, Any] = {
-            "problem_type": self.problem_type,
-            "filter_mode": self.filter_mode,
-            "workdir": self._workdir_raw,
-            "names": self._user_names_col,
-            "report": self.run_report,
-            "seed": self._seed_explicit,
-            "y_column": self.y_column_init,
-        }
-        for k, v in self._rob_kwargs.items():
-            if k == "type":
-                continue
-            out[k] = v
-        return out
+    def _validate_options(self):
+        if self.problem_type not in ('reg', 'clas'):
+            raise ValueError("problem_type must be 'reg' or 'clas'.")
+        if self.filter_mode not in ('pfi', 'no_pfi'):
+            raise ValueError("filter_mode must be 'pfi' or 'no_pfi'.")
+        if not isinstance(self.run_report, bool):
+            raise TypeError('report must be True or False.')
+        if self._seed_explicit is not None and (
+                isinstance(self._seed_explicit, bool) or not isinstance(self._seed_explicit, Integral)
+                or not 0 <= self._seed_explicit < 2**32):
+            raise ValueError('seed must be an integer between 0 and 2**32 - 1, or None.')
+        for label, value in (('names', self._user_names_col), ('y_column', self.y_column_init)):
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ValueError(f'{label} must be a nonempty column name or None.')
+        for name, minimum in (('kfold', 2), ('repeat_kfolds', 1), ('pfi_epochs', 1),
+                              ('init_points', 0), ('n_iter', 0)):
+            value = self._rob_kwargs.get(name, var_dict[name])
+            if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
+                raise ValueError(f'{name} must be an integer >= {minimum}.')
+        for name in ('conformal_coverage', 'conformal_calib_frac'):
+            value = self._rob_kwargs.get(name, var_dict[name])
+            if isinstance(value, bool) or not isinstance(value, Real) or not 0 < value < 1:
+                raise ValueError(f'{name} must be a number strictly between 0 and 1.')
+        for name in ('ignore', 'discard'):
+            value = self._rob_kwargs.get(name, [])
+            if not isinstance(value, list) or any(not isinstance(col, str) for col in value):
+                raise ValueError(f'{name} must be a list of column names.')
+        for name in ('auto_fill', 'auto_type', 'pfi_filter', 'corr_filter_x',
+                     'corr_filter_y', 'rfecv_filter', 'conformal_enable', 'all_models'):
+            if name in self._rob_kwargs and not isinstance(self._rob_kwargs[name], bool):
+                raise TypeError(f'{name} must be True or False, not a string or number.')
+        if self.filter_mode == 'pfi' and self._rob_kwargs.get('pfi_filter', True) is False:
+            raise ValueError("filter_mode='pfi' requires pfi_filter=True; use filter_mode='no_pfi'.")
 
-    def set_params(self, **params: Any) -> "RobertModel":
-        """Update ``RobertModel`` fields and ROBERT keys accepted by ``var_dict``."""
-        if not params:
-            return self
-        special = {
-            "problem_type",
-            "filter_mode",
-            "workdir",
-            "names",
-            "report",
-            "seed",
-            "y_column",
-        }
-        for key in list(params):
-            if key not in special and key not in var_dict:
-                raise ValueError(
-                    f"RobertModel got invalid parameter {key!r}. "
-                    "Use problem_type, filter_mode, workdir, names, report, seed, y_column, "
-                    "or a key from robert.argument_parser.var_dict."
-                )
-        for key in list(params):
-            if key not in special:
-                continue
-            val = params.pop(key)
-            if key == "problem_type":
-                self.problem_type = val
-                self._rob_kwargs["type"] = val
-            elif key == "filter_mode":
-                self.filter_mode = val
-            elif key == "workdir":
-                self._workdir_raw = val
-                self.workdir_ = Path(val).resolve() if val is not None else None
-                self._managed_temp = val is None
-                self._tempdir_obj = None
-            elif key == "names":
-                self._user_names_col = val
-            elif key == "report":
-                self.run_report = val
-            elif key == "seed":
-                self._seed_explicit = val
-                if val is not None:
-                    self._rob_kwargs["seed"] = val
-                else:
-                    self._rob_kwargs.pop("seed", None)
-            elif key == "y_column":
-                self.y_column_init = val
-        for k, v in params.items():
-            self._rob_kwargs[k] = v
-            if k == "type":
-                self.problem_type = v  # noqa: PLW2901
+    def get_params(self, deep=True):
+        """Return constructor options for sklearn cloning and parameter searches."""
+        return dict(problem_type=self.problem_type, filter_mode=self.filter_mode,
+                    workdir=self._workdir_raw, names=self._user_names_col,
+                    report=self.run_report, seed=self._seed_explicit,
+                    y_column=self.y_column_init, **self._rob_kwargs)
+
+    def set_params(self, **params):
+        """Validate new options and invalidate fitted state; call fit again afterward."""
+        if params:
+            options = self.get_params()
+            options.update(params)
+            replacement = type(self)(**options)
+            self.cleanup()
+            self.__dict__.clear()
+            self.__dict__.update(replacement.__dict__)
         return self
 
-    def __enter__(self) -> "RobertModel":
+    def __sklearn_is_fitted__(self):
+        return self.is_fitted_
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        task = getattr(self, 'problem_type_', self.problem_type)
+        tags.estimator_type = 'classifier' if task == 'clas' else 'regressor'
+        tags.target_tags.required = True
+        tags.classifier_tags = ClassifierTags() if task == 'clas' else None
+        tags.regressor_tags = RegressorTags() if task == 'reg' else None
+        return tags
+
+    def __getstate__(self):
+        # Serialized estimators do not own a TemporaryDirectory cleanup callback.
+        state = self.__dict__.copy()
+        state['_tempdir_obj'] = None
+        if self._workdir_raw is None:
+            state['workdir_'] = None
+        return state
+
+    def __enter__(self):
         self._ensure_workdir()
         return self
 
-    def __exit__(self, *exc: Any) -> Literal[False]:
+    def __exit__(self, *exc):
         self.cleanup()
         return False
 
-    def cleanup(self) -> None:
-        """Remove managed temporary workdir, if any. Safe to call multiple times."""
+    def cleanup(self):
+        """Remove managed temporary output; fitted predictions remain usable."""
         if self._tempdir_obj is not None:
             self._tempdir_obj.cleanup()
             self._tempdir_obj = None
             self.workdir_ = None
-        self._managed_temp = self._workdir_raw is None
 
-    def _ensure_workdir(self) -> Path:
-        if self.workdir_ is not None:
-            self.workdir_.mkdir(parents=True, exist_ok=True)
-            return self.workdir_
-        if self._tempdir_obj is None:
-            self._tempdir_obj = tempfile.TemporaryDirectory(prefix="robert_api_")
+    def _ensure_workdir(self):
+        if self.workdir_ is None:
+            self._tempdir_obj = tempfile.TemporaryDirectory(prefix='robert_api_')
             self.workdir_ = Path(self._tempdir_obj.name).resolve()
-            self._managed_temp = True
-        assert self.workdir_ is not None
         self.workdir_.mkdir(parents=True, exist_ok=True)
         return self.workdir_
 
-    def _coerce_xy(
-        self,
-        X: Union[pd.DataFrame, np.ndarray],
-        y: Optional[Union[pd.Series, np.ndarray, list]],
-        names: Optional[str],
-    ) -> Tuple[pd.DataFrame, pd.Series, str]:
+    def _reset_fit(self):
+        self.is_fitted_ = False
+        for name in list(self.__dict__):
+            if name.endswith('_') and name not in ('is_fitted_', 'workdir_'):
+                del self.__dict__[name]
+
+    def _coerce_xy(self, X, y, names):
         if isinstance(X, np.ndarray):
             if X.ndim != 2:
-                raise ValueError("X must be 2-D")
-            X_df = pd.DataFrame(X, columns=[f"x{i}" for i in range(X.shape[1])])
+                raise ValueError('X must be 2-D, with rows as samples and columns as predictors.')
+            frame = pd.DataFrame(X, columns=[f'x{i}' for i in range(X.shape[1])])
         elif isinstance(X, pd.DataFrame):
-            X_df = X.copy()
+            frame = X.copy()
         else:
-            raise TypeError("X must be a pandas DataFrame or numpy.ndarray")
-
-        names_col = names or self._user_names_col
-        if names_col is not None and names_col not in X_df.columns:
-            raise ValueError(f"names column {names_col!r} not found in X")
-
+            raise TypeError('X must be a pandas DataFrame or a 2-D numpy.ndarray.')
+        validate_frame(frame)
+        names_col = names if names is not None else self._user_names_col
+        if names_col is not None and names_col not in frame:
+            raise ValueError(f'names column {names_col!r} not found in X.')
         if y is None:
-            ykey = self.y_column_init
-            if ykey is None or ykey not in X_df.columns:
-                raise ValueError(
-                    "y is None but no valid y_column in X; pass y or set y_column="
-                )
-            y_series = X_df[ykey].copy()
-            X_df = X_df.drop(columns=[ykey])
+            key = self.y_column_init
+            if key is None or key not in frame:
+                raise ValueError('Pass y separately, or set y_column to a target column in X.')
+            if key == names_col:
+                raise ValueError('The target column cannot also be the names column.')
+            series = frame.pop(key)
         else:
-            y_series = pd.Series(np.asarray(y).ravel(), index=X_df.index)
-            if isinstance(y, pd.Series) and y.name is not None and str(y.name).strip():
-                y_col_guess = str(y.name)
-            else:
-                y_col_guess = self.y_column_init or _DEFAULT_Y
-            y_series.name = y_col_guess
-
-        if names_col is None:
-            X_df = X_df.copy()
-            X_df.insert(0, _NAME_COL, X_df.index.astype(str))
-            names_col = _NAME_COL
-
-        y_col = str(y_series.name) if y_series.name is not None else _DEFAULT_Y
-        y_series.name = y_col
-        if y_col.casefold() in X_df.columns.str.casefold():
+            if isinstance(y, pd.Series) and not y.index.equals(frame.index):
+                raise ValueError('X and y indexes must match in the same order. Align y with X before fitting.')
+            values = np.asarray(y)
+            if values.ndim != 1 or len(values) != len(frame):
+                raise ValueError('y must be a 1-D target with exactly one value per row of X.')
+            key = str(y.name) if isinstance(y, pd.Series) and y.name is not None else self.y_column_init or _DEFAULT_Y
+            series = pd.Series(values, index=frame.index, name=key)
+        if not str(series.name).strip():
+            series.name = _DEFAULT_Y
+        if str(series.name).casefold() in frame.columns.str.casefold():
             raise ValueError(
-                f"Target name {y_col!r} also occurs in X. Remove the target column "
-                "from X, rename y, or use fit(table) with y_column."
+                f'Target name {series.name!r} also occurs in X. Remove the target column '
+                'from X, rename y, or use fit(table) with y_column.'
             )
-        return X_df, y_series, names_col
+        if series.isna().any():
+            raise ValueError('y contains missing target values; provide a target for every training row.')
+        if pd.api.types.is_complex_dtype(series):
+            raise ValueError('Complex targets are not supported.')
+        numeric_target = pd.to_numeric(series, errors='coerce')
+        if numeric_target.notna().all():
+            if not np.isfinite(numeric_target.to_numpy(dtype=float)).all():
+                raise ValueError('y must contain finite values.')
+        elif self.problem_type == 'reg' and not (
+                self._rob_kwargs.get('auto_type', True) and series.nunique() == 2):
+            raise ValueError("Regression targets must be numeric; use problem_type='clas' for class labels.")
+        if names_col is None:
+            names_col = _NAME_COL
+            while names_col.casefold() in frame.columns.str.casefold() or names_col.casefold() == str(series.name).casefold():
+                names_col += '_'
+            frame.insert(0, names_col, [f'row-{i:08}' for i in range(len(frame))])
+        return frame, series, names_col
 
-    def _build_train_frame(self, X_df: pd.DataFrame, y_series: pd.Series) -> pd.DataFrame:
+    def _build_train_frame(self, X_df, y_series):
         if str(y_series.name).casefold() in X_df.columns.str.casefold():
-            raise ValueError(f"Target name {y_series.name!r} would overwrite a predictor.")
-        out = X_df.copy()
-        out[y_series.name] = y_series.values
-        return out
+            raise ValueError(f'Target name {y_series.name!r} would overwrite a predictor.')
+        output = X_df.copy()
+        output[y_series.name] = y_series.to_numpy()
+        return output
 
-    def _read_model_snapshot(self, workdir: Path) -> dict[str, Any]:
-        sub = "PFI" if self.filter_mode == "pfi" else "No_PFI"
-        folder = workdir / "GENERATE" / "Best_model" / sub
-        params_path = _find_params_csv(folder)
-        seed = int(self._rob_kwargs.get("seed", var_dict["seed"]))
-        adapter = _ParamsAdapter(seed, self.problem_type)
-        return load_params(adapter, str(params_path))
+    @reproducible
+    def fit(self, X, y=None, names=None, **fit_params):
+        """Discover a model and retain its fitted prediction state.
 
-    def fit(
-        self,
-        X: Union[pd.DataFrame, np.ndarray],
-        y: Optional[Union[pd.Series, np.ndarray, list]] = None,
-        names: Optional[str] = None,
-        **fit_params: Any,
-    ) -> "RobertModel":
-        _ = fit_params
-        self._fit_input_was_dataframe = isinstance(X, pd.DataFrame)
-        X_df, y_series, names_col = self._coerce_xy(X, y, names)
-        y_col = str(y_series.name)
-
-        train_frame = self._build_train_frame(X_df, y_series)
+        X is a DataFrame or 2-D array; y is a 1-D target. A target Series must
+        have the same index as X. Unsupported nonempty fit arguments, including
+        sample weights, raise TypeError instead of being silently ignored.
+        """
+        self._reset_fit()
+        self._validate_options()
+        unsupported = [key for key, value in fit_params.items() if value is not None]
+        if unsupported:
+            raise TypeError(f'Unsupported fit argument(s): {unsupported}. Sample weights are not supported.')
+        frame, target, names_col = self._coerce_xy(X, y, names)
+        original_columns = list(frame.columns)
+        if names is None and self._user_names_col is None:
+            original_columns.remove(names_col)
+        excluded = set(self._rob_kwargs.get('ignore', []) + self._rob_kwargs.get('discard', []))
+        missing = excluded - set(frame.columns)
+        if missing:
+            raise ValueError(f'Ignored/discarded columns not found in X: {sorted(missing)}.')
+        predictors = [col for col in frame if col != names_col and col not in excluded]
+        if not predictors:
+            raise ValueError('X contains no predictor columns after ignoring metadata.')
+        train_frame = self._build_train_frame(frame, target)
         workdir = self._ensure_workdir()
-        train_csv = workdir / "_robert_train.csv"
-        train_rel = train_csv.name
-        train_frame.to_csv(train_csv, index=False)
-
-        base = dict(self._rob_kwargs)
-        base["command_line"] = False
-        base["csv_test"] = ""
-
-        with _noninteractive_mpl(), _chdir(workdir):
-            curate(
-                csv_name=train_rel,
-                y=y_col,
-                names=names_col,
-                **base,
-            )
-            generate(
-                csv_name="",
-                y="",
-                discard=[],
-                **base,
-            )
-            verify(**base)
-            predict_module(**base)
-            if self.run_report:
-                report_module(**base)
-
-        best_sub = workdir / "GENERATE" / "Best_model" / (
-            "PFI" if self.filter_mode == "pfi" else "No_PFI"
-        )
-        if self.filter_mode == "pfi" and not best_sub.is_dir():
-            raise RuntimeError(
-                "PFI model folder missing after fit. "
-                "Try filter_mode='no_pfi' or enable pfi_filter in ROBERT options."
-            )
-        if self.filter_mode == "no_pfi" and not best_sub.is_dir():
-            raise RuntimeError("No_PFI model folder missing after fit.")
-
-        model_data = self._read_model_snapshot(workdir)
-        self.model_data_ = model_data
-        self.y_col_ = str(model_data["y"])
-        descs = list(model_data["X_descriptors"])
-        self.X_columns_ = descs
-        self.n_features_in_ = len(descs)
-        if self._fit_input_was_dataframe:
-            self.feature_names_in_ = np.asarray(descs, dtype=object)
-        else:
-            self.feature_names_in_ = None
-        model_names = str(model_data.get("names") or "")
-        if model_names != names_col:
-            if model_names and names_col and model_names.casefold() == names_col.casefold():
-                warnings.warn(
-                    f"Names column casing normalized to saved model column {model_names!r} "
-                    f"(was {names_col!r}).",
-                    UserWarning,
-                    stacklevel=2,
-                )
-                names_col = model_names
-            else:
-                raise RuntimeError(
-                    "Names column mismatch between training data "
-                    f"({names_col!r}) and GENERATE params ({model_names!r}). "
-                    "Refit with a clean workdir or align the names column with the model."
-                )
+        train_path = workdir / '_robert_train.csv'
+        train_frame.to_csv(train_path, index=False)
+        base = copy.deepcopy(self._rob_kwargs)
+        base.update(command_line=False, csv_test='', type=self.problem_type)
+        if self._seed_explicit is not None:
+            base['seed'] = int(self._seed_explicit)
+        try:
+            with _noninteractive_mpl(), _chdir(workdir):
+                curated = curate(csv_name=train_path.name, y=str(target.name), names=names_col, **base)
+                # The CLI full workflow also clears discard after CURATE removes those columns.
+                base['discard'] = []
+                generate(csv_name='', y='', **base)
+                verify(**base)
+                predict_module(**base)
+                if self.run_report:
+                    self.report_results_ = report_module(**base).results
+                encoder = curated.input_encoder_
+                self._retain_fitted_model(workdir, encoder)
+                self._fit_cv_models()
+        except SystemExit as error:
+            self._reset_fit()
+            raise RuntimeError(f'ROBERT stopped before fit completed. See the module logs in {workdir}.') from error
+        except Exception:
+            self._reset_fit()
+            raise
+        self.input_columns_ = original_columns
+        self.input_features_ = list(encoder.feature_names_in_)
+        self.n_features_in_ = len(original_columns)
+        if isinstance(X, pd.DataFrame):
+            self.feature_names_in_ = np.asarray(original_columns, dtype=object)
         self.names_col_ = names_col
         self.is_fitted_ = True
         return self
 
-    def best_model_info(self) -> dict[str, Any]:
-        if not self.is_fitted_:
-            raise RuntimeError("Call fit before best_model_info.")
-        md = self.model_data_
-        return {
-            "model": md["model"],
-            "params": md["params"],
-            "descriptors": md["X_descriptors"],
-            "filter_mode": self.filter_mode,
-            "y": md["y"],
-        }
+    def _retain_fitted_model(self, workdir, encoder):
+        subdir = 'PFI' if self.filter_mode == 'pfi' else 'No_PFI'
+        path = _find_params_csv(workdir / 'GENERATE/Best_model' / subdir)
+        adapter = _ParamsAdapter(self._seed_explicit if self._seed_explicit is not None else var_dict['seed'], self.problem_type)
+        model_data = load_params(adapter, str(path))
+        self.problem_type_ = model_data['type'].lower()
+        adapter.args.type = self.problem_type_
+        self.model_data_ = model_data
+        self.y_col_ = str(model_data['y'])
+        self.X_columns_ = list(model_data['X_descriptors'])
+        self.selected_features_ = np.asarray(self.X_columns_, dtype=object)
+        db = pd.read_csv(path.with_name(path.stem + '_db.csv'))
+        db = db.sort_values(model_data['names'], kind='stable').reset_index(drop=True)
+        selected = db[self.X_columns_]
+        # Match ROBERT's current scaling protocol, including its internal test set.
+        scaler = StandardScaler().fit(selected)
+        training = db['Set'].ne('Test')
+        self._training_X_ = scaler.transform(selected)[training]
+        self._training_y_ = db.loc[training, self.y_col_].to_numpy()
+        # Fit selection against retained rows only. Removed rows may contain
+        # categories absent from CURATE's fitted mapping.
+        selector = DescriptorSelector(tuple(self.X_columns_)).fit(selected)
+        self.preprocessor_ = Pipeline([('encode', encoder), ('select', selector), ('scale', scaler)])
+        self.estimator_ = load_model(adapter, model_data['model'], **copy.deepcopy(model_data['params']))
+        self.estimator_.fit(self._training_X_, self._training_y_)
+        self._cv_models_ = None
+        self._conformal_half_width_ = None
+        if self.problem_type_ == 'clas':
+            mapping = model_data.get('class_mapping_reverse') or {}
+            self._class_mapping_ = mapping
+            self.classes_ = np.asarray([mapping.get(int(code), code) for code in self.estimator_.classes_])
 
-    def predict(
-        self,
-        X: Union[pd.DataFrame, np.ndarray],
-        return_std: bool = False,
-        return_uncertainty: Literal[False, "cv_sd", "conformal", "both"] = False,
-    ) -> Union[
-        np.ndarray,
-        Tuple[np.ndarray, np.ndarray],
-        Tuple[np.ndarray, np.ndarray, np.ndarray],
-    ]:
-        if not self.is_fitted_:
-            raise RuntimeError("Call fit before predict.")
-        workdir = self.workdir_
-        assert workdir is not None
-
-        if return_uncertainty is not False:
-            umode: Literal[False, "cv_sd", "conformal", "both"] = return_uncertainty
-            if return_std:
-                warnings.warn(
-                    "return_uncertainty is set; return_std is ignored.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-        elif return_std:
-            umode = "cv_sd"
-        else:
-            umode = False
-        if umode in ("conformal", "both") and self.problem_type != "reg":
-            raise ValueError(
-                "return_uncertainty='conformal' or 'both' is only supported "
-                "for problem_type='reg'."
-            )
-
-        descriptors = list(self.model_data_["X_descriptors"])
-        y_target = str(self.model_data_["y"])
-        names_key = self.names_col_
-
+    def _prediction_frame(self, X):
         if isinstance(X, np.ndarray):
-            if X.ndim != 2:
-                raise ValueError("X must be 2-D")
-            if X.shape[1] != len(descriptors):
-                raise ValueError(
-                    f"X has {X.shape[1]} columns but model expects "
-                    f"{len(descriptors)} descriptors"
-                )
-            X_df = pd.DataFrame(X, columns=descriptors, copy=False)
+            if X.ndim != 2 or X.shape[1] != self.n_features_in_:
+                raise ValueError(f'X must be 2-D with the original {self.n_features_in_} input columns in training order.')
+            frame = pd.DataFrame(X, columns=self.input_columns_)
+        elif isinstance(X, pd.DataFrame):
+            frame = X
         else:
-            X_df = X.copy()
-            missing = [c for c in descriptors if c not in X_df.columns]
-            if missing:
-                tail = "..." if len(missing) > 10 else ""
-                raise ValueError(
-                    f"Missing descriptor columns: {missing[:10]!r}{tail}"
-                )
+            raise TypeError('X must be a pandas DataFrame or a 2-D numpy.ndarray.')
+        validate_frame(frame)
+        missing = [col for col in self.input_features_ if col not in frame]
+        if missing:
+            raise ValueError(f'Missing predictor columns: {missing}. Pass the original raw training predictors.')
+        return frame
 
-        pred_id = uuid.uuid4().hex[:12]
-        pred_name = f"_robert_predict_{pred_id}.csv"
-        pred_path = workdir / pred_name
+    def _fit_cv_models(self):
+        if self._cv_models_ is not None:
+            return
+        data = self.model_data_
+        models = []
+        repeats, folds = int(data['repeat_kfolds']), int(data['kfold'])
+        oof = np.empty((len(self._training_y_), repeats))
+        for repeat in range(repeats):
+            kind = StratifiedKFold if self.problem_type_ == 'clas' else KFold
+            cv = kind(folds, shuffle=True, random_state=repeat)
+            for train, valid in cv.split(self._training_X_, self._training_y_):
+                model = clone(self.estimator_)
+                try:
+                    model.fit(self._training_X_[train], self._training_y_[train])
+                except ValueError as error:
+                    if self.problem_type_ != 'clas' or 'worse than random' not in str(error).lower():
+                        raise
+                    model = DummyClassifier(strategy='most_frequent').fit(
+                        self._training_X_[train], self._training_y_[train])
+                oof[valid, repeat] = model.predict(self._training_X_[valid])
+                models.append(model)
+        self._cv_models_ = models
+        self._oof_predictions_ = oof
 
-        if names_key and names_key in X_df.columns:
-            X_out = X_df[[names_key] + descriptors].copy()
+    def _conformal_width(self):
+        if not self._rob_kwargs.get('conformal_enable', True):
+            raise ValueError('Conformal intervals are disabled; enable conformal_enable and fit again.')
+        if self._conformal_half_width_ is None:
+            self._fit_cv_models()
+            adapter = _ParamsAdapter(int(self.model_data_['seed']), self.problem_type_)
+            for key in ('conformal_enable', 'conformal_coverage', 'conformal_calib_frac'):
+                setattr(adapter.args, key, self._rob_kwargs.get(key, var_dict[key]))
+            data = {'X_train_scaled': self._training_X_, 'y_train': self._training_y_}
+            result = _apply_full_refit_split_conformal(
+                adapter, self.model_data_, data, self.estimator_,
+                y_cv_mean_train=self._oof_predictions_.mean(axis=1))
+            self._conformal_half_width_ = float(result['full_refit_conformal_half_width'])
+        if not np.isfinite(self._conformal_half_width_):
+            raise RuntimeError('No finite conformal interval is available for this training set.')
+        return self._conformal_half_width_
+
+    @reproducible
+    def predict(self, X, return_std=False, return_uncertainty=False, prediction_mode='cv'):
+        """Predict raw rows in input order, optionally returning uncertainty arrays.
+
+        return_std=True or return_uncertainty='cv_sd' returns (y, sd).
+        Regression supports 'conformal' for (y, half_width) and 'both' for
+        (y, sd, half_width). CV SD measures refit disagreement; conformal coverage
+        is approximate. Default CV averaging/voting matches ROBERT PREDICT;
+        prediction_mode='full_refit' explicitly selects the full-pool estimator.
+        """
+        check_is_fitted(self, msg='Call fit before predict.')
+        if not isinstance(return_std, bool):
+            raise TypeError('return_std must be True or False.')
+        if return_uncertainty is not False and (
+                not isinstance(return_uncertainty, str) or return_uncertainty not in ('cv_sd', 'conformal', 'both')):
+            raise ValueError("return_uncertainty must be False, 'cv_sd', 'conformal', or 'both'.")
+        mode = return_uncertainty if return_uncertainty is not False else 'cv_sd' if return_std else False
+        if return_std and return_uncertainty is not False:
+            warnings.warn('return_uncertainty is set; return_std is ignored.', UserWarning, stacklevel=2)
+        if mode in ('conformal', 'both') and self.problem_type_ != 'reg':
+            raise ValueError("return_uncertainty='conformal' is only supported for problem_type='reg'.")
+        if prediction_mode not in ('cv', 'full_refit'):
+            raise ValueError("prediction_mode must be 'cv' or 'full_refit'.")
+        transformed = self.preprocessor_.transform(self._prediction_frame(X))
+        if prediction_mode == 'full_refit':
+            prediction = self.estimator_.predict(transformed)
         else:
-            X_out = X_df[descriptors].copy()
-            X_out.insert(0, names_key or _NAME_COL, X_out.index.astype(str))
+            raw = np.asarray([model.predict(transformed) for model in self._cv_models_])
+            if self.problem_type_ == 'reg':
+                prediction = raw.mean(axis=0)
+            else:
+                # Match ROBERT's majority vote and deterministic tie-breaking.
+                prediction = np.asarray([np.unique(values, return_counts=True)[0][
+                    np.argmax(np.unique(values, return_counts=True)[1])] for values in raw.T])
+        if self.problem_type_ == 'clas' and self._class_mapping_:
+            prediction = np.asarray([self._class_mapping_[int(code)] for code in prediction])
+        if mode is False:
+            return prediction
+        if mode in ('cv_sd', 'both'):
+            self._fit_cv_models()
+            sd = np.std([model.predict(transformed) for model in self._cv_models_], axis=0)
+        if mode in ('conformal', 'both'):
+            half_width = np.full(len(prediction), self._conformal_width())
+        if mode == 'cv_sd':
+            return prediction, sd
+        if mode == 'conformal':
+            return prediction, half_width
+        return prediction, sd, half_width
 
-        order_keys = X_out.iloc[:, 0].astype(str)
-        if order_keys.duplicated().any():
-            raise ValueError(
-                "Duplicate values in the names column; cannot align predictions to rows."
-            )
-        X_out.to_csv(pred_path, index=False)
+    def best_model_info(self):
+        """Return a copy of the selected model, parameters, descriptors and task."""
+        check_is_fitted(self, msg='Call fit before best_model_info.')
+        return copy.deepcopy(dict(model=self.model_data_['model'], params=self.model_data_['params'],
+                                  descriptors=self.X_columns_, filter_mode=self.filter_mode,
+                                  y=self.y_col_, problem_type=self.problem_type_))
 
-        base = dict(self._rob_kwargs)
-        base["command_line"] = False
-        base["csv_test"] = pred_name
-        base["params_dir"] = "GENERATE/Best_model"
-        base["names"] = self.names_col_
-        base["_api_predict"] = True
-
-        with _noninteractive_mpl(), _chdir(workdir):
-            predict_module(**base)
-
-        suffix = _suffix_title(self.filter_mode)
-        model_code = str(self.model_data_["model"])
-        pred_stem = Path(pred_name).stem
-        csv_path = _resolve_predict_csv(workdir, pred_stem, model_code, suffix)
-
-        result_df = pd.read_csv(csv_path, encoding="utf-8")
-        pred_col = f"{y_target}_pred"
-        sd_col = f"{y_target}_pred_sd"
-        hw_col = f"{y_target}_pred_conformal_hw"
-        if pred_col not in result_df.columns:
-            raise RuntimeError(f"Column {pred_col!r} missing in {csv_path}")
-
-        model_names = str(self.model_data_.get("names") or "")
-        name_col_result = _resolve_prediction_id_column(
-            result_df, names_key, model_names
-        )
-        aligned = result_df.set_index(
-            result_df[name_col_result].astype(str), drop=False
-        )
-        try:
-            ordered = aligned.reindex(order_keys.values)
-        except ValueError as err:
-            raise RuntimeError(
-                "Could not align predictions to input row names; duplicate names?"
-            ) from err
-        if ordered[pred_col].isna().any():
-            missing_n = int(ordered[pred_col].isna().sum())
-            raise RuntimeError(
-                f"Prediction CSV row count or names mismatch ({missing_n} missing rows)."
-            )
-
-        y_pred = ordered[pred_col].to_numpy()
-        try:
-            os.remove(pred_path)
-        except OSError:
-            pass
-
-        if umode is False:
-            return y_pred
-
-        if umode in ("cv_sd", "both"):
-            if sd_col not in result_df.columns:
-                raise RuntimeError(f"Column {sd_col!r} missing in {csv_path}")
-            y_sd = ordered[sd_col].to_numpy(dtype=float)
-        if umode in ("conformal", "both"):
-            if hw_col not in result_df.columns:
-                raise RuntimeError(f"Column {hw_col!r} missing in {csv_path}")
-            y_hw = ordered[hw_col].to_numpy(dtype=float)
-            if np.all(np.isnan(y_hw)):
-                raise RuntimeError(
-                    f"Column {hw_col!r} has no finite values; disable conformal "
-                    "or use a larger training set."
-                )
-
-        if umode == "cv_sd":
-            return y_pred, y_sd
-        if umode == "conformal":
-            return y_pred, y_hw
-        return y_pred, y_sd, y_hw
-
-    def score(
-        self,
-        X: Union[pd.DataFrame, np.ndarray],
-        y: Union[pd.Series, np.ndarray, list],
-    ) -> float:
-        y_true = np.asarray(y).ravel()
-        y_hat = np.asarray(self.predict(X, return_std=False)).ravel()
-        if self.problem_type == "reg":
-            return float(r2_score(y_true, y_hat))
-        try:
-            y_true_score = np.round(y_true).astype(int)
-            y_hat_score = np.round(y_hat).astype(int)
-        except (TypeError, ValueError):
-            y_true_score = y_true.astype(str)
-            y_hat_score = y_hat.astype(str)
-        return float(accuracy_score(y_true_score, y_hat_score))
+    def score(self, X, y):
+        """Return R² for regression or exact-label accuracy for classification."""
+        values = np.asarray(y)
+        if values.ndim != 1 or len(values) != len(X):
+            raise ValueError('y must have one target value per prediction row.')
+        if isinstance(X, pd.DataFrame) and isinstance(y, pd.Series) and not X.index.equals(y.index):
+            raise ValueError('X and y indexes must match in the same order.')
+        predicted = self.predict(X)
+        if self.problem_type_ == 'reg':
+            return float(r2_score(values, predicted))
+        if pd.isna(values).any():
+            raise ValueError('y contains missing class labels.')
+        return float(np.mean(values == predicted))

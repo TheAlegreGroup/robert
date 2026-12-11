@@ -218,3 +218,6 @@ class curate:
             options_df['class_1_label'] = [self.args.class_1_label]
         
         _ = options_df.to_csv(f'{options_name}', index=None, header=True)
+        # Retain exactly the transformations used above for CLI and API prediction.
+        import joblib
+        joblib.dump(self.input_encoder_, self.args.destination / 'input_encoder.joblib')

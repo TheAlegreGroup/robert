@@ -18,7 +18,6 @@ import pytest
 from sklearn.linear_model import LinearRegression
 
 from robert import RobertModel
-from robert.api import _resolve_prediction_id_column
 from robert.utils import _apply_full_refit_split_conformal
 
 _REPO = Path(__file__).resolve().parent.parent
@@ -203,19 +202,6 @@ def test_names_col_default_matches_model_after_fit(tmp_path):
     )
     model.fit(X.iloc[:15], y.iloc[:15])
     assert model.names_col_ == str(model.model_data_["names"])
-
-
-def test_resolve_prediction_id_column_prefers_exact_then_model_then_casefold():
-    # Exact match on API names column (model_names irrelevant when names_key present).
-    df = pd.DataFrame({"Name": ["a", "b"], "Target_values_pred": [1.0, 2.0]})
-    assert _resolve_prediction_id_column(df, "Name", "id") == "Name"
-    # Column from GENERATE params when API key differs only by case.
-    df2 = pd.DataFrame({"name": ["x"], "Target_values_pred": [3.0]})
-    assert _resolve_prediction_id_column(df2, "Name", "name") == "name"
-    # No column matching names_key, model_names, or a unique casefold hit.
-    df3 = pd.DataFrame({"other": [1]})
-    with pytest.raises(RuntimeError, match="Could not find row id column"):
-        _resolve_prediction_id_column(df3, "Name", "missing")
 
 
 def test_predict_row_order_matches_input_order(tmp_path):

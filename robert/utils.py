@@ -1408,7 +1408,7 @@ def check_clas_problem(self,csv_df):
     return self
     
 
-def load_database(self,csv_load,module,print_info=True,external_test=False):
+def load_database(self,csv_load,module,print_info=True,external_test=False,fitted_encoder=None):
     '''
     Loads either a Xy (params=False) or a parameter (params=True) database from a CSV file
     '''
@@ -1461,6 +1461,17 @@ def load_database(self,csv_load,module,print_info=True,external_test=False):
     if module.lower() not in ['aqme', 'aqme_test'] and self.args.names and self.args.names in csv_df.columns:
         csv_df = csv_df.sort_values(by=self.args.names, kind='stable').reset_index(drop=True)
 
+    if external_test and fitted_encoder is not None:
+        # New rows use the fitted CURATE transformations, without batch-specific
+        # filtering, imputation or category codes. Preserve every requested row.
+        csv_X = fitted_encoder.transform(csv_df)
+        csv_y = csv_df[self.args.y] if self.args.y in csv_df else None
+        if print_info:
+            self.args.log.write(f'\no  External set {csv_name_load} loaded successfully, including:\n'
+                                f'   - {len(csv_df)} datapoints (rows)\n'
+                                '   - Fitted CURATE preprocessing reused')
+        return csv_df,csv_X,csv_y
+
     descriptor_cols = [col for col in csv_df.columns if col not in self.args.ignore+self.args.discard and col != self.args.y]
     min_count = int(0.9 * len(csv_df))
 
@@ -1482,12 +1493,16 @@ def load_database(self,csv_load,module,print_info=True,external_test=False):
             txt_load += f"\n   - Removed {n_removed_rows} row(s) with >50% missing descriptors\n"
     
     # Apply KNN imputer only to numeric columns with missing values (when auto_fill is activated)
+    if module.lower() == 'curate':
+        self._curate_imputer = None
     if self.args.auto_fill:
         numeric_columns = csv_df.select_dtypes(include=['float']).columns.drop(self.args.y, errors='ignore')
         if csv_df[numeric_columns].isna().any().any():
             imputer = KNNImputer(n_neighbors=5)
             csv_df[numeric_columns] = pd.DataFrame(imputer.fit_transform(csv_df[numeric_columns]), columns=numeric_columns, index=csv_df.index)
             if module.lower() == 'curate':
+                self._curate_imputer = imputer
+                self._curate_imputer_columns = list(numeric_columns)
                 txt_load += f"\n   - Applied KNN imputer to columns with missing values\n"
     else:
         # Remove columns with ANY missing value
@@ -1644,22 +1659,23 @@ def categorical_transform(self,csv_df,module):
     if module.lower() == 'curate':
         txt_categor = f'\no  Analyzing categorical variables'
 
-    descriptors_to_drop, categorical_vars, new_categor_desc = [],[],[]
-    for column in csv_df.columns:
-        if column not in self.args.ignore and column != self.args.y:
-            if(csv_df[column].dtype == 'object'):
-                descriptors_to_drop.append(column)
-                categorical_vars.append(column)
-                if self.args.categorical.lower() == 'numbers':
-                    csv_df[column] = csv_df[column].astype('category')
-                    csv_df[column] = csv_df[column].cat.codes
-                else:
-                    _ = csv_df[column].unique() # is this necessary?
-                    categor_descs = pd.get_dummies(csv_df[column])
-                    csv_df = csv_df.drop(column, axis=1)
-                    csv_df = pd.concat([csv_df, categor_descs], axis=1)
-                    for desc in categor_descs:
-                        new_categor_desc.append(desc)
+    from robert._api_preprocessing import InputEncoder
+    descriptors = [col for col in csv_df if col not in self.args.ignore and col != self.args.y]
+    metadata = [col for col in csv_df if col not in descriptors]
+    encoder = InputEncoder(self.args.categorical.lower(), self.args.auto_fill,
+                           allow_missing_categories=True, reserved_names=tuple(metadata))
+    encoder.fit(csv_df[descriptors])
+    if module.lower() == 'curate':
+        encoder.core_imputer_ = getattr(self, '_curate_imputer', None)
+        encoder.core_imputer_columns_ = getattr(self, '_curate_imputer_columns', [])
+        self.input_encoder_ = encoder
+    categorical_vars = list(encoder.encoders_)
+    new_categor_desc = [name for col in categorical_vars for name in encoder.output_columns_[col]]
+    transformed = encoder.transform(csv_df)
+    # Keep numeric descriptor dtypes for ordinary CURATE output compatibility.
+    for col in encoder.numeric_columns_:
+        transformed[col] = csv_df[col].to_numpy()
+    csv_df = pd.concat([transformed, csv_df[metadata]], axis=1)
 
     if module.lower() == 'curate':
         if len(categorical_vars) == 0:
@@ -4193,7 +4209,20 @@ def load_db_n_params(self,params_dir,suffix,suffix_title,module,print_load):
     # load and adjust external set (if any)
     csv_external_df, csv_X_external,csv_y_external = None,None,None
     if self.args.csv_test != '':
-        csv_external_df,csv_X_external,csv_y_external = load_database(self,self.args.csv_test,'predict',external_test=True)
+        import joblib
+        fitted_encoder = None
+        model_folder = Path(params_dir).resolve()
+        for folder in (model_folder, *model_folder.parents):
+            if folder == model_folder or folder.name == 'GENERATE':
+                path = folder / 'input_encoder.joblib'
+                if path.is_file():
+                    candidate = joblib.load(path)
+                    header = pd.read_csv(self.args.csv_test, nrows=0).columns
+                    if set(candidate.feature_names_in_).issubset(header):
+                        fitted_encoder = candidate
+                    break
+        csv_external_df,csv_X_external,csv_y_external = load_database(
+            self,self.args.csv_test,'predict',external_test=True,fitted_encoder=fitted_encoder)
         if (
             model_data['type'].lower() == 'clas'
             and csv_y_external is not None
