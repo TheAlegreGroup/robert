@@ -482,7 +482,7 @@ def test_CURATE(test_job):
         ("y_mixed", ["1.5", "2.5", "abc", "4.5", "5.5", "6.5"], "mixes numbers and text"),
     ],
 )
-def test_CURATE_invalid_y(test_job, y_values, expected_msg):
+def test_CURATE_invalid_y(test_job, y_values, expected_msg, capsys):
     path_scratch = os.path.join(os.getcwd(), f"scratch_{test_job}")
     if os.path.exists(path_scratch):
         shutil.rmtree(path_scratch)
@@ -502,12 +502,12 @@ def test_CURATE_invalid_y(test_job, y_values, expected_msg):
         df.to_csv(csv_path, index=False)
 
         os.chdir(path_scratch)
-        with pytest.raises(SystemExit):
+        with pytest.raises(RuntimeError):
             curate(y="y", csv_name="invalid_y.csv", names="Name")
 
         # the program must stop with a clear message and without creating any output
-        with open(glob.glob(f"{path_scratch}/**/CURATE_data.dat", recursive=True)[0], "r") as datfile:
-            assert expected_msg in datfile.read()
+        assert expected_msg in capsys.readouterr().out
+        assert not os.path.exists(os.path.join(path_scratch, 'CURATE'))
         assert len(glob.glob(f"{path_scratch}/**/*_CURATE*.csv", recursive=True)) == 0
     finally:
         os.chdir(path_original)

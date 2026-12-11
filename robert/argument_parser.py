@@ -93,6 +93,6 @@ def set_options(kwargs):
             vars(options)[key.lower()] = kwargs[key]
         else:
             print("Warning! Option: [", key,":",kwargs[key],"] provided but no option exists, try the online documentation to see available options for each module.",)
-            sys.exit()
+            raise ValueError(f'Unknown ROBERT option: {key}')
 
     return options

@@ -3,6 +3,7 @@
 #####################################################.
 
 import os
+import tempfile
 import sys
 import re
 import glob
@@ -13,6 +14,7 @@ from pathlib import Path
 import ast
 from decimal import Decimal, ROUND_HALF_UP
 from robert.utils import boundary_n_points, deserialize_model_params
+from robert._errors import RobertError
 
 
 title_no_pfi = 'No PFI (standard descriptor filter):'
@@ -2084,16 +2086,19 @@ def make_report(report_html, HTML, pdf_name='ROBERT_report.pdf'):
 
     css_files = ["report.css"]
     outfile = f"{os.getcwd()}/{pdf_name}"
-    if os.path.exists(outfile):
-        try:
-            os.remove(outfile)
-        except PermissionError:
-            print(f'\nx  {pdf_name} is open! Please, close the PDF file and run ROBERT again with --report (i.e., "python -m robert --report").')
-            sys.exit()
     pdf = make_pdf(report_html, HTML, css_files)
     if SCORE_INFO_SCHEME in report_html:
         pdf = add_score_info_popups(pdf)
-    _ = Path(outfile).write_bytes(pdf)
+    with tempfile.NamedTemporaryFile(prefix='.ROBERT-report-', suffix='.pdf',
+                                     dir=Path(outfile).parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        stream.write(pdf)
+    try:
+        os.replace(temporary, outfile)
+    except PermissionError as error:
+        raise RobertError(f'{pdf_name} cannot be replaced. Close the PDF and rerun REPORT.') from error
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def make_pdf(html, HTML, css_files):

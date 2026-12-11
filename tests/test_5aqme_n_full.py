@@ -643,9 +643,11 @@ def test_aqme_multismiles_denovo_n_full_columns():
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
-def test_AQME_missing_smiles():
+def test_AQME_missing_smiles(capsys, monkeypatch):
     # the program must stop before running any AQME job if a SMILES is missing
     from robert.aqme import aqme
+    # This input-validation test must not require optional molecular software.
+    monkeypatch.setattr(aqme, 'init_aqme', lambda self: None)
 
     path_scratch = os.path.join(path_main, "scratch_missing_smiles")
     if os.path.exists(path_scratch):
@@ -658,11 +660,11 @@ def test_AQME_missing_smiles():
         df.to_csv(os.path.join(path_scratch, "solubility_missing.csv"), index=False)
 
         os.chdir(path_scratch)
-        with pytest.raises(SystemExit):
+        with pytest.raises(RuntimeError):
             aqme(csv_name="solubility_missing.csv", y="solub")
 
-        with open(glob.glob(f"{path_scratch}/**/AQME_data.dat", recursive=True)[0], "r") as datfile:
-            assert "empty values in row(s) 4" in datfile.read()
+        assert "empty values in row(s) 4" in capsys.readouterr().out
+        assert not os.path.exists(os.path.join(path_scratch, 'AQME'))
         assert len(glob.glob(f"{path_scratch}/**/*.sdf", recursive=True)) == 0
     finally:
         os.chdir(path_main)

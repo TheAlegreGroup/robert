@@ -18,11 +18,13 @@ Parameters
 #####################################################.
 
 from robert.reproducibility import reproducible
+from robert._output import protected_workflow
 
 import os
 import shutil
 import re
 import sys
+from robert._errors import RobertError
 import glob
 import json
 import math
@@ -208,6 +210,7 @@ class report:
     CHECKML_LOGO_HEIGHT = 77.175
 
     @reproducible
+    @protected_workflow
     def __init__(self, **kwargs):
         # check if there is a problem with weasyprint (required for this module)
         # Suppress fontconfig warnings during import on Windows
@@ -232,7 +235,7 @@ class report:
                 temp_stderr.close()
         if weasyprint_missing:
             print(f"\nx The REPORT module requires some libraries that are missing, the PDF with the summary of the results has not been created. Try installing the libraries with 'conda install -y -c conda-forge glib gtk3 pango mscorefonts'")
-            sys.exit()
+            raise RobertError()
 
         # load default and user-specified variables
         self.args = load_variables(kwargs, "report")

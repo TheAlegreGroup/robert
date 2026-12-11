@@ -22,6 +22,7 @@ Parameters
 #####################################################.
 
 from robert.reproducibility import reproducible
+from robert._output import staged_output
 
 import os
 import time
@@ -128,6 +129,7 @@ class verify:
     """
 
     @reproducible
+    @staged_output('verify')
     def __init__(self, **kwargs):
 
         start_time = time.time()
@@ -231,7 +233,8 @@ class verify:
                 # plot a bar graph with the results (kept with its title - the report crops
                 # the title out via a precisely-measured container height, see report.py's
                 # verify_height - but the saved PNG itself keeps the full title)
-                print_ver = plot_metrics(model_data,suffix_title,verify_metrics,verify_results)
+                print_ver = plot_metrics(model_data,suffix_title,verify_metrics,verify_results,
+                                         destination=self.args.destination)
 
                 # print and save results
                 _ = self.print_verify(results_print,verify_results,print_ver,model_data)

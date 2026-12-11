@@ -420,7 +420,7 @@ def test_score_ratio_with_zero_error_baseline():
     assert not safe_ratio(1.2, 0) <= 1.5
 
 
-def test_CHECKML_text_descriptor_column():
+def test_CHECKML_text_descriptor_column(capsys):
     """
     CHECKML doesn't one-hot encode (unlike CURATE), so a text descriptor column must stop the
     program with a clear message instead of failing later inside scikit-learn. A SMILES column is
@@ -447,19 +447,17 @@ def test_CHECKML_text_descriptor_column():
 
         # any other text column stops the run
         _clean_checkml_run()
-        with pytest.raises(SystemExit):
+        with pytest.raises(RuntimeError):
             checkml(y="Target_values", names="Name", csv_name=csv_path)
-        with open(os.path.join(path_main, "CHECKML", "CHECKML_data.dat"), encoding="utf-8") as f:
-            assert "contain text" in f.read()
+        assert "contain text" in capsys.readouterr().out
         assert not os.path.exists(os.path.join(path_main, "GENERATE"))
 
         # and it can't be ignored: --ignore/--discard are rejected
         for option in ("ignore", "discard"):
             _clean_checkml_run()
-            with pytest.raises(SystemExit):
+            with pytest.raises(RuntimeError):
                 checkml(y="Target_values", names="Name", csv_name=csv_path, **{option: ["solvent"]})
-            with open(os.path.join(path_main, "CHECKML", "CHECKML_data.dat"), encoding="utf-8") as f:
-                assert "options are not available in CHECKML" in f.read()
+            assert "options are not available in CHECKML" in capsys.readouterr().out
             assert not os.path.exists(os.path.join(path_main, "GENERATE"))
     finally:
         for path in (smiles_path, csv_path):
@@ -468,7 +466,7 @@ def test_CHECKML_text_descriptor_column():
         _clean_checkml_run()
 
 
-def test_CHECKML_missing_descriptor_value(checkml_preparation_only):
+def test_CHECKML_missing_descriptor_value(checkml_preparation_only, capsys):
     """
     Unlike the full ROBERT pipeline (where CURATE fills in or removes missing data before
     GENERATE ever sees it), CHECKML calls load_database() directly, which would otherwise
@@ -486,10 +484,9 @@ def test_CHECKML_missing_descriptor_value(checkml_preparation_only):
     df.to_csv(csv_path, index=False)
 
     try:
-        with pytest.raises(SystemExit):
+        with pytest.raises(RuntimeError):
             checkml(y="Target_values", names="Name", csv_name=csv_path, auto_fill=True)
-        with open(os.path.join(path_main, "CHECKML", "CHECKML_data.dat"), encoding="utf-8") as f:
-            debug_content = f.read()
+        debug_content = capsys.readouterr().out
         assert "descriptor column (x2) has empty values in row(s) 4" in debug_content
         assert not os.path.exists(os.path.join(path_main, "GENERATE"))
 
@@ -668,15 +665,14 @@ def test_CHECKML_custom_sklearn_models(scenario, checkml_preparation_only):
         ("clas_typo_value", "Invalid hyperparameters for DecisionTreeClassifier"),
     ],
 )
-def test_CHECKML_custom_sklearn_models_clear_errors(scenario, expected_message):
+def test_CHECKML_custom_sklearn_models_clear_errors(scenario, expected_message, capsys):
     """Wrong hyperparameters stop CHECKML with a clear message (not a traceback inside VERIFY)"""
     _clean_checkml_run()
     _write_custom_model_csvs()
     try:
-        with pytest.raises(SystemExit):
+        with pytest.raises(RuntimeError):
             checkml(**_custom_model_options(scenario))
-        with open(os.path.join(path_main, "CHECKML", "CHECKML_data.dat"), encoding="utf-8") as log_file:
-            assert expected_message in log_file.read()
+        assert expected_message in capsys.readouterr().out
     finally:
         _clean_checkml_run()
 

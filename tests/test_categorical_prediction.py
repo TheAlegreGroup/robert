@@ -10,11 +10,12 @@ from robert.utils import categorical_transform, external_input_encoder, load_inp
 
 
 @pytest.mark.parametrize('mode', ['onehot', 'numbers'])
-def test_persisted_mapping_survives_category_subset_and_missing_values(tmp_path, mode):
+@pytest.mark.parametrize('folder_name', ['GENERATE', 'saved_models'])
+def test_persisted_mapping_survives_category_subset_and_missing_values(tmp_path, mode, folder_name):
     training = pd.DataFrame({'solvent': ['a', 'b', 'c'], 'catalyst': ['a', 'b', 'a'],
                              'solvent=a': [1., 2., 3.]})
     encoder = InputEncoder(mode, allow_missing_categories=True).fit(training)
-    folder = tmp_path / 'GENERATE'
+    folder = tmp_path / folder_name
     model = folder / 'All_models/No_PFI/MVL'
     model.mkdir(parents=True)
     joblib.dump(encoder, folder / 'input_encoder.joblib')

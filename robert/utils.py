@@ -60,6 +60,7 @@ from sklearn.inspection import permutation_importance
 from sklearn.exceptions import ConvergenceWarning
 from robert.argument_parser import set_options, var_dict
 from robert._version import ROBERT_VERSION
+from robert._errors import RobertError, last_diagnostic
 from bayes_opt import BayesianOptimization
 import warnings # this avoids warnings from sklearn
 warnings.filterwarnings("ignore")
@@ -176,6 +177,8 @@ class Logger:
     # Class Logger to writargs.input.split('.')[0] output to a file
     def __init__(self, filein, append, suffix="dat"):
         self.log = open(f"{filein}_{append}.{suffix}", "w", encoding="utf-8")
+        from robert._output import register_log
+        register_log(self)
 
     def write(self, message):
         """
@@ -186,6 +189,9 @@ class Logger:
         message : str
            Text to be written in the log file.
         """
+        from robert._output import public_text
+        message = public_text(message)
+        last_diagnostic.set(message.strip())
         self.log.write(f"{message}\n")
         print(f"{message}\n")
 
@@ -363,7 +369,7 @@ o Complete documentation:
 -------------------------
 
 For more information, see the complete documentation in https://robert.readthedocs.io""")
-            sys.exit()
+            raise SystemExit(0)
         else:
             # this "if" allows to use * to select multiple files in multiple OS
             if arg_name.lower() == 'files' and value.find('*') > -1:
@@ -428,10 +434,10 @@ def build_params_dirs(self):
     REPORT would have no reliable way to tell which lines belong to which model.
     '''
 
-    if 'GENERATE/Best_model' in self.args.params_dir:
+    if Path(self.args.params_dir).name == 'Best_model':
         if getattr(self.args, 'all_models', False):
             params_dirs, suffixes, suffix_titles, model_names = [], [], [], []
-            all_models_dir = self.args.params_dir.replace('Best_model', 'All_models')
+            all_models_dir = str(Path(self.args.params_dir).with_name('All_models'))
             # group entries by MODEL first (No_PFI then PFI for that model), not by PFI
             # variant first - verify.py/predict.py write both entries of a model into the
             # SAME per-model log file, only opening a new Logger (which truncates via mode
@@ -454,7 +460,7 @@ def build_params_dirs(self):
                         # the model name here too would double it up (e.g. "GB_GB_No_PFI")
                         suffix_titles.append(pfi_variant)
                         model_names.append(model_name)
-        else:
+        if not getattr(self.args, 'all_models', False) or not params_dirs:
             params_dirs = [f'{self.args.params_dir}/No_PFI',f'{self.args.params_dir}/PFI']
             suffixes = ['(with no PFI filter)','(with PFI filter)']
             suffix_titles = ['No_PFI','PFI']
@@ -465,6 +471,8 @@ def build_params_dirs(self):
         suffix_titles = ['custom']
         model_names = [None]
 
+    if not any(Path(folder).is_dir() for folder in params_dirs):
+        raise RobertError(f'No saved model folders were found in {self.args.params_dir}.')
     return params_dirs, suffixes, suffix_titles, model_names
 
 
@@ -475,6 +483,9 @@ def load_variables(kwargs, robert_module):
 
     # first, load default values and options manually added to the function
     self = set_options(kwargs)
+
+    if robert_module.upper() == 'REPORT' and self.destination is not None:
+        raise ValueError('REPORT writes into the working directory. Omit destination and run it there.')
 
     # this part loads variables from yaml files (if varfile is used)
     txt_yaml = ""
@@ -506,10 +517,10 @@ def load_variables(kwargs, robert_module):
     # check for spaces in csv file names
     if " " in str(os.path.basename(self.csv_name)):
         print("\nx  ERROR: The input CSV file name contains spaces. Please remove spaces from the file name and try again. Spaces in file names can cause problems. Example: use 'my_data.csv' instead of 'my data.csv'.")
-        sys.exit()
+        raise RobertError()
     if self.csv_test and " " in str(os.path.basename(self.csv_test)):
         print("\nx  ERROR: The test CSV file name contains spaces. Please remove spaces from the file name and try again. Spaces in file names can cause problems. Example: use 'test_data.csv' instead of 'test data.csv'.")
-        sys.exit()
+        raise RobertError()
 
     if robert_module != "command":
         self.initial_dir = Path(os.getcwd())
@@ -534,7 +545,7 @@ def load_variables(kwargs, robert_module):
                 self.log = Logger(self.destination / logger_1, logger_2)
                 self.log.write(txt_yaml)
                 self.log.finalize()
-                sys.exit()
+                raise RobertError()
 
             self.log = Logger(self.destination / logger_1, logger_2)
             self.log.write(f"ROBERT v {robert_version} {time_run} \nHow to cite: {robert_ref} {checkml_ref}\n")
@@ -622,10 +633,10 @@ def load_variables(kwargs, robert_module):
             self.log.write(f"\no  Starting generation of ML models with the GENERATE module")
             
             # Check if the folders exist and if they do, delete and replace them
-            folder_names = [self.initial_dir.joinpath('GENERATE/Best_model/No_PFI'), self.initial_dir.joinpath('GENERATE/Raw_data/No_PFI')]
+            folder_names = [self.destination / 'Best_model/No_PFI', self.destination / 'Raw_data/No_PFI']
             if self.pfi_filter:
-                folder_names.append(self.initial_dir.joinpath('GENERATE/Best_model/PFI'))
-                folder_names.append(self.initial_dir.joinpath('GENERATE/Raw_data/PFI'))
+                folder_names.append(self.destination / 'Best_model/PFI')
+                folder_names.append(self.destination / 'Raw_data/PFI')
             _ = create_folders(folder_names)
 
             # if there are missing options, look for them from a previous CURATE job (if any)
@@ -675,7 +686,7 @@ def load_variables(kwargs, robert_module):
 
             if '' in [self.names,self.y,self.csv_name]:
                 # tries to get names from GENERATE
-                if 'GENERATE/Best_model' in self.params_dir:
+                if Path(self.params_dir).name == 'Best_model':
                     params_dirs = [f'{self.params_dir}/No_PFI',f'{self.params_dir}/PFI']
                 else:
                     params_dirs = [self.params_dir]
@@ -701,14 +712,14 @@ def load_variables(kwargs, robert_module):
                 for column in lines[0].split(','):
                     if column in unique_columns:
                         print(f"\nWARNING! The CSV file contains duplicate columns ({column}). Please, rename or remove these columns. If you want to use more than one SMILES column, use _Suffix (i.e. SMILES_1, SMILES_2, ...)")
-                        sys.exit()
+                        raise RobertError()
                     else:
                         unique_columns.append(column)
             
             # Check if there is a column with the name "smiles" or "smiles_" followed by any characters
             if not any(col.lower().startswith("smiles") for col in unique_columns):
                 print("\nWARNING! The CSV file does not contain a column with the name 'smiles' or a column starting with 'smiles_'. Please make sure the column exists.")
-                sys.exit()
+                raise RobertError()
 
             # Check if there are duplicate names in code_names in the csv file.
             df = pd.read_csv(self.csv_name, encoding='utf-8')
@@ -716,7 +727,7 @@ def load_variables(kwargs, robert_module):
             for entry in df['code_name']:
                 if entry in unique_entries:
                     print(f"\nWARNING! The code_name column in the CSV file contains duplicate entries ({entry}). Please, rename or remove these entries.")
-                    sys.exit()
+                    raise RobertError()
                 else:
                     unique_entries.append(entry)
 
@@ -726,23 +737,24 @@ def load_variables(kwargs, robert_module):
         if robert_module.upper() != 'REPORT':
             _ = sanity_checks(self, 'initial', robert_module, None)
 
+        from robert._output import validate_input_locations
+        validate_input_locations(self)
+
     return self
 
 
 def destination_folder(self,dest_module):
-    if self.destination is None:
-        self.destination = Path(self.initial_dir).joinpath(dest_module.upper())
+    from robert._output import output_path
+    stage = output_path()
+    if stage is not None:
+        self.destination = stage
+    elif self.destination is not None:
+        raise ValueError('destination is supported for individual CURATE, GENERATE, VERIFY and PREDICT runs. '
+                         'For other workflows, run ROBERT in a separate working directory.')
     else:
-        self.log.write(f"\nx  The destination option has not been implemented yet! Please, remove it from your input and stay tuned.")
-        sys.exit()
-        # this part does not work for know
-        # if Path(f"{self.destination}").exists():
-        #     self.destination = Path(self.destination)
-        # else:
-        #     self.destination = Path(self.initial_dir).joinpath(self.destination)
-
-    if os.path.exists(self.destination):
-        shutil.rmtree(self.destination)
+        self.destination = Path(self.initial_dir).joinpath(dest_module.upper())
+    # Staged runs start empty. Other callers must not delete existing results
+    # during initialization; their enclosing workflow handles replacement.
     self.destination.mkdir(exist_ok=True, parents=True)
 
     return self
@@ -1308,7 +1320,7 @@ def sanity_checks(self, type_checks, module, csv_df):
 
     if not curate_valid:
         self.log.finalize()
-        sys.exit()
+        raise RobertError()
 
 
 def locate_csv(self,csv_input,curate_valid):
@@ -1403,7 +1415,7 @@ def check_clas_problem(self,csv_df):
             self.args.log.write(f'   Current distribution: {class_dist}')
             self.args.log.write(f'   Please add more datapoints for the minority class or consider a different approach')
             self.args.log.finalize()
-            sys.exit()
+            raise RobertError()
 
     return self
     
@@ -1447,7 +1459,7 @@ def load_database(self,csv_load,module,print_info=True,external_test=False,fitte
                 if rows_missing_smiles.any():
                     self.args.log.write(f'\nx  The SMILES column ({column}) has empty values in row(s) {_csv_row_numbers_txt(rows_missing_smiles)} of {csv_name_load}! Descriptors can not be calculated without a SMILES, please fill them in (or remove those rows) and run ROBERT again.')
                     self.args.log.finalize()
-                    sys.exit()
+                    raise RobertError()
 
     # Sort rows by a stable per-datapoint key (names) for reproducibility across ALL modules -
     # columns were already order-independent (see the alphabetical column sort below), but rows
@@ -1557,7 +1569,7 @@ def load_database(self,csv_load,module,print_info=True,external_test=False,fitte
             self.args.log.write(txt_load)
             if accepted_descs == 0:
                 self.args.log.write(f"\nx  There aren't any valid descriptors! Check the messages above to see whether the filters have discarded descriptors")
-                sys.exit()
+                raise RobertError()
 
     # Sort columns alphabetically for reproducibility across ALL modules
     if module.lower() not in ['aqme', 'aqme_test']:
@@ -1620,18 +1632,18 @@ def check_y_column(y_name, log_proc, discard_cols, ignore_cols, csv_df, csv_name
                     "Please rename the columns so the target is unambiguous."
                 )
                 log_proc.finalize()
-                sys.exit()
+                raise RobertError()
             else:
                 log_proc.write(f"\nx  The y option specified ({y_name}) is not a column in the csv selected ({csv_name_load})! If you are using command lines, make sure you add quotation marks like --y \"VALUE\"")
                 log_proc.finalize()
-                sys.exit()
+                raise RobertError()
 
         for option,option_name in zip([discard_cols, ignore_cols],['discard','ignore']):
             for val in option:
                 if val not in csv_df.columns:
                     log_proc.write(f"\nx  Descriptor {val} specified in the {option_name} option is not a column in the csv selected ({csv_name_load})!")
                     log_proc.finalize()
-                    sys.exit()
+                    raise RobertError()
 
         y_values = csv_df[y_name]
 
@@ -1639,7 +1651,7 @@ def check_y_column(y_name, log_proc, discard_cols, ignore_cols, csv_df, csv_name
         if rows_missing_y.any():
             log_proc.write(f'\nx  The target column ({y_name}) has empty values in row(s) {_csv_row_numbers_txt(rows_missing_y)} of {csv_name_load}! Missing target values can not be predicted or imputed, please fill them in (or remove those rows) and run ROBERT again.')
             log_proc.finalize()
-            sys.exit()
+            raise RobertError()
 
         # a column mixing numbers and text (i.e. a stray "N/A" or ">10" in a regression y) is read
         # by pandas as all-text, so every value is tried as a number instead: all convert = numeric
@@ -1649,7 +1661,7 @@ def check_y_column(y_name, log_proc, discard_cols, ignore_cols, csv_df, csv_name
             offending_values = ', '.join(f'"{val}"' for val in y_values[rows_non_numeric_y].unique()[:5])
             log_proc.write(f'\nx  The target column ({y_name}) mixes numbers and text! Row(s) {_csv_row_numbers_txt(rows_non_numeric_y)} of {csv_name_load} contain non-numeric values ({offending_values}) while the rest of the column is numeric. Please fix these values (or remove those rows) and run ROBERT again.')
             log_proc.finalize()
-            sys.exit()
+            raise RobertError()
     
         return y_name
 
@@ -2303,12 +2315,12 @@ def load_model(self, model_name, **params):
         model_cls = resolve_sklearn_estimator(model_name, self.args.type)
         if model_cls is None:
             self.args.log.write(f"\nx  WARNING! '{model_name}' is not a valid scikit-learn {self.args.type} estimator name (or isn't available in this scikit-learn version). Check the exact class name (e.g., 'RandomForestRegressor').")
-            sys.exit()
+            raise RobertError()
         try:
             loaded_model = model_cls(**params)
         except TypeError as error:
             self.args.log.write(f"\nx  WARNING! Invalid hyperparameters for {model_name}: {error}")
-            sys.exit()
+            raise RobertError()
 
     return loaded_model
 
@@ -3194,7 +3206,7 @@ def k_means(self,X_scaled,csv_y,size,seed,idx_list):
         kmeans.fit(X_scaled_array)
     except ValueError:
         self.args.log.write("\nx  The K-means clustering process failed! This might be due to having NaN or strings as descriptors (curate the data first with CURATE) or having too few datapoints!")
-        sys.exit()
+        raise RobertError()
     centers = kmeans.cluster_centers_
 
     # Euclidean distance from every point to every cluster center, computed once with a
@@ -4201,11 +4213,15 @@ def load_input_encoder(params_dir):
     """Find the fitted schema beside an exported model or in its GENERATE root."""
     import joblib
     model_folder = Path(params_dir).resolve()
-    for folder in (model_folder, *model_folder.parents):
-        if folder == model_folder or folder.name == 'GENERATE':
-            path = folder / 'input_encoder.joblib'
-            if path.is_file():
-                return joblib.load(path)
+    folders = [model_folder]
+    for ancestor in model_folder.parents:
+        if ancestor.name in ('Best_model', 'All_models'):
+            folders.append(ancestor.parent)
+            break
+    for folder in folders:
+        path = folder / 'input_encoder.joblib'
+        if path.is_file():
+            return joblib.load(path)
     return None
 
 
@@ -4318,7 +4334,7 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
                 test_points = test_select(self,X_scaled_df,csv_y)
             except TypeError:
                 self.args.log.write(f'   x The data split process failed! This is probably due to using strings/words as values (use --curate to curate the data first)')
-                sys.exit()
+                raise RobertError()
 
             if self.args.checkml:
                 text_method = 'Before the CheckML evaluation, '
@@ -4359,8 +4375,11 @@ def load_dfs(self,folder_model,module,sanity_check=False,print_info=True):
         path_db = folder_model
     else:
         path_db = f"{Path(os.getcwd()).joinpath(folder_model)}"
-    if os.path.exists(path_db):
+    if os.path.isdir(path_db):
         csv_files = glob.glob(f'{Path(path_db).joinpath("*.csv")}')
+        params_files = [path for path in csv_files if not path.endswith('_db.csv')]
+        if len(params_files) != 1 or str(Path(params_files[0]).with_name(Path(params_files[0]).stem + '_db.csv')) not in csv_files:
+            raise RobertError(f'Expected one model parameter CSV and its matching _db.csv in {path_db}.')
         csv_files.sort(key=lambda f: f.endswith('_db.csv')) # sort the database file to be the last one, depending on the OS was taking first the dabatase and then the parameters
         for csv_file in csv_files:
             if csv_file.endswith('_db.csv'):
@@ -4373,7 +4392,7 @@ def load_dfs(self,folder_model,module,sanity_check=False,print_info=True):
                 model_data = load_params(self,csv_file)
     else:
         self.args.log.write(f"\nx  The folder with the model and database ({path_db}) does not exist! Did you use the destination=PATH option in the other modules?")
-        sys.exit()
+        raise RobertError()
 
     return csv_df,csv_X,csv_y,model_data,csv_name
 
@@ -4550,7 +4569,7 @@ def pearson_map(self,csv_df_pearson,module,params_dir=None,suffix_title=None):
     return corr_matrix
 
 
-def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_title=True):
+def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_title=True,destination=None):
     '''
     Creates a plot with the results of the flawed models in VERIFY.
     show_title=False skips the in-image title - used for the small (270px-wide) Section B
@@ -4565,8 +4584,7 @@ def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_titl
 
     # define names
     csv_name = os.path.basename(model_data['model']).split('_db.csv')[0]
-    base_csv_name = f'VERIFY/{csv_name}'
-    base_csv_path = f"{Path(os.getcwd()).joinpath(base_csv_name)}"
+    base_csv_path = str(Path(destination or Path.cwd() / 'VERIFY') / csv_name)
     path_n_suffix = f'{base_csv_path}_{suffix_title}'
 
     # unscored MVL baseline bar (see verify.mvl_baseline_test()), drawn apart from the tests

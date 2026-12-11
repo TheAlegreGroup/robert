@@ -50,6 +50,30 @@ and reasons. No partial prediction table is silently returned. In Python,
 ``row_positions`` identifies the affected input positions. Correct those rows and
 retry the batch. Missing raw columns produce an explicit schema error.
 
+Output safety and custom folders
+++++++++++++++++++++++++++++++++++++++++
+
+CURATE, GENERATE, VERIFY and PREDICT write into a temporary directory and replace
+their previous module folder only after the new run succeeds. A failed full CLI
+workflow restores its previous module outputs and reports. Python callers receive
+exceptions; failed CLI commands return a nonzero exit status. Error messages are
+printed even when incomplete output files are discarded. Keep a separate working
+directory for independent projects; these protections do not provide concurrent
+writers or recovery from a process forcibly killed during publication.
+
+For an individual module, ``--destination`` selects its output directory:
+
+.. code-block:: console
+
+   python -m robert --predict --params_dir GENERATE/Best_model --csv_test new_data.csv --destination predictions
+
+This writes the results into ``predictions``. Use a dedicated output folder,
+separate from input files. For an entire workflow, AQME, CHECKML or REPORT, use a
+separate working directory instead of ``destination``. If you put GENERATE results
+in a custom directory, pass its ``Best_model`` subfolder with ``--params_dir`` to
+later VERIFY/PREDICT calls. REPORT reads the standard module folders in its working
+directory.
+
 An example is available in **Examples/Use of individual modules**.
 
 .. predict-modules-end

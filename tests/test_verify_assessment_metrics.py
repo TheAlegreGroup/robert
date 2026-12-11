@@ -28,7 +28,7 @@ def test_verify_assesses_saved_models_with_canonical_metrics(tmp_path, monkeypat
     """Use actual fits/CV and the saved-model loader, without PDF or image rendering."""
     monkeypatch.chdir(tmp_path)
     module = importlib.import_module('robert.verify')
-    monkeypatch.setattr(module, 'plot_metrics', lambda *args: '')
+    monkeypatch.setattr(module, 'plot_metrics', lambda *args, **kwargs: '')
     folder = tmp_path / 'model'
     folder.mkdir()
     rng = np.random.default_rng(42)

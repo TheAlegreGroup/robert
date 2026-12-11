@@ -27,6 +27,8 @@ import subprocess
 import time
 import shutil
 import sys
+from robert._errors import RobertError
+from robert._output import protected_workflow
 from pathlib import Path
 import pandas as pd
 from robert.utils import (load_variables,
@@ -48,6 +50,7 @@ class aqme:
         Specify any arguments from the AQME module (for a complete list of variables, visit the ROBERT documentation)
     """
 
+    @protected_workflow
     def __init__(self, **kwargs):
 
         start_time = time.time()
@@ -115,7 +118,7 @@ class aqme:
             if '*' in f'{name_csv_indiv}':
                 self.args.log.write(f"\nx  WARNING! The names provided in the CSV contain * (i.e. {name_csv_indiv}). Please, remove all the * characters.")
                 self.args.log.finalize()
-                sys.exit()
+                raise RobertError()
 
         # find if there is more than one SMILES column in the CSV file
         for column in csv_df.columns:
@@ -172,7 +175,7 @@ class aqme:
         # ensure that the AQME database was successfully created
         if not descriptor_blocks:
             self.args.log.write(f"\nx  The initial AQME descriptor protocol did not create any CSV output!")
-            sys.exit()
+            raise RobertError()
         
         # remove atomic properties if no SMARTS patterns were selected in qdescp
         if 'qdescp_atoms' not in self.args.qdescp_keywords:
@@ -243,7 +246,7 @@ class aqme:
             from aqme.qprep import qprep
         except ModuleNotFoundError:
             self.args.log.write("x  AQME is not installed (required for the --aqme option)! The program is typically installed within 2-5 minutes (https://aqme.readthedocs.io, see the Installation section)")
-            sys.exit()
+            raise RobertError()
 
 
 def filter_atom_prop(aqme_db, csv_df):

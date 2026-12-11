@@ -159,7 +159,7 @@ def save_predictions(self,Xy_data,model_data,suffix_title):
 
     # save results as CSV
     base_csv_name = f"PREDICT/{model_data['model']}_{suffix_title}"
-    base_csv_path = f"{Path(os.getcwd()).joinpath(base_csv_name)}"
+    base_csv_path = str(self.args.destination / f"{model_data['model']}_{suffix_title}")
     path_n_suffix = f'{base_csv_path}'
     _ = df_results.to_csv(f'{base_csv_path}.csv', index = None, header=True)
     
@@ -207,7 +207,7 @@ def save_predictions(self,Xy_data,model_data,suffix_title):
         if include_conformal:
             Xy_external[f"{model_data['y']}_pred_conformal_hw"] = [hw_scalar] * len(Xy_external)
 
-        path_external = Path(os.getcwd()).joinpath('PREDICT/csv_test/')
+        path_external = self.args.destination / 'csv_test'
         Path(path_external).mkdir(exist_ok=True, parents=True)
         csv_name_external = f'{os.path.basename(self.args.csv_test).split(".csv")[0]}_{model_data["model"]}_{suffix_title}.csv'
         name_external = f"{path_external}/{csv_name_external}"

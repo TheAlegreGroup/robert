@@ -30,6 +30,7 @@ from robert.generate import generate
 from robert.predict import predict as predict_module
 from robert.report import report as report_module
 from robert.reproducibility import reproducible
+from robert._output import protected_workflow
 from robert.utils import _apply_full_refit_split_conformal, load_model, load_params
 from robert.verify import verify
 
@@ -304,6 +305,7 @@ class RobertModel(BaseEstimator):
         return output
 
     @reproducible
+    @protected_workflow
     def fit(self, X, y=None, names=None, **fit_params):
         """Discover a model and retain its fitted prediction state.
 

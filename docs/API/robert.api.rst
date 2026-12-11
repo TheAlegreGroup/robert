@@ -129,8 +129,9 @@ chooses a model; you can then predict new rows using the **same original columns
 
       .. note::
 
-         Use a separate output folder for each training run. Calling ``fit``
-         again in the same ``workdir`` replaces its ROBERT module outputs.
+         Use a separate output folder for each training run. A successful ``fit``
+         in the same ``workdir`` replaces its ROBERT module outputs. Failed
+         workflows restore the previous completed outputs and raise an exception.
          Prediction calls reuse the model already held in memory.
 
       .. rubric:: Add uncertainty to a regression result

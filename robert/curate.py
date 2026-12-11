@@ -64,6 +64,7 @@ Parameters
 
 import time
 from robert.reproducibility import reproducible
+from robert._output import staged_output
 
 import os
 import json
@@ -83,6 +84,7 @@ class curate:
     """
 
     @reproducible
+    @staged_output('curate')
     def __init__(self, **kwargs):
 
         start_time = time.time()

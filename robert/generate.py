@@ -95,8 +95,10 @@ Parameters
 #####################################################.
 
 from robert.reproducibility import reproducible
+from robert._output import staged_output
 
 import os
+from pathlib import Path
 import time
 from robert.utils import (
     load_variables, 
@@ -126,6 +128,7 @@ class generate:
     """
 
     @reproducible
+    @staged_output('generate')
     def __init__(self, **kwargs):
 
         start_time = time.time()
@@ -251,9 +254,9 @@ class generate:
 
         # Only attach the encoder belonging to the curated input used by this run.
         import shutil
-        curate_folder = self.args.initial_dir / 'CURATE'
+        curate_folder = Path(self.args.csv_name).resolve().parent
         encoder_path = curate_folder / 'input_encoder.joblib'
-        if encoder_path.is_file() and os.path.dirname(os.path.abspath(self.args.csv_name)) == str(curate_folder):
+        if encoder_path.is_file() and (curate_folder / 'CURATE_options.csv').is_file():
             shutil.copyfile(encoder_path, self.args.destination / encoder_path.name)
 
         _ = finish_print(self,start_time,'GENERATE')

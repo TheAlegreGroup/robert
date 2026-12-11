@@ -36,6 +36,7 @@ Parameters
 #####################################################.
 
 from robert.reproducibility import reproducible
+from robert._output import staged_output
 
 import os
 import time
@@ -74,6 +75,7 @@ class predict:
     """
 
     @reproducible
+    @staged_output('predict')
     def __init__(self, **kwargs):
 
         start_time = time.time()
