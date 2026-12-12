@@ -1,0 +1,170 @@
+"""Freeze published 2.2.3 scores and compare real Python/CLI CheckML workflows.
+
+No reference values are computed with the version under test. See the fixture
+README and regenerate.py for the isolated pip-wheel reference procedure.
+"""
+
+import copy
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+from robert.checkml import checkml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = Path(__file__).parent / 'fixtures/checkml_223'
+MANIFEST = json.loads((FIXTURES / 'cases.json').read_text(encoding='utf-8'))
+CASES = {case['id']: case for case in MANIFEST['cases']}
+
+
+def _read_json(path):
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def _assert_same(actual, expected, path='results'):
+    """Strict schema/text/null checks; tolerate only floating point roundoff."""
+    if isinstance(expected, dict):
+        assert isinstance(actual, dict), path
+        assert actual.keys() == expected.keys(), f'{path}: changed fields'
+        for key in expected:
+            _assert_same(actual[key], expected[key], f'{path}.{key}')
+    elif isinstance(expected, list):
+        assert isinstance(actual, list) and len(actual) == len(expected), path
+        for index, value in enumerate(expected):
+            _assert_same(actual[index], value, f'{path}[{index}]')
+    elif isinstance(expected, float):
+        assert isinstance(actual, (float, int)) and not isinstance(actual, bool), path
+        assert math.isfinite(actual), path
+        assert actual == pytest.approx(expected, rel=1e-8, abs=1e-9), path
+    else:
+        assert type(actual) is type(expected) and actual == expected, path
+
+
+def _assessment(payload):
+    """Exclude only PDF location, release label and presentation metadata."""
+    payload = copy.deepcopy(payload)
+    for variant, result in payload.items():
+        if variant == 'schema_version':
+            continue
+        result.pop('pdf')
+        result.pop('robert_version')
+        # Full and scores modes have identical diagnostics, but only scores mode
+        # records this presentation metadata. It is not a numerical result.
+        result['raw'].pop('explanations_assessed', None)
+    return payload
+
+
+def _legacy_assessment(payload, case_id):
+    """Adapt additive fields and the explicitly documented unscored diagnostics."""
+    payload = _assessment(payload)
+    for variant, result in payload.items():
+        if variant == 'schema_version':
+            continue
+        raw = result['raw']
+        raw['flawed_metric'] = 'rmse' if result['model_type'] == 'reg' else 'mcc'
+        if result['model_type'] == 'reg':
+            # The old JSON stores four times this SD. No new-version value is
+            # used to supply an expected metric, score, threshold or warning.
+            raw['cv_sd_test'] = raw['cv_4sd'] / 4
+    # Keep the original pip output untouched. Audited diagnostic changes have
+    # explicit before/after values and reasons, rather than broad exclusions.
+    documented = _read_json(FIXTURES / 'diagnostic_changes.json').get(case_id, {})
+    for change in documented.get('changes', []):
+        assert change['path'][0] == 'No PFI'
+        assert change['path'][1:] in [
+            ['warnings', 'moderate'], ['raw', 'scaled_mcc_sorted'],
+            ['raw', 'min_scaled_mcc'], ['raw', 'max_scaled_mcc'],
+            ['raw', 'scaled_mcc_results_sorted'], ['raw', 'sorted_cv_score'],
+            ['raw', 'leverage_mcc'],
+        ], 'A diagnostic exception must never replace a scored value'
+        assert change['operation'] in {'add', 'remove', 'replace'}
+        target = payload
+        for key in change['path'][:-1]:
+            target = target[key]
+        key = change['path'][-1]
+        operation = change['operation']
+        if operation == 'add':
+            assert key not in target, change['path']
+        else:
+            assert target[key] == change['before'], change['path']
+        if operation == 'remove':
+            del target[key]
+        else:
+            target[key] = change['after']
+    return payload
+
+
+@pytest.fixture(scope='module', params=list(CASES), ids=list(CASES))
+def python_assessment(request, tmp_path_factory):
+    """Reuse seven real assessments across the two test families."""
+    case = CASES[request.param]
+    folder = tmp_path_factory.mktemp(case['id'])
+    previous = Path.cwd()
+    try:
+        os.chdir(folder)
+        result = checkml(csv_name=str(FIXTURES / case['csv']),
+                         model_params=str(FIXTURES / case['params']), type=case['type'],
+                         output_mode='scores', ml_workers=1, **MANIFEST['options'])
+    finally:
+        os.chdir(previous)
+    saved = _read_json(folder / 'CHECKML/checkml_results.json')
+    # The Python API object, CheckML JSON and structured evaluation JSON must
+    # expose every field identically, including warnings and unrounded raw data.
+    assert {key: value.to_dict() for key, value in result.results.items()} == {
+        key: value for key, value in saved.items() if key != 'schema_version'}
+    assert _read_json(folder / 'PREDICT/evaluation_results.json') == {
+        'schema_version': saved['schema_version'],
+        'models': {'best': {key: value for key, value in saved.items() if key != 'schema_version'}}}
+    return case, folder, saved
+
+
+def test_scores_and_warnings_match_published_223(python_assessment):
+    """All totals, 13 subscores, CV/Test diagnostics, warnings and raw metrics."""
+    case, _, actual = python_assessment
+    provenance = _read_json(FIXTURES / 'provenance.json')
+    assert provenance['package'] == 'robert==2.2.3'
+    assert provenance['options'] == MANIFEST['options']
+    for filename in (case['csv'], case['params']):
+        normalized = (FIXTURES / filename).read_bytes().replace(b'\r\n', b'\n')
+        assert hashlib.sha256(normalized).hexdigest() == provenance['inputs'][filename]
+    expected = _read_json(FIXTURES / 'expected.json')[case['id']]
+    assert expected['No PFI']['robert_version'] == '2.2.3'
+    assert expected['No PFI']['score_available'] is True
+    _assert_same(_assessment(actual), _legacy_assessment(expected, case['id']), case['id'])
+
+
+def test_python_json_matches_full_cli_workflow(python_assessment):
+    """Real CLI with figures, explanations and PDF versus Python scores API."""
+    case, folder, python_json = python_assessment
+    cli_dir = folder / 'cli'
+    cli_dir.mkdir()
+    options = dict(MANIFEST['options'], csv_name=str(FIXTURES / case['csv']),
+                   model_params=str(FIXTURES / case['params']), type=case['type'], ml_workers=1)
+    command = [sys.executable, '-m', 'robert', '--checkml']
+    for key, value in options.items():
+        command.extend([f'--{key}', str(value)])
+    environment = os.environ.copy()
+    environment.update(PYTHONPATH=str(ROOT), MPLBACKEND='Agg', QT_QPA_PLATFORM='offscreen',
+                       PYTHONIOENCODING='utf-8')
+    if sys.platform == 'win32':
+        dlls = str(Path(sys.prefix) / 'Library/bin')
+        environment['PATH'] = dlls + os.pathsep + environment.get('PATH', '')
+        environment['WEASYPRINT_DLL_DIRECTORIES'] = dlls
+    process = subprocess.run(command, cwd=cli_dir, env=environment, capture_output=True,
+                             text=True, encoding='utf-8', timeout=600)
+    assert process.returncode == 0, process.stdout[-8000:] + process.stderr[-4000:]
+    cli_json = _read_json(cli_dir / 'CHECKML/checkml_results.json')
+    assert _read_json(cli_dir / 'PREDICT/evaluation_results.json') == {
+        'schema_version': cli_json['schema_version'],
+        'models': {'best': {key: value for key, value in cli_json.items() if key != 'schema_version'}}}
+    pdf = cli_json['No PFI']['pdf']
+    assert pdf and (cli_dir / pdf).read_bytes().startswith(b'%PDF-')
+    assert cli_json['No PFI']['robert_version'] == python_json['No PFI']['robert_version']
+    _assert_same(_assessment(python_json), _assessment(cli_json), case['id'])

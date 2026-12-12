@@ -33,6 +33,10 @@ def _dataset(case):
     if case in ('numeric_pfi', 'array_pfi'):
         y = pd.Series(5*X.x10 + 2*X.x2 + rng.normal(0, .1, n), name='response')
         opts.update(corr_filter_x=False, rfecv_filter=False, pfi_max=2)
+        if case == 'numeric_pfi':
+            # At least one discovery comparison must issue real scores; custom
+            # CV protocols deliberately return unavailable totals in CheckML.
+            opts.update(kfold=5, repeat_kfolds=10)
     elif case == 'screened_models':
         opts.update(model=['RF', 'GB', 'NN', 'MVL'], all_models=True)
     elif case in ('onehot_missing', 'ordinal'):
@@ -150,6 +154,19 @@ def test_api_matches_cli_in_every_module(tmp_path, monkeypatch, case):
     with _chdir(cli_dir):
         cli_report = report(**copy.deepcopy(common))
     assert _result_dict(model.report_results_) == _result_dict(cli_report.results)
+    # Also compare the public JSON artifacts: serialization must preserve all
+    # scores, subscores, CV/Test diagnostics, warnings and unrounded metrics.
+    api_json = json.loads((api_dir / 'PREDICT/evaluation_results.json').read_text(encoding='utf-8'))
+    cli_json = json.loads((cli_dir / 'PREDICT/evaluation_results.json').read_text(encoding='utf-8'))
+    assert api_json == cli_json
+    assert api_json['models'] == {
+        model_name or 'best': {variant: result.to_dict() for variant, result in variants.items()}
+        for model_name, variants in model.report_results_.items()}
+    if case == 'numeric_pfi':
+        for result in api_json['models']['best'].values():
+            assert result['score_available'] is True
+            assert result['score_interpolation'] is not None
+            assert result['score_boundary'] is not None
     import fitz
     for folder in (api_dir, cli_dir):
         for path in folder.rglob('ROBERT_report*.pdf'):

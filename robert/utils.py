@@ -406,6 +406,10 @@ For more information, see the complete documentation in https://robert.readthedo
     # Second, load all the default variables as an "add_option" object
     args = load_variables(kwargs, "command")
 
+    # Modules accept user options, not runtime metadata added by load_variables.
+    # Pass the original budget so each module can resolve and record it itself.
+    args.ml_workers = vars(args).pop('ml_workers_requested')
+
     return args
 
 

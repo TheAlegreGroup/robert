@@ -404,6 +404,19 @@ Requires the pytest library.
    cd path/to/robert/source/code
    pytest -v
 
+To check compatibility with the published ROBERT 2.2.3 scoring system and compare
+Python JSON results with full CLI evaluations:
+
+.. code-block:: shell
+
+   python -m pytest tests/test_checkml_scoring_regression.py -q
+
+This runs two test families across five regression CSVs with different algorithms,
+plus binary and three-class classification CSVs. The frozen pip reference,
+provenance, regeneration instructions and documented diagnostic differences are
+in ``tests/fixtures/checkml_223/README.md``. Full CLI checks require the native PDF
+dependencies.
+
 .. tests-end
 
 Developement

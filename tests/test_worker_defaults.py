@@ -77,6 +77,18 @@ def test_invalid_deployment_caps_are_rejected(monkeypatch, cap):
         _parallel.resolve_workers(4)
 
 
+@pytest.mark.parametrize('requested', [1, 4, 64])
+def test_cli_dispatch_keeps_requested_budget_without_runtime_options(monkeypatch, requested):
+    from robert.argument_parser import var_dict
+    from robert.utils import command_line_args
+
+    monkeypatch.setenv('ROBERT_MAX_ML_WORKERS', '1')
+    monkeypatch.setattr('sys.argv', ['robert', '--checkml', '--ml_workers', str(requested)])
+    args = command_line_args('command', None)
+    assert args.ml_workers == requested
+    assert set(vars(args)) <= set(var_dict)
+
+
 @pytest.mark.parametrize('source', ['default', 'explicit', 'yaml'])
 def test_restricted_run_keeps_serial_results_and_records_requested_budget(tmp_path, monkeypatch, source):
     monkeypatch.chdir(tmp_path)
