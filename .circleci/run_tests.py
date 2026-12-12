@@ -1,6 +1,7 @@
 """Run one complete CI bin in a disposable checkout, retaining external artifacts."""
 
 import argparse
+import codecs
 import json
 import os
 from pathlib import Path
@@ -26,13 +27,23 @@ def stage_workspace(project_root, workspace):
 
 
 def run_process(command, cwd, environment, logfile, *, echo=True):
+    decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
     with logfile.open('w', encoding='utf-8') as log:
         process = subprocess.Popen(command, cwd=cwd, env=environment, stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
-        for line in process.stdout:
-            log.write(line)
+                                   stderr=subprocess.STDOUT)
+        # Pytest's quiet progress dots have no newline until a whole row is
+        # complete. Reading lines can hide minutes of progress from CircleCI's
+        # no-output watchdog, especially in bins containing a few long tests.
+        while chunk := process.stdout.read1(65536):
+            output = decoder.decode(chunk)
+            log.write(output)
+            log.flush()
             if echo:
-                print(line, end='', flush=True)
+                print(output, end='', flush=True)
+        tail = decoder.decode(b'', final=True)
+        log.write(tail)
+        if echo and tail:
+            print(tail, end='', flush=True)
         return process.wait()
 
 

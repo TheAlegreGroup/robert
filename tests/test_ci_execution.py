@@ -184,6 +184,27 @@ def test_circleci_matches_the_planner_counts(ci_modules):
         assert settings == dict(family=family, count=count, offset=offset)
 
 
+def test_runner_streams_progress_without_waiting_for_newlines(ci_modules, tmp_path, capsys):
+    """The child needs its partial output forwarded before it can finish."""
+    import os
+    import sys
+
+    logfile = tmp_path / 'progress.log'
+    command = [sys.executable, '-c', '''
+import os, pathlib, sys, time
+log = pathlib.Path(sys.argv[1])
+os.write(1, b'progress \\xe2')
+deadline = time.monotonic() + 5
+while b'progress ' not in log.read_bytes():
+    assert time.monotonic() < deadline, 'Output was buffered until a newline'
+    time.sleep(.01)
+os.write(1, b'\\x98\\x83 done\\n')
+''', str(logfile)]
+    assert ci_modules[1].run_process(command, tmp_path, os.environ.copy(), logfile) == 0
+    assert logfile.read_text(encoding='utf-8') == 'progress \u2603 done\n'
+    assert capsys.readouterr().out == 'progress \u2603 done\n'
+
+
 def test_disposable_workspace_contains_required_inputs_and_excludes_outputs(ci_modules, tmp_path):
     source, staged = tmp_path / 'source', tmp_path / 'staged'
     source.mkdir()
