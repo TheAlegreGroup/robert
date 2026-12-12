@@ -17,6 +17,7 @@ from robert.checkml import checkml
 from robert.curate import curate
 from robert.verify import verify
 from robert.predict import predict
+from robert.utils import deserialize_model_params
 
 # saves the working directory
 path_main = os.getcwd()
@@ -220,7 +221,7 @@ def test_CHECKML_custom_sklearn_model_and_user_split():
         assert os.path.exists(params_csv)
         params_row = pd.read_csv(params_csv).iloc[0]
         assert params_row["model"] == "Ridge"
-        assert json.loads(params_row["params"])["alpha"] == 0.5
+        assert deserialize_model_params(params_row["params"])["alpha"] == 0.5
 
         # the 'Set' column was honored directly: 22 Training rows, 15 relabeled Test rows
         with open(os.path.join(path_main, "PREDICT", "PREDICT_data.dat"), encoding="utf-8") as f:
@@ -282,7 +283,7 @@ def test_CHECKML_classification():
         params_row = pd.read_csv(params_csv).iloc[0]
         assert params_row["type"] == "clas"
         assert params_row["error_type"] == "mcc"
-        resolved_params = json.loads(params_row["params"])
+        resolved_params = deserialize_model_params(params_row["params"])
         assert resolved_params["n_estimators"] == 50
         assert resolved_params["max_depth"] == 5
 

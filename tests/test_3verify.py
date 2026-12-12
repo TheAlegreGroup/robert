@@ -135,10 +135,10 @@ def test_VERIFY(test_job):
                     # the one-hot encoded categorical descriptors from CURATE (Csub-H, Csub-Csub)
                     # only have 2 values, so the onehot test is disabled (N/A) - binarizing can't
                     # remove information from them (see onehot_test() in verify.py)
-                    assert (
-                        "- onehot: N/A, descriptor(s) with only 2 values (Csub-H,"
-                        in outlines[i + 4]
-                    )
+                    onehot = outlines[i + 4]
+                    assert "- onehot: N/A, descriptor(s) with only 2 values (" in onehot
+                    binary_names = set(onehot.rsplit('(', 1)[1].rstrip(')\n').split(', '))
+                    assert {'Csub-H', 'Csub-Csub'} <= binary_names
                     for offset, label in zip((2, 3, 5), ("y_mean", "y_shuffle", "cluster")):
                         line = outlines[i + offset]
                         assert f"{label}: PASSED, RMSE = " in line

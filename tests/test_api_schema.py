@@ -26,6 +26,7 @@ def fitted_array(tmp_path_factory):
     model = RobertModel(
         workdir=tmp_path_factory.mktemp('array'), model=['MVL'], auto_type=False,
         corr_filter_x=False, rfecv_filter=False, pfi_max=2, kfold=3, repeat_kfolds=2,
+        output_mode='scores', ml_workers=1,
     ).fit(X, y)
     return model, X, y
 
@@ -43,6 +44,7 @@ def fitted_categories(tmp_path_factory):
         workdir=tmp_path_factory.mktemp('categories'), model=['MVL'], names='Name',
         filter_mode='no_pfi', pfi_filter=False, auto_type=False,
         corr_filter_x=False, rfecv_filter=False, kfold=3, repeat_kfolds=2,
+        output_mode='scores', ml_workers=1,
     ).fit(X, y)
     return model, X, y
 
@@ -56,6 +58,7 @@ def fitted_classifier(tmp_path_factory):
         problem_type='clas', workdir=tmp_path_factory.mktemp('classifier'), model=['LOGISTIC'],
         filter_mode='no_pfi', pfi_filter=False, init_points=1, n_iter=0,
         corr_filter_x=False, rfecv_filter=False, kfold=3, repeat_kfolds=2,
+        output_mode='scores', ml_workers=1,
     ).fit(X, y)
     return model, X, y
 

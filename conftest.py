@@ -1,5 +1,6 @@
 """Fixtures shared by repository and package-local tests."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -9,6 +10,13 @@ import pytest
 PACKAGE_ROOT = Path(__file__).resolve().parent / "robert"
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.append(str(PACKAGE_ROOT))
+
+
+def pytest_configure(config):
+    """Keep local collection's native-library startup consistent with CI."""
+    for name in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS',
+                 'VECLIB_MAXIMUM_THREADS', 'NUMEXPR_NUM_THREADS', 'BLIS_NUM_THREADS'):
+        os.environ.setdefault(name, '1')
 
 
 @pytest.fixture(autouse=True)

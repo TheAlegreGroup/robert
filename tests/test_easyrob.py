@@ -61,6 +61,7 @@ import robert.gui_easyrob.main.window as window_module
 import robert.gui_easyrob.tabs.aqme as aqme_module
 import robert.gui_easyrob.tabs.predictions as predictions_module
 import robert.gui_easyrob.tabs.results as results_module
+from robert.utils import deserialize_model_params
 
 # ----------------------------------------------------------------------
 # Constants
@@ -169,13 +170,12 @@ def dump_console_output(title, text):
 
 def process_events_until(predicate, timeout_s, poll_interval_s=WORKFLOW_POLL_INTERVAL_S):
     """Process Qt events until a condition becomes true or the timeout expires."""
-    elapsed = 0.0
-    while elapsed < timeout_s:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
         QCoreApplication.processEvents()
         if predicate():
             return True
         time.sleep(poll_interval_s)
-        elapsed += poll_interval_s
     return False
 
 
@@ -208,18 +208,18 @@ def wait_for_workflow_completion(
 ):
     """Wait until ROBERT finishes and all expected outputs are materialized."""
     workflow_started = False
-    elapsed = 0.0
+    deadline = time.monotonic() + timeout_s
     last_console = initial_console_text
     last_process = None
 
-    while elapsed < timeout_s:
+    while time.monotonic() < deadline:
         QCoreApplication.processEvents()
         current_console = window.console_output.toPlainText()
         process = getattr(window.worker, "process", None)
         last_console = current_console
-        last_process = process
+        last_process = process if process is not None else last_process
 
-        if not workflow_started and len(current_console) > len(initial_console_text):
+        if not workflow_started and current_console and current_console != initial_console_text:
             workflow_started = True
             print("[OK] Workflow started (console output detected)")
 
@@ -230,6 +230,11 @@ def wait_for_workflow_completion(
             print("[OK] Workflow completed and GUI returned to idle")
             return True, workflow_started, last_console, last_process
 
+        # The finished signal clears window.worker. A fast failure can therefore
+        # disappear before polling observes its process; waiting cannot fix it.
+        if workflow_started and worker_finished:
+            return False, workflow_started, last_console, last_process
+
         if process is not None and process.poll() is not None and not (all_dirs_exist and pdf_exists):
             print(
                 f"[WARN] Process exited with code {process.returncode} "
@@ -238,9 +243,31 @@ def wait_for_workflow_completion(
             return False, workflow_started, last_console, last_process
 
         time.sleep(WORKFLOW_POLL_INTERVAL_S)
-        elapsed += WORKFLOW_POLL_INTERVAL_S
 
     return False, workflow_started, last_console, last_process
+
+
+@pytest.mark.parametrize('previous', ['', 'A much longer log from the previous run. ' * 50])
+def test_workflow_wait_reports_finished_failure_without_timeout(qapp, tmp_path, monkeypatch, previous):
+    window = SimpleNamespace(worker=None, run_button=SimpleNamespace(isEnabled=lambda: True),
+                             console_output=SimpleNamespace(toPlainText=lambda: 'ROBERT failed: backend error'))
+    monkeypatch.setattr(time, 'sleep', lambda *_: pytest.fail('A finished failure must not wait'))
+    completed, started, console, _ = wait_for_workflow_completion(
+        window, tmp_path, ['PREDICT'], tmp_path / 'report.pdf', previous)
+    assert completed is False and started is True
+    assert 'backend error' in console
+
+
+def test_workflow_wait_accepts_completed_run_with_shorter_log(qapp, tmp_path, monkeypatch):
+    (tmp_path / 'PREDICT').mkdir()
+    pdf = tmp_path / 'report.pdf'
+    pdf.write_bytes(b'%PDF-')
+    window = SimpleNamespace(worker=None, run_button=SimpleNamespace(isEnabled=lambda: True),
+                             console_output=SimpleNamespace(toPlainText=lambda: 'Finished successfully'))
+    monkeypatch.setattr(time, 'sleep', lambda *_: pytest.fail('A completed run must not wait'))
+    completed, started, _, _ = wait_for_workflow_completion(
+        window, tmp_path, ['PREDICT'], pdf, 'Previous log ' * 100)
+    assert completed is True and started is True
 
 
 def run_full_workflow_and_wait(window, qtbot, output_dir, expected_dirs, report_pdf):
@@ -266,7 +293,7 @@ def run_full_workflow_and_wait(window, qtbot, output_dir, expected_dirs, report_
         if last_process is not None:
             print("Process return code:", last_process.returncode)
         dump_console_output("[DEBUG] Timed out console snapshot:", last_console)
-        pytest.fail("Workflow did not complete within timeout")
+        pytest.fail("Workflow did not complete successfully; see the backend console above")
 
 # ----------------------------------------------------------------------
 # Fixtures
@@ -339,6 +366,12 @@ def easyrob_window(qtbot, qapp, monkeypatch):
 
     Heavy background checks that are not relevant for tests are patched out.
     """
+    # Tiny end-to-end fits gain nothing from starting an ML process pool.
+    # Parallel numerical execution is covered by the dedicated performance tests.
+    monkeypatch.setenv("ROBERT_MAX_ML_WORKERS", "1")
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, [
+        str(PROJECT_ROOT), os.environ.get("PYTHONPATH", "")
+    ])))
     # These tests cover EasyROB and its tab wiring, not Chromium or the remote
     # MolSSI site. A real QWebEngineView starts a browser for every window.
     molssi_module = sys.modules[window_module.MolSSIDatabasesTab.__module__]
@@ -1797,6 +1830,12 @@ def test_full_user_workflow_end_to_end(
     options_tab.kfold.setText(config["kfold"])
     options_tab.repeat_kfolds.setText("1")
     options_tab.split.setCurrentText("even")
+    # Exercise every selected model and the real GUI/backend/report path with
+    # a bounded search. Numerical optimization and score thresholds have their
+    # own integration tests; all assertions in this GUI journey stay intact.
+    options_tab.init_points.setText("1")
+    options_tab.n_iter.setText("1")
+    options_tab.pfi_epochs.setText("1")
 
     print(f"  • seed: {options_tab.seed.text()}")
     print(f"  • kfold: {options_tab.kfold.text()}")
@@ -2046,7 +2085,7 @@ def test_run_aqme_only_end_to_end(easyrob_window, test_output_dir, qtbot, monkey
         WORKFLOW_MAX_WAIT_S,
     )
 
-    assert finished["exit_code"] == 0, "AQME did not finish successfully"
+    assert finished["exit_code"] == 0, window.console_output.toPlainText()
 
     final_console_text = window.console_output.toPlainText()
     dump_console_output("[STEP 2] Final AQME console output:", final_console_text)
@@ -2363,7 +2402,7 @@ def test_checkml_tab_custom_sklearn_model_and_user_split(easyrob_window, qtbot, 
         assert params_csv.is_file()
         params_row = pd.read_csv(params_csv).iloc[0]
         assert params_row["model"] == "Ridge"
-        assert json.loads(params_row["params"])["alpha"] == 0.5
+        assert deserialize_model_params(params_row["params"])["alpha"] == 0.5
 
         # the 'Set' column was honored: 22 Training rows, 15 relabeled Test rows
         predict_content = (work_dir / "PREDICT" / "PREDICT_data.dat").read_text(encoding="utf-8")

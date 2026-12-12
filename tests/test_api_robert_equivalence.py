@@ -29,7 +29,7 @@ def _dataset(case):
     X.insert(0, 'Name', [f'mol-{i:03}' for i in range(n)])
     y = pd.Series(2*X.x0 + X.x1**2 + rng.normal(0, .1, n), name='response')
     opts = dict(model=['MVL'], kfold=3, repeat_kfolds=2, seed=17, pfi_epochs=2,
-                init_points=1, n_iter=0, all_models=False, auto_type=False)
+                init_points=1, n_iter=0, all_models=False, auto_type=False, ml_workers=1)
     if case in ('numeric_pfi', 'array_pfi'):
         y = pd.Series(5*X.x10 + 2*X.x2 + rng.normal(0, .1, n), name='response')
         opts.update(corr_filter_x=False, rfecv_filter=False, pfi_max=2)
@@ -88,7 +88,12 @@ def _summary(log):
 
 
 def _result_dict(results):
-    return {model: {variant: item.to_dict() for variant, item in variants.items()}
+    def numerical(item):
+        value = item.to_dict()
+        value.pop('pdf')
+        value['raw'].pop('explanations_assessed', None)
+        return value
+    return {model: {variant: numerical(item) for variant, item in variants.items()}
             for model, variants in results.items()}
 
 
@@ -149,15 +154,16 @@ def test_api_matches_cli_in_every_module(tmp_path, monkeypatch, case):
     for path in (api_dir / 'PREDICT').glob('*.csv'):
         _assert_frame(pd.read_csv(path), pd.read_csv(cli_dir / 'PREDICT' / path.name))
 
-    # REPORT: rerender the CLI report to inspect the actual result objects. Native
-    # PDFs must exist and contain text; filenames, run commands/times are provenance.
+    # REPORT: both native reports were already rendered above. Reconstruct the
+    # Python result objects from the CLI diagnostics without rendering every PDF
+    # a third time. All scores, warnings and raw numerical fields still agree.
+    cli_json = json.loads((cli_dir / 'PREDICT/evaluation_results.json').read_text(encoding='utf-8'))
     with _chdir(cli_dir):
-        cli_report = report(**copy.deepcopy(common))
+        cli_report = report(**dict(copy.deepcopy(common), output_mode='scores'))
     assert _result_dict(model.report_results_) == _result_dict(cli_report.results)
     # Also compare the public JSON artifacts: serialization must preserve all
     # scores, subscores, CV/Test diagnostics, warnings and unrounded metrics.
     api_json = json.loads((api_dir / 'PREDICT/evaluation_results.json').read_text(encoding='utf-8'))
-    cli_json = json.loads((cli_dir / 'PREDICT/evaluation_results.json').read_text(encoding='utf-8'))
     assert api_json == cli_json
     assert api_json['models'] == {
         model_name or 'best': {variant: result.to_dict() for variant, result in variants.items()}
@@ -177,7 +183,7 @@ def test_api_matches_cli_in_every_module(tmp_path, monkeypatch, case):
     # including ordinal-category subsets and training-fitted missing-value handling.
     external.to_csv(cli_dir / 'external.csv', index=False)
     with _chdir(cli_dir):
-        predict(csv_test='external.csv', **copy.deepcopy(common))
+        predict(csv_test='external.csv', **dict(copy.deepcopy(common), output_mode='scores'))
     variant = 'PFI'
     prediction_path = cli_dir / 'PREDICT/csv_test' / f'external_{model.model_data_["model"]}_{variant}.csv'
     expected = pd.read_csv(prediction_path).set_index(names).reindex(external[names])

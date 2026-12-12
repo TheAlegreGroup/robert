@@ -229,7 +229,11 @@ def test_AQME(test_job, aqme_workspace):
     ):  # in AQME, there are too many descriptors so the Pearson heatmap doesn't show
         assert len(glob.glob(f"{path_main}/CURATE/*.png")) == 1
     assert len(glob.glob(f"{path_main}/CURATE/*.dat")) == 1
-    assert len(glob.glob(f"{path_main}/CURATE/*.csv")) == 3
+    # Replicate auditing adds a diagnostic CSV; the three modeling CSVs and
+    # their existing scientific assertions below are unchanged.
+    curate_csvs = [path for path in glob.glob(f"{path_main}/CURATE/*.csv")
+                   if Path(path).name != "replicates.csv"]
+    assert len(curate_csvs) == 3
 
     # GENERATE folder
     folders_gen = ["No_PFI", "PFI"]
