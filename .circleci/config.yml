@@ -239,8 +239,11 @@ jobs:
               curl -fsSLo codecov https://cli.codecov.io/latest/linux/codecov && \
                 chmod +x codecov && \
                 ./codecov upload-process --disable-search --fail-on-error \
+                  --slug TheAlegreGroup/robert \
                   -t "$CODECOV_TOKEN" -f coverage.xml -F combined || \
                 echo "[CI] Codecov upload failed; local coverage reporting will continue"
+            else
+              echo "[CI] Codecov upload skipped: set CODECOV_TOKEN for TheAlegreGroup/robert in CircleCI project settings"
             fi
       - store_artifacts:
           path: coverage.xml

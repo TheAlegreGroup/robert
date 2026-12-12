@@ -8,11 +8,11 @@
 
 .. badges-start
 
-.. |CircleCI| image:: https://img.shields.io/circleci/build/github/TheAlegreGroup/robert?label=Circle%20CI&logo=circleci
-   :target: https://app.circleci.com/pipelines/github/TheAlegreGroup/robert
+.. |CircleCI| image:: https://img.shields.io/circleci/build/github/TheAlegreGroup/robert/master?label=CircleCI&logo=circleci
+   :target: https://app.circleci.com/pipelines/github/TheAlegreGroup/robert?branch=master
 
-.. |Codecov| image:: https://img.shields.io/codecov/c/github/TheAlegreGroup/robert?label=Codecov&logo=codecov
-   :target: https://codecov.io/gh/TheAlegreGroup/robert
+.. |Codecov| image:: https://img.shields.io/codecov/c/github/TheAlegreGroup/robert/master?label=Codecov&logo=codecov
+   :target: https://app.codecov.io/gh/TheAlegreGroup/robert/tree/master
 
 .. |Downloads| image:: https://img.shields.io/pepy/dt/robert?label=Downloads&logo=pypi
    :target: https://www.pepy.tech/projects/robert

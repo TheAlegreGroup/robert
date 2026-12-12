@@ -15,6 +15,18 @@ Before enabling these jobs:
 To release, change `ROBERT_VERSION` in `robert/_version.py` to a version higher than the one on `master` and merge the PR after its required check passes. The resulting `master` pipeline publishes the final version if it is also newer than the versions on PyPI. If PyPI cannot be queried, the release job fails without uploading. If the token or context is missing, the release job cannot publish.
 ## Tests and coverage
 
-The active Linux workflow has two test jobs. `build-and-test-core` runs the scientific workflows on three parallel nodes. `build-and-test-gui` runs fast tests, the classic GUI and bot suites, the remaining `tests/test_*.py` files, all `robert/gui_easyrob/test_*.py` files, and a separate Chromium smoke process for the local web dashboard. The GUI job uses Xvfb and checks that Qt and WeasyPrint can render before the tests start.
+The active Linux workflow has two test jobs. `build-and-test-core` runs the scientific workflows on four parallel nodes. `build-and-test-gui` runs GUI, bot and Chromium tests on two parallel nodes, with separate processes for each GUI phase. All collected tests under `tests/` and `robert/gui_easyrob/` are assigned once; the stateful CURATE through PREDICT tests stay together. The GUI job uses Xvfb and checks that Qt and WeasyPrint can render before the tests start.
 
-`coverage-gate` waits for both test jobs, combines their relative-path coverage files, and reports ROBERT's Python line coverage without a minimum threshold. It also reports coverage for `robert/gui_easyrob` separately. JavaScript is exercised by Chromium smoke tests, but its lines are not included in Python coverage. The PyPI publish job still runs only on `master`, after both test jobs and the coverage job pass.
+`coverage-gate` waits for both test jobs, verifies that all six bins completed the entire collection without duplicates, combines their relative-path branch coverage files, and reports ROBERT's Python coverage without a minimum threshold. It also reports coverage for `robert/gui_easyrob` separately. JavaScript is exercised by Chromium smoke tests, but its lines are not included in Python coverage. The PyPI publish job still runs only on `master`, after both test jobs and the coverage job pass.
+
+## Codecov after the repository transfer
+
+The GitHub and Read the Docs landing pages use the same CircleCI and Codecov badges for `TheAlegreGroup/robert` on `master`. Read the Docs includes the badge definitions from `docs/README.rst` through `docs/index.rst`.
+
+Coverage history and upload credentials must also be configured for the organization repository; updating badge URLs alone does not move the old personal repository's coverage. If Codecov shows **unknown**:
+
+1. Open [the organization repository in Codecov](https://app.codecov.io/gh/TheAlegreGroup/robert) and enable it, granting the Codecov GitHub App access if needed.
+2. Set `CODECOV_TOKEN` in the CircleCI project's environment variables using a repository token for `TheAlegreGroup/robert` or an applicable organization token. An upload token for the old personal repository may no longer apply. See [Codecov's token instructions](https://docs.codecov.com/docs/codecov-tokens).
+3. Let a successful `master` pipeline upload `coverage.xml`. A feature-branch upload does not provide the `master` baseline shown by these badges.
+
+The uploader explicitly targets `TheAlegreGroup/robert`. Missing credentials or upload failures are reported in the `coverage-gate` log; the combined coverage report remains available as a CircleCI artifact.
