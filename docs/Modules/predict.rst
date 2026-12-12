@@ -16,6 +16,11 @@ Input required
 
 This module uses a GENERATE folder created in a GENERATE job.
 
+``--output_mode scores`` keeps predictions and numerical validation while skipping
+figures and PDFs. SHAP/PFI diagnostics remain enabled; explicitly add
+``--explanations False`` to skip them and mark feature relevance as unassessed.
+See :doc:`../Technical/performance` for output choices and parallel CV.
+
 Automated protocols
 +++++++++++++++++++
 
@@ -35,6 +40,44 @@ Furthermore, this module conducts feature importance analysis through PFI and SH
 
 Example
 +++++++
+
+External prediction rows keep their original order, including repeated identifiers.
+They are never removed for missing data, and prediction columns are never dropped
+because a new batch is incomplete. Numeric gaps use training-fitted KNN neighbors;
+ignored/discarded metadata and the target do not affect those distances. If an
+older model has no CURATE encoder, already encoded numeric input uses the saved
+model database as its imputation reference. It never fits an imputer on new rows.
+
+An invalid value (such as infinity, an unseen category, or a numeric gap when
+``auto_fill=False``) stops the batch with the original row positions, column names
+and reasons. No partial prediction table is silently returned. In Python,
+``PredictionInputError.failures`` contains that per-row table and
+``row_positions`` identifies the affected input positions. Correct those rows and
+retry the batch. Missing raw columns produce an explicit schema error.
+
+Output safety and custom folders
+++++++++++++++++++++++++++++++++++++++++
+
+CURATE, GENERATE, VERIFY and PREDICT write into a temporary directory and replace
+their previous module folder only after the new run succeeds. A failed full CLI
+workflow restores its previous module outputs and reports. Python callers receive
+exceptions; failed CLI commands return a nonzero exit status. Error messages are
+printed even when incomplete output files are discarded. Keep a separate working
+directory for independent projects; these protections do not provide concurrent
+writers or recovery from a process forcibly killed during publication.
+
+For an individual module, ``--destination`` selects its output directory:
+
+.. code-block:: console
+
+   python -m robert --predict --params_dir GENERATE/Best_model --csv_test new_data.csv --destination predictions
+
+This writes the results into ``predictions``. Use a dedicated output folder,
+separate from input files. For an entire workflow, AQME, CHECKML or REPORT, use a
+separate working directory instead of ``destination``. If you put GENERATE results
+in a custom directory, pass its ``Best_model`` subfolder with ``--params_dir`` to
+later VERIFY/PREDICT calls. REPORT reads the standard module folders in its working
+directory.
 
 An example is available in **Examples/Use of individual modules**.
 

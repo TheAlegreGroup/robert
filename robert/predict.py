@@ -36,6 +36,9 @@ Parameters
 #####################################################.
 
 from robert.reproducibility import reproducible
+import numpy as np
+import json
+from robert._output import staged_output
 
 import os
 import time
@@ -74,12 +77,15 @@ class predict:
     """
 
     @reproducible
+    @staged_output('predict')
     def __init__(self, **kwargs):
 
         start_time = time.time()
 
         # load default and user-specified variables
         self.args = load_variables(kwargs, "predict")
+        self.retained_models = {}
+        diagnostics = {}
 
         # if params_dir = '', the program performs the tests for the No_PFI and PFI folders
         # (or, with --all_models, for every model staged under GENERATE/All_models)
@@ -116,9 +122,11 @@ class predict:
 
                 # load the Xy databse and model parameters
                 Xy_data, model_data, suffix_title = load_db_n_params(self,params_dir,suffix,suffix_title,"verify",True) # module 'verify' since PREDICT follows similar protocols
+                self._diagnostics_current = {'explanations_assessed': self.args.explanations}
                 
                 # get results from training, test and external test (if any)
-                Xy_data = load_n_predict(self, model_data, Xy_data, BO_opt=False)
+                Xy_data = load_n_predict(self, model_data, Xy_data, BO_opt=False,
+                                         retain_models=bool(self.args._api_retain))
                 Xy_data = full_data_cv(self, Xy_data, model_data)
                 if getattr(self.args, "_api_predict", False):
                     loaded_model = load_model(self, model_data['model'], **model_data['params'])
@@ -151,6 +159,11 @@ class predict:
                 # each of them independently loading and refitting the same model on the same data
                 fitted_model = load_model(self, model_data['model'], **model_data['params'])
                 fitted_model.fit(Xy_data['X_train_scaled'], Xy_data['y_train'])
+                from robert._evaluation import retention_id, fitted_id
+                if retention_id(model_data) in self.args._api_retain:
+                    self.retained_models[fitted_id(model_data, Xy_data['X_train_scaled'], Xy_data['y_train'])] = {
+                        'estimator': fitted_model, 'models': Xy_data.get('_cv_models'),
+                        'oof': np.asarray(Xy_data['y_pred_train_all'])}
 
                 # linear model equation (MVL only) - must be logged before SHAP/PFI,
                 # REPORT's print_features() reads it back out of the log to show it above those plots
@@ -158,10 +171,14 @@ class predict:
                     _ = linear_equation(self,Xy_data,model_data,fitted_model)
 
                 # SHAP analysis
-                _ = shap_analysis(self,Xy_data,model_data,path_n_suffix,fitted_model)
+                if self.args.explanations:
+                    _ = shap_analysis(self,Xy_data,model_data,path_n_suffix,fitted_model)
 
                 # PFI analysis
-                _ = PFI_plot(self,Xy_data,model_data,path_n_suffix,fitted_model)
+                if self.args.explanations:
+                    _ = PFI_plot(self,Xy_data,model_data,path_n_suffix,fitted_model)
+                else:
+                    self.args.log.write('   o SHAP/PFI explanations skipped by request; feature relevance is not assessed.')
 
                 # create Pearson heatmap - unlike path_n_suffix-based outputs above, this
                 # builds its own filename directly from suffix_title, so the model name has
@@ -175,6 +192,10 @@ class predict:
 
                 # y distribution
                 _ = distribution_plot(self,Xy_data,path_n_suffix,model_data)
+                diagnostics.setdefault(model_name or 'best', {})[suffix_title.replace('_', ' ')] = self._diagnostics_current
+
+        (self.args.destination / 'diagnostics.json').write_text(
+            json.dumps({'schema_version': 1, 'models': diagnostics}, indent=2), encoding='utf-8')
 
         # --all_models: each model gets its own "Time PREDICT" line reflecting only the time
         # spent processing that model (not the cumulative time for every model), since each

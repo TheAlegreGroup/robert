@@ -114,6 +114,7 @@ def test_PREDICT(test_job):
         elif (
             "x  There are missing descriptors in the test set! Looking for categorical variables converted from CURATE"
             in line
+            or "Fitted CURATE preprocessing reused" in line
         ):
             categor_test = True
         elif "Outliers plot saved in" in line and "No_PFI" in line:

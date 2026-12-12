@@ -1,6 +1,7 @@
 """Shared CheckML score rounding and tier helpers."""
 
 from decimal import Decimal, ROUND_HALF_UP
+from robert._metrics import finite_metric
 
 _TIER_COLORS = {
     'VERY WEAK': {'rgb': (1.0, 0.42, 0.42), 'text_hex': '#b00020'},
@@ -19,6 +20,8 @@ def round_checkml_score(score):
 
 def checkml_score_tier(score):
     """Return the five-tier label used by the 0-10 CheckML score bars."""
+    if not finite_metric(score):
+        return 'UNKNOWN'
     score = round_checkml_score(score)
     if score <= 2:
         return 'VERY WEAK'

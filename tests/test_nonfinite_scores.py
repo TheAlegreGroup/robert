@@ -1,0 +1,168 @@
+"""Undefined metrics cannot earn points, produce tiers, or win rankings."""
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from robert import generate_utils, report_utils
+from robert import utils
+from robert._errors import RobertError
+from robert.checkml_results import build
+from robert.checkml_score import checkml_score_tier
+from robert.report import report
+
+
+@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf, None])
+@pytest.mark.parametrize('scorer', [
+    lambda x: report_utils.score_rmse_mcc('reg', x),
+    lambda x: report_utils.score_rmse_mcc('clas', x),
+    report_utils.calc_penalty_r2, report_utils.calc_penalty_crossing,
+    report_utils.calc_spearman_score, report_utils.spearman_ratio_penalty,
+    report_utils.score_mcc_difference, report_utils.half_spearman_penalty,
+])
+def test_nonfinite_inputs_remain_unavailable(value, scorer):
+    assert np.isnan(scorer(value))
+    assert checkml_score_tier(value) == 'UNKNOWN'
+
+
+def _logs(kind, bad='nan', suffix='No PFI'):
+    marker = '(No PFI)' if suffix == 'No PFI' else 'with PFI filter'
+    metrics = (f'R2 = {bad}, MAE = 1, RMSE = 1' if kind == 'reg'
+               else f'Accur. = .9, F1 score = .9, MCC = {bad}')
+    good = 'R2 = .9, MAE = 1, RMSE = 1' if kind == 'reg' else 'Accur. = .9, F1 score = .9, MCC = .8'
+    return {'VERIFY': [], 'PREDICT': [
+        f'------- {marker} -------\n', '   - Model: MVL\n',
+        '   o  Summary of results MVL_No_PFI:\n',
+        '      -  Points CV (train+valid.):Test = 16:4\n',
+        '      -  Proportion CV (train+valid.):Test = 80:20\n',
+        '      -  Number of descriptors = 2\n',
+        '      -  Proportion (train+valid.) points:descriptors = 16:2\n',
+        f'      -  10x 5-fold CV : {metrics}\n',
+        f'      -  Test : {good}\n',
+        '      -  Average SD in test set = .1\n' if kind == 'reg' else f'      -  Train fit (in-fold) : {good}\n',
+        '      -  y range of dataset (train+valid.) = 0 to 10, total 10\n',
+        f'      -  Train fit (in-fold) : {good}\n',
+        '      -  Average SD in train+validation (out-of-fold) = .1\n',
+        '      -  RMSE coefficient of variation (10 repeats) = 10\n' if kind == 'reg' else
+        '      -  MCC coefficient of variation (10 repeats) = 10\n',
+    ]}
+
+
+@pytest.mark.parametrize('kind', ['reg', 'clas'])
+@pytest.mark.parametrize('bad', ['nan', 'inf', '-inf'])
+@pytest.mark.parametrize('suffix', ['No PFI', 'PFI'])
+def test_actual_dat_metrics_propagate_unavailable_to_results_and_json(kind, bad, suffix):
+    scores = report_utils.calc_score(_logs(kind, bad, suffix), suffix, kind, {})
+    assert scores[f'score_available_{suffix}'] is False
+    assert scores[f'score_unavailable_reason_{suffix}'] == 'nonfinite_metrics'
+    assert 'r2_cv' in scores[f'unavailable_metrics_{suffix}']
+    assert scores[f'interp_score_{suffix}'] is None
+    result = build(scores, {}, suffix, kind)
+    assert not result.score_available
+    assert result.score_interpolation is None
+    assert result.subscores.cv is None
+    payload = json.dumps(result.to_dict(), allow_nan=False)
+    assert json.loads(payload)['raw']['r2_cv'] is None
+
+
+@pytest.mark.parametrize('kind', ['reg', 'clas'])
+def test_report_renders_unavailable_score_and_badges(tmp_path, monkeypatch, kind):
+    monkeypatch.chdir(tmp_path)
+    logs = _logs(kind)
+    (tmp_path / 'PREDICT').mkdir()
+    (tmp_path / 'PREDICT/PREDICT_data.dat').write_text(''.join(logs['PREDICT']))
+    renderer = report.__new__(report)
+    renderer.args = SimpleNamespace(path_icons=Path(report_utils.__file__).parent / 'report')
+    renderer.model_suffix = ''
+    renderer.spacing_PFI = ''
+    html, _, scores = renderer.print_score(logs, kind, 'No PFI', 'No_PFI')
+    assert 'Score not available' in html
+    assert 'nonfinite or undefined' in html
+    assert 'Score  N/A' in html
+    assert 'score_gray_0.jpg' in html
+    label, image = report_utils.score_badge_2(renderer, scores, 'No PFI', np.nan)
+    assert label == 'N/A' and image.endswith('gray_0.jpg')
+
+
+@pytest.mark.parametrize('bad', [np.nan, np.inf, -np.inf, None])
+def test_nonfinite_candidates_cannot_win_score_rankings(bad):
+    renderer = report.__new__(report)
+    candidates = [('bad', bad, 10., 0., 0.), ('valid', 5., 5., 1., 1.)]
+    assert renderer._pick_best_model(candidates, 1, 2, 3)[0] == 'valid'
+    assert renderer._pick_best_overall(candidates)[0] == 'valid'
+    assert renderer._pick_best_model(candidates[:1], 1, 2, 3) is None
+    assert renderer._pick_best_overall(candidates[:1]) is None
+
+
+@pytest.mark.parametrize('metric', ['rmse', 'mcc'])
+@pytest.mark.parametrize('bad', [np.nan, np.inf, -np.inf])
+def test_nonfinite_generation_results_cannot_win(tmp_path, metric, bad):
+    folder = tmp_path / 'Raw_data/No_PFI'
+    best = tmp_path / 'Best_model/No_PFI'
+    folder.mkdir(parents=True)
+    best.mkdir(parents=True)
+    for model, value in [('bad', bad), ('valid', .5)]:
+        pd.DataFrame([{'model': model, 'error_type': metric, f'combined_{metric}': value}]).to_csv(
+            folder / f'{model}.csv', index=False)
+        pd.DataFrame({'x': [1.], 'y': [1.]}).to_csv(folder / f'{model}_db.csv', index=False)
+    generate_utils.detect_best(folder)
+    assert sorted(p.name for p in best.glob('*.csv')) == ['valid.csv', 'valid_db.csv']
+
+
+def test_zero_error_baselines_still_get_worst_degradation_without_hiding_scores():
+    ratio = report_utils.safe_ratio(1., 0.)
+    assert ratio == float('inf')
+    assert report_utils.score_overfit(ratio) == 0.
+    assert report_utils.calc_degrad_score(ratio) == 0.
+    assert report_utils.part_50_penalty(ratio) == -2.
+    assert report_utils.safe_ratio(0., 0.) == 0.
+    assert report_utils._unavailable_metrics({'factor_trainfit_No PFI': ratio}, 'No PFI') == []
+
+
+@pytest.mark.parametrize('bad_line,metric', [
+    ('      -  Average SD in test set = nan\n', 'cv_sd_test'),
+    ('      -  RMSE coefficient of variation (10 repeats) = nan\n', 'rmse_cv_pct'),
+    ('      -  Applicability domain (leverage) : RMSE = inf, h* = .5\n', 'rmse_ad'),
+])
+def test_nonfinite_optional_lines_do_not_earn_points(bad_line, metric):
+    logs = _logs('reg', bad='.9')
+    prefix = bad_line.split(' = ')[0]
+    if any(line.startswith(prefix) for line in logs['PREDICT']):
+        logs['PREDICT'] = [bad_line if line.startswith(prefix) else line for line in logs['PREDICT']]
+    else:
+        logs['PREDICT'].append(bad_line)
+    scores = report_utils.calc_score(logs, 'No PFI', 'reg', {})
+    assert not scores['score_available_No PFI']
+    assert metric in scores['unavailable_metrics_No PFI']
+
+
+@pytest.mark.parametrize('kind', ['reg', 'clas'])
+def test_all_unavailable_reports_have_no_overall_winner(tmp_path, monkeypatch, kind):
+    monkeypatch.chdir(tmp_path)
+    renderer = report.__new__(report)
+    renderer.all_models_clas = kind == 'clas'
+    renderer.model_scores = {'No PFI': {'RF': (None, None, .1, .2)}}
+    pdf = tmp_path / 'ROBERT_report_RF_No_PFI.pdf'
+    pdf.write_bytes(b'preserve this report')
+    renderer.organize_all_models_pdfs()
+    assert not pdf.exists()
+    assert (tmp_path / 'REPORT_models' / pdf.name).read_bytes() == b'preserve this report'
+    assert 'unavailable' in renderer.best_models_text('No_PFI')
+
+
+@pytest.mark.parametrize('kind,metric,model', [('reg', 'r2', 'MVL'), ('clas', 'mcc', 'LOGISTIC')])
+def test_optimizer_rejects_an_undefined_objective_before_ranking(monkeypatch, kind, metric, model):
+    data = {'y_train': [0, 1]*5, 'y_pred_train_all': [[0], [1]]*5}
+    monkeypatch.setattr(utils, 'repeated_kfold_cv', lambda *args: data)
+    monkeypatch.setattr(utils, 'get_prediction_results', lambda *args: (np.nan, np.nan, np.nan))
+    monkeypatch.setattr(utils, 'sorted_kfold_cv', lambda *args, **kwargs: dict(data, r2_up_bottom=.5))
+    monkeypatch.setattr(utils, 'classification_leverage_validation',
+                        lambda *args: dict(data, classification_validation={'status': 'unavailable'}))
+    parameters = dict(type=kind, error_type=metric, model=model, params={})
+    owner = SimpleNamespace(args=SimpleNamespace(type=kind))
+    with pytest.raises(RobertError, match='nonfinite.*candidate cannot be ranked'):
+        utils.load_n_predict(owner, parameters, data, BO_opt=True)

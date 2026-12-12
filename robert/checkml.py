@@ -60,13 +60,16 @@ Affect VERIFY and PREDICT
 #####################################################.
 
 from robert.reproducibility import reproducible
+from robert._output import protected_workflow
 
 import os
 import sys
+from robert._errors import RobertError
 import json
 import shutil
 import time
 import pandas as pd
+from robert._csv import read_csv
 from pathlib import Path
 from robert.utils import (load_variables, finish_print, load_database, prepare_sets,
     check_clas_problem, resolve_sklearn_estimator, model_adjust_params, _csv_row_numbers_txt,
@@ -107,7 +110,7 @@ def smiles_columns(csv_name):
     '''
 
     try:
-        columns = pd.read_csv(csv_name, nrows=0, encoding='utf-8').columns
+        columns = read_csv(csv_name, nrows=0).columns
     except (OSError, ValueError):
         return []
     return [col for col in columns if str(col).strip().lower() == 'smiles']
@@ -138,6 +141,7 @@ class checkml:
     """
 
     @reproducible
+    @protected_workflow
     def __init__(self, **kwargs):
         # Use the same evaluation path for notebooks, scripts, and the CLI.
         kwargs['checkml'] = True
@@ -166,11 +170,12 @@ class checkml:
         user_excluded = [
             col for col in self.args.ignore + self.args.discard
             if col != self.args.names and str(col).strip().lower() not in ('set', 'smiles')
+            and col not in (self.args.group_column, self.args.smiles_column, self.args.time_column)
         ]
         if user_excluded:
             self.args.log.write(f"\nx  The --ignore and --discard options are not available in CHECKML (columns requested: {user_excluded}). Remove these columns from the CSV: CheckML accepts ONLY the names, target and descriptors used by the model (plus an optional SMILES column, which is excluded from the descriptors automatically).")
             self.args.log.finalize()
-            sys.exit()
+            raise RobertError()
         for col in smiles_columns(self.args.csv_name):
             if col not in self.args.ignore:
                 self.args.ignore.append(col)
@@ -184,7 +189,7 @@ class checkml:
         # with zero warning - quietly changing which descriptors the model is evaluated on.
         # Checked on the raw CSV (not csv_X, which load_database() may have already cleaned up
         # by this point) so this always catches it, regardless of --auto_fill
-        raw_df = pd.read_csv(self.args.csv_name, encoding='utf-8')
+        raw_df = read_csv(self.args.csv_name)
         expected_descriptors = [
             col for col in raw_df.columns
             if col not in self.args.ignore + self.args.discard + [self.args.y, self.args.names, 'Set']
@@ -194,7 +199,7 @@ class checkml:
             if rows_missing_x.any():
                 self.args.log.write(f"\nx  The descriptor column ({column}) has empty values in row(s) {_csv_row_numbers_txt(rows_missing_x)} of {os.path.basename(self.args.csv_name)}! CHECKML does not fill in missing descriptors automatically (unlike CURATE in the full ROBERT workflow), please fill them in (or remove those rows, or remove that column from the CSV if the model doesn't use it) and run ROBERT again.")
                 self.args.log.finalize()
-                sys.exit()
+                raise RobertError()
 
         # CHECKML scores the model on the descriptors exactly as they are in the CSV (unlike
         # CURATE, there is no one-hot encoding of categorical variables), so text columns can't
@@ -203,7 +208,7 @@ class checkml:
         if text_columns:
             self.args.log.write(f"\nx  The columns {text_columns} contain text, and CHECKML does not convert categorical variables (no one-hot encoding), so they can't be used as descriptors! Remove them from the CSV (CheckML accepts ONLY the names, target and descriptors used by the model, plus an optional SMILES column) or convert them to numbers.")
             self.args.log.finalize()
-            sys.exit()
+            raise RobertError()
 
         # adjust options of classification problems and detects whether the right type of problem was used
         self = check_clas_problem(self,csv_df)
@@ -239,6 +244,11 @@ class checkml:
         # Keep user options (including model objects) without forwarding internal
         # attributes such as the closed CHECKML logger or its output directory.
         options = dict(kwargs)
+        # An explicit model_file is already a trusted pickle import. Preserve
+        # that decision for this run's freshly written parameter artifacts,
+        # including custom Python-valued hyperparameters from that model.
+        if getattr(self, '_trusted_model_file', False):
+            options['trust_artifacts'] = True
         for option in ('csv_name', 'names', 'y', 'type'):
             options[option] = getattr(self.args, option)
         # Preparation already excludes names and optional SMILES columns.
@@ -313,8 +323,11 @@ class checkml:
             import joblib
             if not os.path.exists(self.args.model_file):
                 self.args.log.write(f"\nx  WARNING! The model_file specified ({self.args.model_file}) does not exist!")
-                sys.exit()
+                raise RobertError()
+            self.args.log.write('\nx  WARNING! model_file is a trusted executable artifact: loading joblib/pickle '
+                                'can execute code. Continue only with files whose creator and contents you trust.')
             model_obj = joblib.load(self.args.model_file)
+            self._trusted_model_file = True
             model_name = type(model_obj).__name__
             params = model_obj.get_params(deep=False)
             self.args.log.write(f"\no  Loaded a pre-fitted model from {self.args.model_file}: {model_name}")
@@ -322,18 +335,18 @@ class checkml:
         elif self.args.model_params:
             if not os.path.exists(self.args.model_params):
                 self.args.log.write(f"\nx  WARNING! The model_params CSV specified ({self.args.model_params}) does not exist!")
-                sys.exit()
+                raise RobertError()
             params_df = pd.read_csv(self.args.model_params, encoding='utf-8')
             if not {'param','value'}.issubset(params_df.columns):
                 self.args.log.write(f"\nx  WARNING! The model_params CSV must have 'param' and 'value' columns!")
-                sys.exit()
+                raise RobertError()
             # stray spaces around names (i.e. " max_depth") would otherwise make the
             # constructor reject the hyperparameter
             rows = {str(param).strip(): value for param, value in zip(params_df['param'], params_df['value'])
                     if not pd.isna(param) and str(param).strip() != ''}
             if 'model' not in rows:
                 self.args.log.write(f"\nx  WARNING! The model_params CSV must include a row with param='model' naming the scikit-learn class to use (e.g. value='RandomForestRegressor')!")
-                sys.exit()
+                raise RobertError()
             model_name = str(rows.pop('model')).strip()
             # values come from a CSV as plain text - recover their real type (int/float/bool/
             # None/list/dict) where possible, otherwise keep the literal string (e.g. solver
@@ -356,7 +369,7 @@ class checkml:
                     self.args.log.write(f"\nx  WARNING! '{model_name}' is a {other_type} estimator, but type='{self.args.type}' was used. Set type='{other_type}' instead.")
                 else:
                     self.args.log.write(f"\nx  WARNING! '{model_name}' is not a valid scikit-learn {self.args.type} estimator name (or isn't available in this scikit-learn version). Check the exact class name (e.g., 'RandomForestRegressor').")
-                sys.exit()
+                raise RobertError()
 
         self.args.eval_model = model_name
 
@@ -400,7 +413,7 @@ class checkml:
                 valid = list(mapping) if mapping else self.class_values
                 self.args.log.write(f"\nx  WARNING! The class_weight key {key!r} doesn't match any class of the y column (classes: {valid})! Use the class values of the y column as keys (i.e. class_weight={{{valid[0]!r}: 1, {valid[-1]!r}: 2}}) or class_weight='balanced'.")
                 self.args.log.finalize()
-                sys.exit()
+                raise RobertError()
         if mapping and translated != class_weight:
             self.args.log.write(f"\no  class_weight keys converted to the class codes used by ROBERT: {class_weight} -> {translated}")
         params['class_weight'] = translated
@@ -422,7 +435,7 @@ class checkml:
         except (TypeError, ValueError) as error:
             self.args.log.write(f"\nx  WARNING! Invalid hyperparameters for {model_name}: {error}")
             self.args.log.finalize()
-            sys.exit()
+            raise RobertError()
 
         # parameters that accept BOTH a count (int) and a fraction (float in (0, 1]) - i.e.
         # max_samples, max_features, min_samples_split - mean very different things for 1 and
@@ -482,11 +495,16 @@ class checkml:
         df_params['seed'] = [self.args.seed]
         df_params['y'] = [self.args.y]
         df_params['names'] = [self.args.names]
+        df_params['split'] = [self.args.split]
+        for key in ('group_column', 'smiles_column', 'time_column'):
+            df_params[key] = [getattr(self.args, key)]
         df_params['error_type'] = [self.args.error_type]
         # serialize_model_params() keeps objects (i.e. GP kernels, base estimators), tuples and
         # dicts with numeric keys (i.e. class_weight) exactly as they are - plain JSON would turn
         # them into text that VERIFY/PREDICT can't use to rebuild the model
-        df_params['params'] = serialize_model_params(self.model_params_dict)
+        df_params['params'] = serialize_model_params(
+            self.model_params_dict,
+            allow_unsafe_pickle=self.args.trust_artifacts or getattr(self, '_trusted_model_file', False))
         df_params['X_descriptors'] = [list(Xy_data['X_descriptors'])]
 
         # class label mapping for text targets (i.e. "active"/"inactive"), saved the same way

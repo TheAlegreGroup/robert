@@ -1,0 +1,69 @@
+{
+  "options": {
+    "names": "Name",
+    "y": "target",
+    "seed": 17,
+    "kfold": 5,
+    "repeat_kfolds": 10,
+    "pfi_epochs": 2,
+    "auto_type": false
+  },
+  "cases": [
+    {
+      "id": "linear_mvl",
+      "csv": "linear_mvl.csv",
+      "params": "linear_mvl_params.csv",
+      "model": "MVL",
+      "type": "reg",
+      "description": "Strong linear signal with small observation noise."
+    },
+    {
+      "id": "nonlinear_rf",
+      "csv": "nonlinear_rf.csv",
+      "params": "nonlinear_rf_params.csv",
+      "model": "RandomForestRegressor",
+      "type": "reg",
+      "description": "Nonlinear step response with moderate noise; trees interpolate better than they extrapolate."
+    },
+    {
+      "id": "additive_gb",
+      "csv": "additive_gb.csv",
+      "params": "additive_gb_params.csv",
+      "model": "GradientBoostingRegressor",
+      "type": "reg",
+      "description": "Additive response with mild noise, assessed with boosted decision stumps."
+    },
+    {
+      "id": "regularized_ridge",
+      "csv": "regularized_ridge.csv",
+      "params": "regularized_ridge_params.csv",
+      "model": "Ridge",
+      "type": "reg",
+      "description": "Noisy linear signal deliberately shrunk by Ridge regularization."
+    },
+    {
+      "id": "underfit_svr",
+      "csv": "underfit_svr.csv",
+      "params": "underfit_svr_params.csv",
+      "model": "SVR",
+      "type": "reg",
+      "description": "Deliberately underfit support vector model on a high amplitude response."
+    },
+    {
+      "id": "binary_logistic",
+      "csv": "binary_logistic.csv",
+      "params": "binary_logistic_params.csv",
+      "model": "LogisticRegression",
+      "type": "clas",
+      "description": "Two balanced target classes with a strong descriptor signal."
+    },
+    {
+      "id": "multiclass_rf",
+      "csv": "multiclass_rf.csv",
+      "params": "multiclass_rf_params.csv",
+      "model": "RandomForestClassifier",
+      "type": "clas",
+      "description": "Three balanced classes with overlapping descriptor distributions."
+    }
+  ]
+}

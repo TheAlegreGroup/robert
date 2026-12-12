@@ -6,15 +6,16 @@
 Step 1. Connect to the server
 -----------------------------
 
-Open the `CheckML web server <https://huggingface.co/spaces/alegregroup/CheckML>`_
-in your browser. On the Hugging Face Space, select the **App** tab if it is not
-already selected. If the Space is starting or waking from sleep, wait for the
-application to finish loading before uploading files. Keep the page open while
-the evaluation runs. No local Python installation is needed.
+Open the `CheckML web server <https://www.checkml.org>`_
+in your browser. Wait for the application to finish loading before uploading
+files. Keep the page open while the evaluation runs. No local Python
+installation is needed.
+
+Before uploading files, read the :doc:`data privacy notice <checkml_privacy>`.
 
 .. code-block:: text
 
-   Open the CheckML Space -> App -> Wait for the interface -> Upload your CSV
+   Open www.checkml.org -> Wait for the interface -> Upload your CSV
 
 Step 2. Upload and confirm the dataset
 --------------------------------------

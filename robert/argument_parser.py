@@ -41,10 +41,18 @@ var_dict = {
     "eval_model" : 'MVL',
     "model_obj" : None,
     "model_file" : '',
+    "trust_artifacts": False,
     "model_params" : '',
     "type" : "reg",
     "split" : "auto",
+    "replicate_policy": "drop_exact",
+    "group_column": "",
+    "smiles_column": "",
+    "time_column": "",
     "nprocs": 8,
+    "ml_workers": 4,
+    "output_mode": "full",
+    "explanations": True,
     "error_type" : "rmse",
     "pfi_epochs" : 5,
     "pfi_threshold" : 0.2,
@@ -68,6 +76,7 @@ var_dict = {
     "debug_report": False,
     # Internal API/BO uncertainty options. Normal ROBERT workflows leave them unused.
     "_api_predict": False,
+    "_api_retain": [],
     "conformal_enable": True,
     "conformal_calib_frac": 0.15,
     "conformal_coverage": 0.9,
@@ -93,6 +102,6 @@ def set_options(kwargs):
             vars(options)[key.lower()] = kwargs[key]
         else:
             print("Warning! Option: [", key,":",kwargs[key],"] provided but no option exists, try the online documentation to see available options for each module.",)
-            sys.exit()
+            raise ValueError(f'Unknown ROBERT option: {key}')
 
     return options

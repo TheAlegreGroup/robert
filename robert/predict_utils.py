@@ -34,7 +34,8 @@ def full_data_cv(self, Xy_data, model_data):
 
     X_full = pd.concat([Xy_data['X_train_scaled'], Xy_data['X_test_scaled']]).sort_index(kind='stable')
     y_full = pd.concat([Xy_data['y_train'], Xy_data['y_test']]).sort_index(kind='stable')
-    full_data = {'X_train_scaled': X_full, 'y_train': y_full, 'y_test': y_full.iloc[:0]}
+    full_data = {'X_train_scaled': X_full, 'y_train': y_full, 'y_test': y_full.iloc[:0],
+                 '_ml_workers': getattr(self.args, 'ml_workers', 1)}
     loaded_model = load_model(self, model_data['model'], **model_data['params'])
     # BO_opt here only suppresses unused held-out/in-fold predictions in the CV
     # engine; this diagnostic never runs hyperparameter optimization or sorted CV.
@@ -70,6 +71,15 @@ def plot_predictions(self, params_dict, Xy_data, path_n_suffix):
     Plot graphs of predicted vs actual values for train, validation and test sets
     '''
 
+    from robert._presentation import figures_enabled
+    if params_dict['type'].lower() == 'reg':
+        # This is scoring data, even when figures are omitted.
+        observed = pd.concat([Xy_data['y_train'], Xy_data['y_test']])
+        Xy_data['pred_min'] = observed.min()
+        Xy_data['pred_max'] = observed.max()
+        Xy_data['pred_range'] = np.abs(Xy_data['pred_max'] - Xy_data['pred_min'])
+    if not figures_enabled(self):
+        return get_graph_style()
     set_types = [f"{params_dict['repeat_kfolds']}x {params_dict['kfold']}-fold CV",'test']
     
     graph_style = get_graph_style()
@@ -159,7 +169,7 @@ def save_predictions(self,Xy_data,model_data,suffix_title):
 
     # save results as CSV
     base_csv_name = f"PREDICT/{model_data['model']}_{suffix_title}"
-    base_csv_path = f"{Path(os.getcwd()).joinpath(base_csv_name)}"
+    base_csv_path = str(self.args.destination / f"{model_data['model']}_{suffix_title}")
     path_n_suffix = f'{base_csv_path}'
     _ = df_results.to_csv(f'{base_csv_path}.csv', index = None, header=True)
     
@@ -207,7 +217,7 @@ def save_predictions(self,Xy_data,model_data,suffix_title):
         if include_conformal:
             Xy_external[f"{model_data['y']}_pred_conformal_hw"] = [hw_scalar] * len(Xy_external)
 
-        path_external = Path(os.getcwd()).joinpath('PREDICT/csv_test/')
+        path_external = self.args.destination / 'csv_test'
         Path(path_external).mkdir(exist_ok=True, parents=True)
         csv_name_external = f'{os.path.basename(self.args.csv_test).split(".csv")[0]}_{model_data["model"]}_{suffix_title}.csv'
         name_external = f"{path_external}/{csv_name_external}"
@@ -408,3 +418,5 @@ def pearson_map_predict(self,Xy_data,params_dir,suffix_title):
             print_corr += f"\n      x  WARNING! Noticeable correlations observed (up to r = {max_r:.2} or R2 = {max_r*max_r:.2}, for {max_descp_1} and {max_descp_2})"
 
     self.args.log.write(print_corr)
+    from robert._presentation import record
+    record(self, 'pearson_info', print_corr)

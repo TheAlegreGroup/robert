@@ -1,5 +1,5 @@
-3. Python (scripts and Jupyter notebooks)
-=========================================
+3. Python - scripts and Jupyter notebooks (offline)
+=====================================================
 
 .. include:: _checkml_example.rstinc
 

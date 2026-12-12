@@ -25,9 +25,11 @@
 
 import os
 import sys
+from robert._errors import RobertError
 import shutil
 from pathlib import Path
 import pandas as pd
+from robert._csv import read_csv
 from robert.curate import curate
 from robert.generate import generate
 from robert.verify import verify
@@ -36,6 +38,7 @@ from robert.report import report
 from robert.aqme import aqme
 from robert.checkml import checkml
 from robert.reproducibility import reproducible
+from robert._output import preserve_outputs
 from robert.utils import (command_line_args,missing_inputs)
 
 
@@ -59,6 +62,18 @@ def main(exe_type='command',sys_args=None):
     # load user-defined arguments from command line
     args = command_line_args(exe_type,sys_args)
     args.command_line = True
+
+    with preserve_outputs():
+        return _run_workflow(args)
+
+
+def _run_workflow(args):
+    if getattr(args, 'destination', None) is not None:
+        selected = [name for name in ('curate', 'generate', 'verify', 'predict', 'report', 'aqme', 'checkml')
+                    if getattr(args, name, False)]
+        if len(selected) != 1 or selected[0] not in ('curate', 'generate', 'verify', 'predict'):
+            raise ValueError('destination supports one CURATE, GENERATE, VERIFY or PREDICT module at a time. '
+                             'For a full workflow, use a separate working directory.')
 
     if not args.checkml:
         # if no modules are called, the full workflow is activated
@@ -126,16 +141,26 @@ def main(exe_type='command',sys_args=None):
         checkml(**vars(args))
 
 
+def cli():
+    """Translate expected workflow failures into a nonzero command exit status."""
+    try:
+        main()
+    except (RobertError, ValueError, OSError, EOFError) as error:
+        print(f'ROBERT failed: {error}', file=sys.stderr)
+        return 1
+    return 0
+
+
 def set_aqme_args(args):
     """
     Changes arguments to couple AQME with ROBERT
     """
 
     if os.path.exists(args.csv_name):
-        aqme_df = pd.read_csv(args.csv_name, encoding='utf-8')
+        aqme_df = read_csv(args.csv_name)
     else:
         print(f'\nx  The path of your CSV file doesn\'t exist! You specified: {args.csv_name}')
-        sys.exit()
+        raise RobertError()
 
     # list of potential arguments from CSV inputs in AQME
     aqme_args = ['smiles','charge','mult','complex_type','geom','constraints_atoms','constraints_dist','constraints_angle','constraints_dihedral','sample']

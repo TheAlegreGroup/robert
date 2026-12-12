@@ -95,9 +95,14 @@ Parameters
 #####################################################.
 
 from robert.reproducibility import reproducible
+from robert._output import staged_output
 
 import os
+from pathlib import Path
 import time
+import copy
+import shutil
+import tempfile
 from robert.utils import (
     load_variables, 
     finish_print,
@@ -126,6 +131,7 @@ class generate:
     """
 
     @reproducible
+    @staged_output('generate')
     def __init__(self, **kwargs):
 
         start_time = time.time()
@@ -139,6 +145,10 @@ class generate:
         # adjust classification labels and auto-detect binary classification
         if self.args.type.lower() == 'clas' or (self.args.type.lower() == 'reg' and self.args.auto_type):
             self = check_clas_problem(self,csv_df)
+        if self.args.type.lower() == 'clas':
+            excluded = self.args.ignore + self.args.discard + [self.args.y, 'Set']
+            self._classification_reference = csv_df.drop(columns=excluded, errors='ignore').copy()
+            self._classification_names = list(csv_df[self.args.names].astype(str))
         
         # scan different ML models
         txt_heatmap = f"\no  Starting heatmap scan with {len(self.args.model)} ML models ({self.args.model})."
@@ -148,9 +158,12 @@ class generate:
         self.args.log.write(txt_heatmap)
 
         # scan different ML models
+        boundary_target = (f'{self.args.error_type.upper()} on an automatic high-leverage holdout (descriptor-space validation)'
+                           if self.args.type.lower() == 'clas' else
+                           f'{self.args.error_type.upper()} from the bottom or top (worst performing) fold in a sorted {self.args.kfold}-fold CV (boundary robustness)')
         self.args.log.write(f'''   o Starting BO-based hyperoptimization using the combined target:
                     \n     1. 50% = {self.args.error_type.upper()} from a {self.args.repeat_kfolds}x repeated {self.args.kfold}-fold CV (interpolation)
-                    \n     2. 50% = {self.args.error_type.upper()} from the bottom or top (worst performing) fold in a sorted {self.args.kfold}-fold CV (boundary robustness)
+                    \n     2. 50% = {boundary_target}
                     \n''')
 
         # BO_workflow and PFI_workflow (right below) load the exact same csv_to_load within one
@@ -165,6 +178,8 @@ class generate:
             csv_df_cached, csv_X_cached, csv_y_cached = _loaded_csvs[csv_path]
             return csv_df_cached.copy(), csv_X_cached.copy(), csv_y_cached.copy()
 
+        parallel = self.args.ml_workers > 1 and len(self.args.model) > 1
+        jobs = []
         for ML_model in self.args.model:
 
             # normalize once, upfront, so every downstream step in this iteration (BO_workflow,
@@ -210,6 +225,14 @@ class generate:
             # standardizes and separates an external test set
             Xy_data = prepare_sets(self,csv_df,csv_X,csv_y,None,self.args.names,None,None,None,BO_opt=True)
 
+            if parallel:
+                # Freeze feature order and validation plans in the parent.
+                options = copy.deepcopy({key: value for key, value in vars(self.args).items() if key != 'log'})
+                jobs.append((options, ML_model, csv_df.copy(), copy.deepcopy(Xy_data)))
+                self.args.csv_name = original_csv_name
+                cycle += 1
+                continue
+
             # hyperopt process for ML models
             _ = BO_workflow(self, Xy_data, csv_df, ML_model)
 
@@ -231,6 +254,29 @@ class generate:
 
             cycle += 1
 
+        if parallel:
+            from robert._parallel import ordered_map
+            from robert._generate_execution import search_model
+            models = [job[1] for job in jobs]
+            self.args.log.write(f'   o Hyperoptimization in progress for {", ".join(models)} '
+                                f'(up to {min(self.args.ml_workers, len(jobs))} parallel jobs; one thread per job).')
+            with tempfile.TemporaryDirectory(prefix='.model-jobs-', dir=self.args.destination) as temporary:
+                for index, job in enumerate(jobs):
+                    job[0]['destination'] = Path(temporary) / str(index)
+                def completed(index):
+                    self.args.log.write(f'   o Hyperoptimization finished for {models[index]}.')
+                try:
+                    logs = ordered_map(search_model, jobs, self.args.ml_workers, completed)
+                except Exception as error:
+                    from robert._errors import RobertError
+                    raise RobertError(f'Parallel GENERATE failed; previous results are preserved: {error}') from error
+                for job, messages in zip(jobs, logs):
+                    self.args.log.write(f'\n   o Results for {job[1]}:')
+                    for message in messages:
+                        self.args.log.write(message)
+                    for path in sorted(job[0]['destination'].glob('Raw_data/*/*.csv')):
+                        shutil.copyfile(path, self.args.destination / path.relative_to(job[0]['destination']))
+
         # detects best combinations
         dir_csv = self.args.destination.joinpath(f"Raw_data")
         _ = detect_best(f'{dir_csv}/No_PFI')
@@ -248,5 +294,11 @@ class generate:
             if self.args.all_models:
                 _ = stage_all_models(f'{dir_csv}/PFI')
             _ = heatmap_workflow(self,"PFI")
+
+        # Only attach the encoder belonging to the curated input used by this run.
+        curate_folder = Path(self.args.csv_name).resolve().parent
+        encoder_path = curate_folder / 'input_encoder.joblib'
+        if encoder_path.is_file() and (curate_folder / 'CURATE_options.csv').is_file():
+            shutil.copyfile(encoder_path, self.args.destination / encoder_path.name)
 
         _ = finish_print(self,start_time,'GENERATE')

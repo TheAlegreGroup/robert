@@ -4,6 +4,7 @@
 # 	        Testing CURATE with pytest 	             #
 ######################################################.
 
+from pathlib import Path
 import os
 import sys
 import glob
@@ -345,53 +346,33 @@ def test_CURATE(test_job):
         assert "ynoise" in db_final.columns
 
     elif test_job == "csv_separator":
-        # restore original files
-        if os.path.exists(f"{path_tests}/Robert_example_separator_original.csv"):
-            if os.path.exists(f"{path_tests}/Robert_example_separator.csv"):
-                os.remove(f"{path_tests}/Robert_example_separator.csv")
-                shutil.move(
-                    f"{path_tests}/Robert_example_separator_original.csv",
-                    f"{path_tests}/Robert_example_separator.csv",
-                )
-
-        # Test to check if the separator of the CSV file is correctly read
+        source = Path(path_curate).parent / "tests" / "Robert_example_separator.csv"
+        original = source.read_bytes()
+        original_frame = pd.read_csv(source, sep=";")
         csv_separator_kwargs = {
-            "csv_name": f"{path_tests}/Robert_example_separator.csv",
+            "csv_name": str(source),
             "y": "Target_values",
             "names": "Name",
             "discard": ["xtest"],
         }
         _ = curate(**csv_separator_kwargs)
 
-        # check that the DAT file has a warning about the separator
         assert not os.path.exists("CURATE_data.dat")
-        outfile = open(f"{path_curate}/CURATE_data.dat", "r")
-        outlines = outfile.readlines()
-        outfile.close()
-        input_found = False
-        for line in outlines:
-            if (
-                "x  WARNING! The original database was not a valid CSV (i.e., formatting issues from Microsoft Excel?)."
-                in line
-            ):
-                input_found = True
-        assert input_found
+        log = (Path(path_curate) / "CURATE_data.dat").read_text(encoding="utf-8")
+        assert "CSV delimiter detected: semicolon. Input file preserved unchanged." in log
+        assert source.read_bytes() == original
+        assert not source.with_name("Robert_example_separator_original.csv").exists()
 
-        # check that the CSV file has the correct separator
-        csv_file = pd.read_csv(
-            f"{path_tests}/Robert_example_separator_original.csv", sep=";"
-        )
-        csv_file_new = pd.read_csv(
-            f"{path_tests}/Robert_example_separator.csv", sep=","
-        )
-        assert csv_file.equals(csv_file_new)
-
-        # restore original files
-        os.remove(f"{path_tests}/Robert_example_separator.csv")
-        shutil.move(
-            f"{path_tests}/Robert_example_separator_original.csv",
-            f"{path_tests}/Robert_example_separator.csv",
-        )
+        # The parsed input must curate identically to an ordinary comma CSV.
+        comma_source = source.with_name("separator_comma_reference.csv")
+        original_frame.to_csv(comma_source, index=False)
+        reference_dir = Path(path_curate).with_name("CURATE_comma_reference")
+        reference_kwargs = dict(csv_separator_kwargs, csv_name=str(comma_source),
+                                destination=str(reference_dir))
+        _ = curate(**reference_kwargs)
+        actual = pd.read_csv(Path(path_curate) / "Robert_example_separator_CURATE.csv")
+        expected = pd.read_csv(reference_dir / "separator_comma_reference_CURATE.csv")
+        pd.testing.assert_frame_equal(actual, expected)
 
     elif test_job == "missing_input":
         # since we're inputting values for input() prompts, we use command lines and provide
@@ -482,7 +463,7 @@ def test_CURATE(test_job):
         ("y_mixed", ["1.5", "2.5", "abc", "4.5", "5.5", "6.5"], "mixes numbers and text"),
     ],
 )
-def test_CURATE_invalid_y(test_job, y_values, expected_msg):
+def test_CURATE_invalid_y(test_job, y_values, expected_msg, capsys):
     path_scratch = os.path.join(os.getcwd(), f"scratch_{test_job}")
     if os.path.exists(path_scratch):
         shutil.rmtree(path_scratch)
@@ -502,12 +483,12 @@ def test_CURATE_invalid_y(test_job, y_values, expected_msg):
         df.to_csv(csv_path, index=False)
 
         os.chdir(path_scratch)
-        with pytest.raises(SystemExit):
+        with pytest.raises(RuntimeError):
             curate(y="y", csv_name="invalid_y.csv", names="Name")
 
         # the program must stop with a clear message and without creating any output
-        with open(glob.glob(f"{path_scratch}/**/CURATE_data.dat", recursive=True)[0], "r") as datfile:
-            assert expected_msg in datfile.read()
+        assert expected_msg in capsys.readouterr().out
+        assert not os.path.exists(os.path.join(path_scratch, 'CURATE'))
         assert len(glob.glob(f"{path_scratch}/**/*_CURATE*.csv", recursive=True)) == 0
     finally:
         os.chdir(path_original)

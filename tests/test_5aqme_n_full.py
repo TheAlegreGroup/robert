@@ -229,7 +229,11 @@ def test_AQME(test_job, aqme_workspace):
     ):  # in AQME, there are too many descriptors so the Pearson heatmap doesn't show
         assert len(glob.glob(f"{path_main}/CURATE/*.png")) == 1
     assert len(glob.glob(f"{path_main}/CURATE/*.dat")) == 1
-    assert len(glob.glob(f"{path_main}/CURATE/*.csv")) == 3
+    # Replicate auditing adds a diagnostic CSV; the three modeling CSVs and
+    # their existing scientific assertions below are unchanged.
+    curate_csvs = [path for path in glob.glob(f"{path_main}/CURATE/*.csv")
+                   if Path(path).name != "replicates.csv"]
+    assert len(curate_csvs) == 3
 
     # GENERATE folder
     folders_gen = ["No_PFI", "PFI"]
@@ -643,9 +647,11 @@ def test_aqme_multismiles_denovo_n_full_columns():
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
-def test_AQME_missing_smiles():
+def test_AQME_missing_smiles(capsys, monkeypatch):
     # the program must stop before running any AQME job if a SMILES is missing
     from robert.aqme import aqme
+    # This input-validation test must not require optional molecular software.
+    monkeypatch.setattr(aqme, 'init_aqme', lambda self: None)
 
     path_scratch = os.path.join(path_main, "scratch_missing_smiles")
     if os.path.exists(path_scratch):
@@ -658,11 +664,11 @@ def test_AQME_missing_smiles():
         df.to_csv(os.path.join(path_scratch, "solubility_missing.csv"), index=False)
 
         os.chdir(path_scratch)
-        with pytest.raises(SystemExit):
+        with pytest.raises(RuntimeError):
             aqme(csv_name="solubility_missing.csv", y="solub")
 
-        with open(glob.glob(f"{path_scratch}/**/AQME_data.dat", recursive=True)[0], "r") as datfile:
-            assert "empty values in row(s) 4" in datfile.read()
+        assert "empty values in row(s) 4" in capsys.readouterr().out
+        assert not os.path.exists(os.path.join(path_scratch, 'AQME'))
         assert len(glob.glob(f"{path_scratch}/**/*.sdf", recursive=True)) == 0
     finally:
         os.chdir(path_main)

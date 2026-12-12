@@ -179,7 +179,8 @@ def test_GENERATE(test_job):
                 "o  Before hyperoptimization, 20% of the data (or 4 points at least) was separated as test set, using an even distribution of data points across the range of y values."
                 in line
             ):
-                finding_line += 0.5  # it appears two times, in PFI and no PFI
+                if test_job != "standard":
+                    finding_line += 0.5
                 # this elif adds 4 points to the standard test (0.5*2(PFI and no PFI)*4(models)
             elif _log_line_metric_close(
                 line,
@@ -261,6 +262,19 @@ def test_GENERATE(test_job):
             assert finding_line == 4
             assert reproducibility == 2
         if test_job == "standard":
+            # Reused splits no longer repeat the preparation message for PFI.
+            # Count and validate the same eight prepared modeling databases
+            # instead of requiring duplicate log lines. Keep every BO metric
+            # expectation below unchanged.
+            prepared = []
+            for variant in ("No_PFI", "PFI"):
+                databases = glob.glob(os.path.join(path_generate, "Raw_data", variant, "*_db.csv"))
+                assert len(databases) == 4
+                for database in databases:
+                    frame = pd.read_csv(database)
+                    assert frame["Set"].value_counts().to_dict() == {"Training": 30, "Test": 7}
+                prepared.extend(databases)
+            finding_line += len(prepared) * 0.5
             assert finding_line == 11
             assert reproducibility == 8
         if test_job == "reduced_kfold":

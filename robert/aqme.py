@@ -27,6 +27,8 @@ import subprocess
 import time
 import shutil
 import sys
+from robert._errors import RobertError
+from robert._output import protected_workflow
 from pathlib import Path
 import pandas as pd
 from robert.utils import (load_variables,
@@ -48,6 +50,7 @@ class aqme:
         Specify any arguments from the AQME module (for a complete list of variables, visit the ROBERT documentation)
     """
 
+    @protected_workflow
     def __init__(self, **kwargs):
 
         start_time = time.time()
@@ -100,12 +103,22 @@ class aqme:
         # Load database
         csv_df,_,_ = load_database(self,csv_target,job_type,print_info=False)
 
+        names = csv_df['code_name'].astype(str)
+        if (csv_df['code_name'].isna().any() or names.str.strip().eq('').any()
+                or names.duplicated().any()):
+            raise ValueError('AQME inputs require unique, nonempty code_name values.')
+        # Join each descriptor block to the original molecule IDs. AQME may reorder
+        # rows or omit failed calculations, independently for each SMILES column.
+        csv_result = csv_df.copy()
+        csv_result.index = pd.Index(names, name='code_name')
+        descriptor_blocks = 0
+
          # avoid running calcs with special signs (i.e. *)
         for name_csv_indiv in csv_df['code_name']:
             if '*' in f'{name_csv_indiv}':
                 self.args.log.write(f"\nx  WARNING! The names provided in the CSV contain * (i.e. {name_csv_indiv}). Please, remove all the * characters.")
                 self.args.log.finalize()
-                sys.exit()
+                raise RobertError()
 
         # find if there is more than one SMILES column in the CSV file
         for column in csv_df.columns:
@@ -114,7 +127,7 @@ class aqme:
                 self.args.ignore.append(column)
 
                 # create individual csv file for each SMILES column
-                csv_temp = csv_df[['code_name', column] + [col for col in csv_df.columns if col.lower() in aqme_args]]
+                csv_temp = csv_df[['code_name', column] + [col for col in csv_df.columns if col.lower() in aqme_args]].copy()
                 csv_temp.columns = ['code_name', 'SMILES'] + [col for col in csv_temp.columns if col.lower() in aqme_args]
                 
                 if column.upper() == "SMILES":
@@ -128,71 +141,41 @@ class aqme:
                     aqme_indv_name = f'AQME_indiv_{smi_suffix}'
 
                 # run AQME-QDESCP to generate descriptors
+                output_path = Path(f'AQME-ROBERT_{self.args.descp_lvl}_{aqme_indv_name}.csv')
+                # A successful subprocess must produce this run's output, not reuse an old file.
+                if output_path.exists():
+                    output_path.unlink()
                 python_executable = sys.executable or 'python'
                 cmd_qdescp = [python_executable,'-u', '-m', 'aqme', '--qdescp', '--input', f'{aqme_indv_name}.csv', '--program', 'xtb', '--csv_name', f'{aqme_indv_name}.csv', '--nprocs', f'{self.args.nprocs}', '--robert']
                 _ = self.run_aqme(cmd_qdescp, self.args.qdescp_keywords)
 
+                descriptors = self.load_aqme_descriptors(csv_temp, output_path)
                 if smi_suffix is not None:
-                    # Change column names by adding suffix
-                    try:
-                        df_temp = pd.read_csv(f'AQME-ROBERT_{self.args.descp_lvl}_{aqme_indv_name}.csv', encoding='utf-8')
-                    except FileNotFoundError:
-                        self.args.log.write("x  WARNING! ROBERT stopped due to a problem with the AQME job. Please, check the previous AQME warnings.")
-                        sys.exit()
-                    df_temp.columns = [f'{col}_{smi_suffix}' if col not in ['code_name','SMILES'] and col not in aqme_args else col for col in df_temp.columns]
-                    df_temp.to_csv(f'AQME-ROBERT_{self.args.descp_lvl}_{aqme_indv_name}.csv', index=False)
+                    descriptors = descriptors.add_suffix(f'_{smi_suffix}')
+                # Remove the per-calculation ID suffix using the input ID mapping.
+                source_ids = dict(zip(csv_temp['code_name'].astype(str), names))
+                descriptors = descriptors.rename(index=source_ids)
+                csv_result = csv_result.join(descriptors, how='left', validate='one_to_one')
+                descriptor_blocks += 1
 
-                    # Check if there are missing rows in the AQME-ROBERT_{aqme_indv_name}.csv
-                    if len(df_temp) < len(csv_temp):
-                        missing_rows = csv_temp.loc[~csv_temp['code_name'].isin(df_temp['code_name'])]
-                        # match df_temp's actual column set/order instead of assuming code_name/SMILES
-                        # are the first two columns - AQME's output column order isn't guaranteed, and
-                        # appending by raw position would silently misalign values into other columns
-                        missing_full = missing_rows[['code_name', 'SMILES']].reindex(columns=df_temp.columns)
-                        missing_full.to_csv(f'AQME-ROBERT_{self.args.descp_lvl}_{aqme_indv_name}.csv', mode='a', header=False, index=False)
-
-                    # Get the order of code_name in aqme_indv_name
-                    order = csv_temp['code_name'].tolist()
-
-                    # Sort the rows in 'AQME-ROBERT_{aqme_indv_name}.csv' based on the order
-                    df_temp = pd.read_csv(f'AQME-ROBERT_{self.args.descp_lvl}_{aqme_indv_name}.csv', encoding='utf-8')
-                    df_temp = df_temp.sort_values(by='code_name', key=lambda x: x.map({v: i for i, v in enumerate(order)}))
-
-                    # Fill missing values with corresponding SMILES row
-                    df_temp = df_temp.fillna(df_temp.groupby('SMILES').transform('first'))
-
-                    df_temp.to_csv(f'AQME-ROBERT_{self.args.descp_lvl}_{aqme_indv_name}.csv', index=False)
-
-                # return SDF files after csv_test
-                if aqme_test:
-                    for sdf_file in glob.glob(f'{path_sdf}/*.sdf'):
-                        new_sdf = Path(f'{os.getcwd()}/CSEARCH').joinpath(os.path.basename(sdf_file))
-                        shutil.move(sdf_file, new_sdf)
-                    shutil.rmtree(path_sdf)
+        # Restore cached SDFs once, after every SMILES column has been processed.
+        if aqme_test:
+            for sdf_file in glob.glob(f'{path_sdf}/*.sdf'):
+                new_sdf = Path(f'{os.getcwd()}/CSEARCH').joinpath(os.path.basename(sdf_file))
+                shutil.move(sdf_file, new_sdf)
+            shutil.rmtree(path_sdf)
 
         aqme_db = f'AQME-ROBERT_{self.args.descp_lvl}_{Path(csv_target).name}'
 
-        # if AQME-ROBERT_AQME_indiv_n.csv >0 in folder:
-        if len(glob.glob(f'AQME-ROBERT_{self.args.descp_lvl}_AQME_indiv*.csv')) > 0:
-
-            df_concat = pd.DataFrame()
-
-            # Read and concatenate CSV files 
-            for file in sorted(glob.glob(f'AQME-ROBERT_{self.args.descp_lvl}_AQME_indiv*.csv'), key=os.path.getmtime,reverse=True):
-                columns_to_drop = ['code_name', 'SMILES'] + aqme_args
-                df_temp = pd.read_csv(file, encoding='utf-8')
-                columns_to_drop = [col for col in columns_to_drop if col in df_temp.columns]
-                df_temp = df_temp.drop(columns=columns_to_drop)
-                df_concat = pd.concat([df_temp, df_concat], axis=1)
-            df_concat = pd.concat([csv_df, df_concat], axis=1)
-            df_concat.to_csv(aqme_db, index=False)
+        if descriptor_blocks:
+            csv_result.to_csv(aqme_db, index=False)
 
 
         # if no qdesc_atom is set, only keep molecular properties and discard atomic properties
         # ensure that the AQME database was successfully created
-        if not os.path.exists(aqme_db):
+        if not descriptor_blocks:
             self.args.log.write(f"\nx  The initial AQME descriptor protocol did not create any CSV output!")
-            sys.exit()
+            raise RobertError()
         
         # remove atomic properties if no SMARTS patterns were selected in qdescp
         if 'qdescp_atoms' not in self.args.qdescp_keywords:
@@ -208,6 +191,40 @@ class aqme:
         # this returns stores options just in case csv_test is included
         return self
 
+    def load_aqme_descriptors(self, csv_input, output_path):
+        """Align one AQME output to its input IDs before removing metadata columns."""
+        if not output_path.is_file():
+            raise FileNotFoundError(f'AQME did not create the expected descriptor output: {output_path}')
+        # The converter preserves numeric-looking IDs and names such as "NA".
+        output = pd.read_csv(output_path, encoding='utf-8', converters={'code_name': str})
+        if 'code_name' not in output.columns:
+            raise ValueError(f'AQME output {output_path} has no code_name column.')
+        ids = output['code_name']
+        if ids.isna().any() or ids.str.strip().eq('').any() or ids.duplicated().any():
+            raise ValueError(f'AQME output {output_path} has empty or duplicate code_name values.')
+
+        expected = csv_input['code_name'].astype(str)
+        unexpected = ids[~ids.isin(expected)].tolist()
+        if unexpected:
+            raise ValueError(f'AQME output {output_path} contains unexpected code_name values: {unexpected}')
+        missing = expected[~expected.isin(ids)].tolist()
+        if missing:
+            self.args.log.write(
+                f'\nx  WARNING! AQME returned no descriptors for {missing} in {output_path}. '
+                'These molecules were retained with missing descriptor values.'
+            )
+
+        aligned = output.set_index('code_name').reindex(expected)
+        aligned['SMILES'] = csv_input['SMILES'].to_numpy()
+        descriptors = aligned.drop(columns=['SMILES'] + aqme_args, errors='ignore')
+        if descriptors.shape[1] == 0:
+            raise ValueError(f'AQME output {output_path} contains no descriptor columns.')
+        # Reuse equivalent entries only when the SMILES and calculation options agree
+        # (the same SMILES with a different charge/multiplicity is a different system).
+        group_columns = ['SMILES'] + [col for col in csv_input if col.lower() in aqme_args]
+        groups = [pd.Series(csv_input[col].to_numpy(), index=descriptors.index) for col in group_columns]
+        return descriptors.fillna(descriptors.groupby(groups, dropna=False).transform('first'))
+
     def run_aqme(self,command,extra_keywords):
         '''
         Function that runs the AQME jobs
@@ -217,7 +234,7 @@ class aqme:
             for keyword in extra_keywords.split():
                 command.append(keyword)
 
-        subprocess.run(command)
+        subprocess.run(command, check=True)
 
 
     def init_aqme(self):
@@ -229,7 +246,7 @@ class aqme:
             from aqme.qprep import qprep
         except ModuleNotFoundError:
             self.args.log.write("x  AQME is not installed (required for the --aqme option)! The program is typically installed within 2-5 minutes (https://aqme.readthedocs.io, see the Installation section)")
-            sys.exit()
+            raise RobertError()
 
 
 def filter_atom_prop(aqme_db, csv_df):

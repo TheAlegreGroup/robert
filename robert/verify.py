@@ -22,6 +22,8 @@ Parameters
 #####################################################.
 
 from robert.reproducibility import reproducible
+from pathlib import Path
+from robert._output import staged_output
 
 import os
 import time
@@ -109,7 +111,7 @@ def _mvl_screened_in_generate(baseline_code='MVL'):
     import pandas as pd
     models = set()
     for csv_file in glob.glob(f'{os.getcwd()}/GENERATE/Raw_data/**/*.csv', recursive=True):
-        if '_db' in os.path.basename(csv_file):
+        if Path(csv_file).name.endswith('_db.csv'):
             continue
         try:
             models.add(str(pd.read_csv(csv_file, nrows=1)['model'][0]).upper())
@@ -128,6 +130,7 @@ class verify:
     """
 
     @reproducible
+    @staged_output('verify')
     def __init__(self, **kwargs):
 
         start_time = time.time()
@@ -171,6 +174,17 @@ class verify:
                 # load the Xy databse and model parameters
                 Xy_data, model_data, suffix_title = load_db_n_params(self,params_dir,suffix,suffix_title,"verify",True)
 
+                # Assessment uses the metrics calibrated for the CheckML score, independently
+                # of the objective used by GENERATE. Keep the saved optimization options intact.
+                model_data = model_data.copy()
+                optimization_metric = model_data['error_type'].lower()
+                model_data['error_type'] = 'rmse' if model_data['type'].lower() == 'reg' else 'mcc'
+                if optimization_metric != model_data['error_type']:
+                    self.args.log.write(
+                        f"\n   o Verification uses {model_data['error_type'].upper()} "
+                        f"(optimization objective: {optimization_metric.upper()})."
+                    )
+
                 # ymean_test/yshuffle_test/onehot_test/cluster_test below each need their own
                 # untouched copy of the freshly-loaded data (onehot_test in particular mutates
                 # X_train_scaled in place, and load_n_predict() right below adds CV-result keys
@@ -182,18 +196,20 @@ class verify:
                 # this dictionary will keep the results of the tests
                 verify_results = {'error_type': model_data['error_type']}
 
-                # get data about repeated and sorted CVs
+                # Ordinary CV plus task-specific validation; classification never
+                # incorporates the internal test rows into its leverage holdout.
                 Xy_data = load_n_predict(self, model_data, Xy_data, BO_opt=True, verify_job=True)
                 verify_results['CV_score'] = Xy_data[f'{verify_results["error_type"]}_train']
-                verify_results['sorted_CV_score'] = Xy_data[f'{model_data["error_type"]}_train_sorted_CV']
                 if model_data['type'].lower() == 'reg':
+                    verify_results['sorted_CV_score'] = Xy_data[f'{model_data["error_type"]}_train_sorted_CV']
                     verify_results[f'r2_train_sorted_CV'] = [float(f"{val:.2f}") for val in Xy_data[f'r2_train_sorted_CV']]
                     verify_results[f'mae_train_sorted_CV'] = [float(f"{val:.2f}") for val in Xy_data[f'mae_train_sorted_CV']]
                     verify_results[f'rmse_train_sorted_CV'] = [float(f"{val:.2f}") for val in Xy_data[f'rmse_train_sorted_CV']]
                 elif model_data['type'].lower() == 'clas':
-                    verify_results[f'acc_train_sorted_CV'] = [float(f"{val:.2f}") for val in Xy_data[f'acc_train_sorted_CV']]
-                    verify_results[f'f1_train_sorted_CV'] = [float(f"{val:.2f}") for val in Xy_data[f'f1_train_sorted_CV']]
-                    verify_results[f'mcc_train_sorted_CV'] = [float(f"{val:.2f}") for val in Xy_data[f'mcc_train_sorted_CV']]
+                    verify_results['classification_validation'] = Xy_data['classification_validation']
+                    for metric in ('acc', 'f1', 'mcc'):
+                        verify_results[f'{metric}_leverage'] = Xy_data[f'{metric}_leverage']
+                    verify_results['leverage_reconstructed'] = 'classification_validation' not in model_data
 
                 # calculate scores for the y-mean test
                 verify_results = self.ymean_test(verify_results,copy.deepcopy(Xy_data_pristine),model_data)
@@ -220,7 +236,10 @@ class verify:
                 # plot a bar graph with the results (kept with its title - the report crops
                 # the title out via a precisely-measured container height, see report.py's
                 # verify_height - but the saved PNG itself keeps the full title)
-                print_ver = plot_metrics(model_data,suffix_title,verify_metrics,verify_results)
+                from robert._presentation import figures_enabled
+                print_ver = (plot_metrics(model_data,suffix_title,verify_metrics,verify_results,
+                                         destination=self.args.destination)
+                             if figures_enabled(self) else '')
 
                 # print and save results
                 _ = self.print_verify(results_print,verify_results,print_ver,model_data)
@@ -511,6 +530,8 @@ class verify:
                 # Keep the threshold comparisons below (which remain well-defined) and
                 # say why the percentage cannot be reported.
                 error_difference = 'percentage difference unavailable (CV score is 0)'
+                if verify_results['error_type'].lower() == 'mcc':
+                    error_difference += '; scoring penalty = -2 (zero CV MCC), regardless of the test result'
             else:
                 if verify_results['error_type'].lower() in ['mae','rmse']:
                     relative_difference = (verify_results[test_ver]/cv_score - 1)*100
@@ -588,7 +609,8 @@ class verify:
         Print and store the results of VERIFY
         '''
 
-        print_ver += f'\n      Results of flawed models and sorted cross-validation:'
+        validation_name = 'sorted cross-validation' if model_data['type'].lower() == 'reg' else 'leverage validation'
+        print_ver += f'\n      Results of flawed models and {validation_name}:'
         CV_type = f"{model_data['repeat_kfolds']}x {model_data['kfold']}-fold CV"
         # the printing order should be y-mean, y-shuffle, one-hot and cluster
         if verify_results['error_type'].lower() in ['mae','rmse']:
@@ -602,7 +624,21 @@ class verify:
         if model_data['type'].lower() == 'reg':
             print_ver += f"\n         - Sorted {model_data['kfold']}-fold CV : R2 = {verify_results['r2_train_sorted_CV']}, MAE = {verify_results['mae_train_sorted_CV']}, RMSE = {verify_results['rmse_train_sorted_CV']}"
         elif model_data['type'].lower() == 'clas':
-            print_ver += f"\n         - Sorted CV : Accuracy = {verify_results['acc_train_sorted_CV']}, F1 score = {verify_results['f1_train_sorted_CV']}, MCC = {verify_results['mcc_train_sorted_CV']}"
+            plan = verify_results.get('classification_validation')
+            if plan is not None:
+                if plan['status'] == 'available':
+                    print_ver += (f"\n         - Leverage validation : Accuracy = {verify_results['acc_leverage']:.4g}, "
+                                  f"F1 score = {verify_results['f1_leverage']:.4g}, MCC = {verify_results['mcc_leverage']:.4g}; "
+                                  f"{len(plan['holdout_positions'])}/{plan['pool_size']} training-pool rows held out")
+                    if plan['class_coverage_adjusted']:
+                        print_ver += '; global tail adjusted for class coverage'
+                else:
+                    print_ver += f"\n         - Leverage validation unavailable: {plan['reason']} Ordinary CV only."
+                if verify_results.get('leverage_reconstructed'):
+                    print_ver += '\n           Diagnostic reconstructed from saved descriptors; the original optimization is unchanged.'
+            else:
+                # Preserve the legacy log formatter for callers supplying older results.
+                print_ver += f"\n         - Sorted CV : Accuracy = {verify_results['acc_train_sorted_CV']}, F1 score = {verify_results['f1_train_sorted_CV']}, MCC = {verify_results['mcc_train_sorted_CV']}"
         # after the Sorted CV line on purpose (REPORT reads the 4 scored tests by position)
         print_ver += verify_results.get('mvl_print','')
 

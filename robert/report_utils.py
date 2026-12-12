@@ -3,6 +3,9 @@
 #####################################################.
 
 import os
+import tempfile
+from contextvars import ContextVar
+from functools import wraps
 import sys
 import re
 import glob
@@ -11,8 +14,11 @@ import numpy as np
 import textwrap
 from pathlib import Path
 import ast
+import json
 from decimal import Decimal, ROUND_HALF_UP
 from robert.utils import boundary_n_points, deserialize_model_params
+from robert._errors import RobertError
+from robert._metrics import finite_metric
 
 
 title_no_pfi = 'No PFI (standard descriptor filter):'
@@ -21,6 +27,22 @@ title_pfi = 'PFI (only important descriptors):'
 # shared left indent for the Boundary robustness column in Section A, so the caption, the
 # description text (even once it wraps) and the metrics line below all share one left edge
 BOUNDARY_INDENT = '18px'
+
+# Resources live for one REPORT invocation. Repeated workflows must reload images
+# at the same paths, including plots regenerated with different data.
+_pdf_resources = ContextVar('robert_pdf_resources', default=None)
+
+
+def pdf_batch(function):
+    """Share font/image resources within a report batch, releasing them on exit."""
+    @wraps(function)
+    def run(*args, **kwargs):
+        token = _pdf_resources.set({'fonts': None, 'images': {}, 'css': {}})
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _pdf_resources.reset(token)
+    return run
 
 def get_csv_names(self,command_line):
     """
@@ -545,6 +567,8 @@ def score_badge_2(self,data_score,suffix,score_val):
     its thresholds assume the standard 10x repeated 5-fold CV / ~20% test split
     '''
 
+    if not finite_metric(score_val):
+        return 'N/A', f'{self._posix_uri(self.args.path_icons)}/score_w_2_gray_0.jpg'
     score_val_badge = int(float(Decimal(str(score_val)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)))
     if not data_score.get(f'score_available_{suffix}', True):
         return 'N/A',f'{self._posix_uri(self.args.path_icons)}/score_w_2_gray_{score_val_badge}.jpg'
@@ -553,6 +577,8 @@ def score_badge_2(self,data_score,suffix,score_val):
 
 def score_badge_1(self, data_score, suffix, score_val):
     """Return a 0-1 badge using the existing 0-2 bar artwork at double scale."""
+    if not finite_metric(score_val):
+        return 'N/A', f'{self._posix_uri(self.args.path_icons)}/score_w_2_gray_0.jpg'
     score_val = max(0.0, min(1.0, float(score_val or 0)))
     bar_value = score_val * 2
     bar_badge = int(float(Decimal(str(bar_value)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)))
@@ -567,11 +593,13 @@ SCORE_INFO_SCHEME = 'checkml-info:'
 # Scoring criteria shown in the "i" icons of Section B. They must match the equations used to
 # calculate the scores (score_rmse_mcc(), calc_penalty_r2(), score_overfit(),
 # score_mcc_difference()...) and the tables of docs/Report/score.rst
-SCALED_RMSE_INFO = 'Scaled RMSE: +2 if ≤ 10%, +1 at 20%, 0 if ≥ 30% (linear).'
-R2_PENALTY_INFO = '{metric} penalty: 0 if ≥ 0.8, -1 at 0.6, -2 if ≤ 0.4 (linear).'
-MCC_INFO = 'MCC: +2 if ≥ 0.6, +1 at 0.3, 0 if ≤ 0 (linear).'
-RATIO_INFO = '+2 if ≤ 1.25, +1 at 1.5, 0 if ≥ 1.75 (linear).'
-DELTA_MCC_INFO = 'ΔMCC: +2 if ≤ 0.15, +1 at 0.30, 0 if ≥ 0.45 (linear).'
+SCALED_RMSE_INFO = 'Reward - scaled RMSE: +2 if ≤ 10%, +1 at 20%, 0 if ≥ 30% (linear).'
+R2_PENALTY_INFO = 'Penalty - {metric}: 0 if ≥ 0.8, -1 at 0.6, -2 if ≤ 0.4 (linear).'
+MCC_INFO = 'Reward - MCC: +2 if ≥ 0.6, +1 at 0.3, 0 if ≤ 0 (linear).'
+RATIO_INFO = 'Reward: +2 if ≤ 1.25, +1 at 1.5, 0 if ≥ 1.75 (linear).'
+DELTA_MCC_INFO = 'Reward - absolute ΔMCC: +2 if ≤ 0.15, +1 at 0.30, 0 if ≥ 0.45 (linear).'
+COMBINED_SCORE_INFO = 'Final score = reward + penalty, bounded to 0-2.'
+NO_PENALTY_INFO = 'No additional penalty; the reward is the final score.'
 
 # CheckML score documentation. Every tab of the page has a direct link (#slug of the tab
 # label, see docs/_static/tab_links.js), used to send each report item to its own tab.
@@ -675,7 +703,10 @@ def adv_flawed(suffix,data_score,spacing,pred_type):
 
     score_flawed = data_score.get(f'flawed_mod_score_{suffix}', 0)
 
-    if score_flawed == 0:
+    if data_score.get(f'flawed_zero_mcc_{suffix}', False):
+        flaw_result = ('CV MCC is 0: a -2 penalty is applied to every applicable flawed-model '
+                       'test, regardless of its result.')
+    elif score_flawed == 0:
         flaw_result = f'The model predicts right for the right reasons.'
     else:
         flaw_result = f'Warning! The model probably has important flaws.'
@@ -686,9 +717,15 @@ def adv_flawed(suffix,data_score,spacing,pred_type):
 
     # adds a bit more space if there is no test set
     score_adv_flawed = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
-    degradation = 'RMSE increase' if pred_type == 'reg' else 'MCC decrease'
+    metric = data_score.get(f'flawed_metric_{suffix}', 'rmse' if pred_type == 'reg' else 'mcc')
+    degradation = f'{metric.upper()} ' + ('increase' if metric in ('rmse', 'mae') else 'decrease')
+    zero_rule = ('<br>If original CV MCC = 0: -2 per applicable test, regardless of its result.'
+                 if pred_type == 'clas' else
+                 '<br>Undefined relative degradation (original CV = 0) is omitted.')
     info = score_info_icon(f'Scoring from {min_score} to 0<br>Penalty per applicable test, from the {degradation} vs the original CV:'
-                           f'<br>0 if ≥ 45%, -1 at 30%, -2 if ≤ 15% (linear).')
+                           '<br>0 if ≥ 45%, -1 at 30%, -2 if ≤ 15% (linear).'
+                           '<br>Final score = sum of the applicable penalties; no rewards.'
+                           '<br>N/A tests are omitted.' + zero_rule)
     column = f"""
     <p style="text-align: justify; margin-top: 0px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('1. Model vs "flawed" models','flawed')}</span> &nbsp;({score_flawed:.1f} / 0) {info}</p>
     {score_adv_flawed}{flaw_result}</p>
@@ -716,7 +753,8 @@ def adv_predict(self,suffix,data_score,spacing,pred_type):
 
         predict_result = f'{metric_type[0]} ({cv_type}) = {scaled_rmse_cv}%.'
         predict_result += f'<br>{spacing}{metric_type[1]} ({cv_type}) = {r2_cv}.'
-        thres_line = f'{SCALED_RMSE_INFO}<br>{R2_PENALTY_INFO.format(metric="Q<sup>2</sup>")}'
+        thres_line = (f'{SCALED_RMSE_INFO}<br>{R2_PENALTY_INFO.format(metric="Q<sup>2</sup>")}'
+                      f'<br>{COMBINED_SCORE_INFO}')
         init_sep = f'<p style="text-align: justify; margin-top: 17px; margin-bottom: 0px;">{spacing}'
         score_adv_pred = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
         info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}')
@@ -734,7 +772,7 @@ def adv_predict(self,suffix,data_score,spacing,pred_type):
         score_label,predict_image = score_badge_2(self,data_score,suffix,display_score)
         metric_type = ['MCC']
         predict_result = f'{metric_type[0]} ({cv_type}) = {mcc_cv}.'
-        thres_line = MCC_INFO
+        thres_line = f'{MCC_INFO}<br>{NO_PENALTY_INFO}'
 
         init_sep = f'<p style="text-align: justify; margin-top: 17px; margin-bottom: 0px;">{spacing}'
         score_adv_pred = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
@@ -757,7 +795,8 @@ def adv_test(self,suffix,data_score,spacing,pred_type):
         metric_type = ['Scaled RMSE','R<sup>2</sup>']
         predict_result = f'{metric_type[0]} (test set) = {data_score.get(f"scaled_rmse_test_{suffix}", 0)}%.'
         predict_result += f'<br>{spacing}{metric_type[1]} (test set) = {data_score.get(f"r2_test_{suffix}", 0)}.'
-        thres_line = f'{SCALED_RMSE_INFO}<br>{R2_PENALTY_INFO.format(metric="R<sup>2</sup>")}'
+        thres_line = (f'{SCALED_RMSE_INFO}<br>{R2_PENALTY_INFO.format(metric="R<sup>2</sup>")}'
+                      f'<br>{COMBINED_SCORE_INFO}')
         score_adv_cv = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
         info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}')
         column = f"""<p style="text-align: justify; margin-top: 17px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('3. Test set predictions','cv_test')}</span> &nbsp;({score_label} &nbsp;<img src="file:///{test_image}" alt="score" style="width: 13%">) {info}</p>
@@ -774,7 +813,7 @@ def adv_test(self,suffix,data_score,spacing,pred_type):
         score_label,test_image = score_badge_2(self,data_score,suffix,display_score)
         metric_type = ['MCC']
         predict_result = f'{metric_type[0]} (test set) = {test_mcc}.'
-        thres_line = MCC_INFO
+        thres_line = f'{MCC_INFO}<br>{NO_PENALTY_INFO}'
 
         score_adv_cv = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
         info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}')
@@ -813,7 +852,7 @@ def adv_diff_test(self,suffix,data_score,spacing,pred_type):
         thres_line = DELTA_MCC_INFO
 
     score_adv_diff = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
-    info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}')
+    info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}<br>{NO_PENALTY_INFO}')
     column = f"""<p style="text-align: justify; margin-top: 20px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('5. CV vs test consistency','gap_diff')}</span> &nbsp;({score_label} &nbsp;<img src="file:///{diff_test_image}" alt="CheckML Score" style="width: 13%">) {info}</p>
     {score_adv_diff}<i>Relative differences in values from sections 2 and 3.</i><br>
     {spacing}{diff_result}</p>
@@ -852,9 +891,9 @@ def adv_cv_sd(self,suffix,data_score,spacing,pred_type='reg'):
     score_label,cv_r2_image = score_badge_2(self,data_score,suffix,score_cv_sd)
 
     if pred_type == 'reg':
-        y_range_covered = round(data_score.get(f"cv_range_cov_{suffix}",0)*100)
+        y_range_covered = _metric_display(data_score.get(f"cv_range_cov_{suffix}",0)*100)
         cv_4sd = round(data_score.get(f"cv_4sd_{suffix}",0),1)
-        y_range_covered_train = round(data_score.get(f"cv_range_cov_train_{suffix}",0)*100)
+        y_range_covered_train = _metric_display(data_score.get(f"cv_range_cov_train_{suffix}",0)*100)
         cv_4sd_train = round(data_score.get(f"cv_4sd_train_{suffix}",0),1)
         rmse_cv_pct = data_score.get(f'rmse_cv_pct_{suffix}',0)
 
@@ -871,12 +910,14 @@ def adv_cv_sd(self,suffix,data_score,spacing,pred_type='reg'):
             )
 
         thres_line = (
-            '(a)/(b) 4*SD vs y range: +2 if ≤ 25%, +1 at 50%, 0 if ≥ 75% (linear).'
-            '<br>(c) RMSE coef. of variation: +2 if ≤ 15%, +1 at 25%, 0 if ≥ 35% (linear).'
-            '<br>Score = average of (a), (b) and (c) + the most severe penalty'
-            '<br>from the 50% halves of the y range:'
-            '<br>Symmetric RMSE ratio: 0 if ≤ 1.25, -1 at 1.5, -2 if ≥ 1.75 (linear).'
+            'Rewards (a)/(b) - 4*SD vs y range: +2 if ≤ 25%, +1 at 50%, 0 if ≥ 75% (linear).'
+            '<br>Reward (c) - RMSE coef. of variation: +2 if ≤ 15%, +1 at 25%, 0 if ≥ 35% (linear).'
+            '<br>Penalties from the lowest and highest 50% halves of the y range:'
+            '<br>Symmetric RMSE ratio, max(low/high, high/low):'
+            '<br>0 if ≤ 1.25, -1 at 1.5, -2 if ≥ 1.75 (linear); undefined or zero ratio: -2.'
             '<br>Spearman in each half: 0 if ≥ 0.3, -1 at 0.05, -2 if ≤ -0.2 (linear).'
+            '<br>Final score = average of (a), (b) and (c), rounded to one decimal,'
+            ' + the most severe of these penalties, bounded to 0-2.'
         )
     else:
         disagree_a = data_score.get(f'clas_disagree_a_{suffix}',0)
@@ -888,9 +929,10 @@ def adv_cv_sd(self,suffix,data_score,spacing,pred_type='reg'):
             f'<br>{spacing}(b) CV disagreement (10 repeats) = {disagree_b}%.'
             f'<br>{spacing}(c) MCC coef. of variation = {mcc_cv_pct}%.'
         )
-        thres_line = ('(a)/(b) disagreement and (c) MCC coef. of variation:'
+        thres_line = ('Rewards (a)/(b) - disagreement; (c) - MCC coef. of variation:'
                       '<br>+2 if ≤ 15%, +1 at 25%, 0 if ≥ 35% (linear).'
-                      '<br>Score = average of (a), (b) and (c).')
+                      '<br>Final score = average of (a), (b) and (c), rounded to one decimal.'
+                      '<br>No additional penalty.')
 
     score_adv_pred = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
     info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}')
@@ -936,7 +978,7 @@ def adv_train_val_gap(self,suffix,data_score,spacing,pred_type='reg'):
         thres_line = DELTA_MCC_INFO
 
     score_adv_gap = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
-    info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}')
+    info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}<br>{NO_PENALTY_INFO}')
     column = f"""<p style="text-align: justify; margin-top: 20px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('4. Train vs validation gap','gap_diff')}</span> &nbsp;({score_label} &nbsp;<img src="file:///{gap_image}" alt="CheckML Score" style="width: 13%">) {info}</p>
     {score_adv_gap}{gap_result}</p>
     """
@@ -988,13 +1030,17 @@ def _adv_boundary_extreme(self, suffix, data_score, spacing, side, section, labe
     side_name = 'High' if side == 'high' else 'Low'
     detail_spacing = 20 if section == '1' else 10
     sorted_info = score_info_icon(f'Scoring from 0 to 2<br>{SCALED_RMSE_INFO}'
-                                  '<br>Crossing rate penalty: 0 if \u2265 80%, -1 at 50%, -2 if \u2264 20% (linear).')
-    rank_info = score_info_icon('Scoring from 0 to 1<br>Spearman rank: +1 if \u2265 0.5, 0 if \u2264 0.2 (linear).'
-                                '<br>Penalty (lower of the SD and range ratios):'
-                                '<br>0 if \u2265 0.5, -1 if \u2264 0.2 (linear).')
-    degradation_info = score_info_icon('Scoring from 0 to 1<br>Ratio: +1 if \u2264 1.5x, 0 if \u2265 1.75x (linear).')
+                                  '<br>Penalty - crossing rate: 0 if \u2265 80%, -1 at 50%, -2 if \u2264 20% (linear).'
+                                  f'<br>{COMBINED_SCORE_INFO}')
+    rank_info = score_info_icon('Scoring from 0 to 1<br>Reward - Spearman rank: +1 if \u2265 0.5, +0.5 at 0.35, 0 if \u2264 0.2 (linear).'
+                                '<br>Penalty - lower of the predicted/observed SD and range ratios:'
+                                '<br>0 if \u2265 0.5, -0.5 at 0.35, -1 if \u2264 0.2 (linear).'
+                                '<br>Final score = reward + penalty, bounded to 0-1.')
+    degradation_info = score_info_icon('Scoring from 0 to 1<br>Ratio = extreme 20% scaled RMSE / its remaining 80% scaled RMSE.'
+                                      '<br>Reward: +1 if \u2264 1.5x, +0.5 at 1.625x, 0 if \u2265 1.75x (linear).'
+                                      f'<br>{NO_PENALTY_INFO}')
     sorted_row = f"""<p style="text-align: justify; margin-top: 0; margin-bottom: 0;">{spacing}<u>{docs_heading(f'{section}a. Predictions','sorted_cv')}</u> &nbsp;({sorted_label} &nbsp;<img src="file:///{sorted_image}" alt="CheckML Score" style="width: 13%">) {sorted_info}</p>
-    <p style="text-align: justify; margin-top: 3px; margin-bottom: 0;">{spacing}Scaled RMSE ({side_name}) = {scaled_rmse}%.<br>{spacing}Beyond training range ({side_name}) = {round(crossing*100)}%.</p>"""
+    <p style="text-align: justify; margin-top: 3px; margin-bottom: 0;">{spacing}Scaled RMSE ({side_name}) = {scaled_rmse}%.<br>{spacing}Beyond training range ({side_name}) = {_metric_display(crossing*100)}%.</p>"""
     rank_row = f"""<p style="text-align: justify; margin-top: {detail_spacing}px; margin-bottom: 0;">{spacing}<u>{docs_heading(f'{section}b. Spearman rank','spearman')}</u> &nbsp;({rank_label} &nbsp;<img src="file:///{rank_image}" alt="CheckML Score" style="width: 13%">) {rank_info}</p>
     <p style="text-align: justify; margin-top: 3px; margin-bottom: 0;">{spacing}{rank_text}</p>"""
     degradation_row = f"""<p style="text-align: justify; margin-top: {detail_spacing}px; margin-bottom: 0;">{spacing}<u>{docs_heading(f'{section}c. Degradation ratio','degradation')}</u> &nbsp;({degradation_label} &nbsp;<img src="file:///{degradation_image}" alt="CheckML Score" style="width: 13%">) {degradation_info}</p>
@@ -1020,7 +1066,7 @@ def adv_applicability_domain(self,suffix,data_score,spacing):
         ad_result = f'Scaled RMSE (high-leverage 20%) = {scaled_rmse_ad}%.'
 
     score_adv_ad = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
-    info = score_info_icon(f'Scoring from 0 to 2<br>{SCALED_RMSE_INFO}')
+    info = score_info_icon(f'Scoring from 0 to 2<br>{SCALED_RMSE_INFO}<br>{NO_PENALTY_INFO}')
     column = f"""<p style="text-align: justify; margin-top: 20px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('3. Applic. domain (leverage)','applicability')}</span>&nbsp;<span style="white-space:nowrap;">({score_label} &nbsp;<img src="file:///{ad_image}" alt="CheckML Score" style="width: 13%">)&nbsp;{info}</span></p>
     {score_adv_ad}{ad_result}</p>
     """
@@ -1104,7 +1150,7 @@ def get_col_text(type_thres):
     return column
 
 
-def get_col_transpa(params_dict,suffix,section,spacing):
+def get_col_transpa(params_dict,suffix,section,spacing,*,trust_artifacts=False):
     """
     Gather the information regarding the model parameters represented in the Reproducibility section
     """
@@ -1147,7 +1193,7 @@ def get_col_transpa(params_dict,suffix,section,spacing):
                 if ele == 'params':
                     # same reader VERIFY/PREDICT use (JSON or the old format, with objects such as
                     # GP kernels decoded back), so the report shows i.e. "kernel: RBF(...)"
-                    model_params = deserialize_model_params(params_dict['params'])
+                    model_params = deserialize_model_params(params_dict['params'], allow_unsafe_pickle=trust_artifacts)
                     for param in model_params:
                         col_info += f"""{reduced_line}{param}: {model_params[param]}</p>"""
             elif section == 'misc_section' and ele.lower() in misc_params:
@@ -1166,7 +1212,59 @@ def convert_2_decimal(value_score):
     """
     Converts a float value to a decimal with 1 decimal place, rounding half up.
     """
+    if not finite_metric(value_score):
+        return float('nan')
     return float(Decimal(str(value_score)).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP))
+
+
+def _bounded_score(value, lower, upper):
+    """Clamp a finite score without turning NaN into the upper bound."""
+    if not finite_metric(value):
+        return float('nan')
+    return max(lower, min(upper, value))
+
+
+def _metric_display(value, digits=None):
+    return round(value, digits) if finite_metric(value) else 'N/A'
+
+
+def _scaled_error(error, y_range):
+    if not finite_metric(error) or not finite_metric(y_range) or y_range <= 0:
+        return float('nan')
+    return error / y_range * 100
+
+
+def _metric_list(text):
+    """Read legacy numeric lists without evaluating names such as nan or inf."""
+    try:
+        values = ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        normalized = re.sub(r'\bnan\b', 'NaN', text, flags=re.IGNORECASE)
+        normalized = re.sub(r'\binf\b', 'Infinity', normalized, flags=re.IGNORECASE)
+        values = json.loads(normalized)
+    if not isinstance(values, (tuple, list)):
+        raise RobertError('Expected a list of numeric CV metrics in the VERIFY log.')
+    return [float(value) for value in values]
+
+
+def _unavailable_metrics(data_score, suffix):
+    """Collect nonfinite inputs/scores, allowing explicit zero-baseline ratios.
+
+    Positive infinity can be a meaningful *derived ratio* of finite errors when
+    its denominator is zero. It must score as worst, rather than make that valid
+    perfect-baseline case unavailable. NaN is never a meaningful ratio.
+    """
+    ratio_prefixes = ('factor_', 'degradation_ratio_', 'full_cv_diff_', 'absol_rmse_50_ratio_')
+
+    def invalid(value, allow_infinity):
+        if isinstance(value, (list, tuple, np.ndarray)):
+            return any(invalid(item, allow_infinity) for item in value)
+        if isinstance(value, (float, np.floating)):
+            return np.isnan(value) or (np.isinf(value) and not (allow_infinity and value > 0))
+        return False
+
+    return [key[:-len(suffix)-1] for key, value in data_score.items()
+            if key.endswith(f'_{suffix}') and invalid(value, key.startswith(ratio_prefixes))]
 
 
 def calc_score(dat_files,suffix,pred_type,data_score):
@@ -1236,23 +1334,39 @@ def calc_score(dat_files,suffix,pred_type,data_score):
         data_score[f'interp_score_{suffix}'] = interp_score
         data_score[f'extrap_score_{suffix}'] = extrap_score
 
+    invalid = _unavailable_metrics(data_score, suffix)
+    if invalid:
+        data_score[f'score_unavailable_reason_{suffix}'] = (
+            data_score.get(f'score_unavailable_reason_{suffix}') or 'nonfinite_metrics')
+        data_score[f'score_available_{suffix}'] = False
+        data_score[f'unavailable_metrics_{suffix}'] = invalid
+        data_score[f'interp_score_{suffix}'] = None
+        data_score[f'extrap_score_{suffix}'] = None
     return data_score
     
 
 def calc_degrad_score(degrad_ratio):
     '''Score +1 at ratios <= 1.5, decreasing linearly to 0 at 1.75.'''
-    return convert_2_decimal(max(0.0, min(1.0, (1.75 - degrad_ratio) / 0.25)))
+    if degrad_ratio == float('inf'):
+        return 0.
+    if not finite_metric(degrad_ratio):
+        return float('nan')
+    return convert_2_decimal(_bounded_score((1.75 - degrad_ratio) / 0.25, 0., 1.))
 
 
 def calc_spearman_score(spearman_coef):
     '''Score +1 at coefficients >= 0.5, decreasing linearly to 0 at 0.2.
     This scale is analogous to MCC, since Spearman coefficients go from +1 to -1'''
-    return convert_2_decimal(max(0.0, min(1.0, (spearman_coef - 0.2) / 0.3)))
+    if not finite_metric(spearman_coef):
+        return float('nan')
+    return convert_2_decimal(_bounded_score((spearman_coef - 0.2) / 0.3, 0., 1.))
 
 
 def spearman_ratio_penalty(spread_value):
     '''Score -1 at ratios <= 0.2, increasing linearly to 0 at 0.5.'''
-    return convert_2_decimal(max(-1.0, min(0.0, (spread_value - 0.5) / 0.3))) 
+    if not finite_metric(spread_value):
+        return float('nan')
+    return convert_2_decimal(_bounded_score((spread_value - 0.5) / 0.3, -1., 0.))
 
 
 def get_verify_scores(dat_verify,suffix,pred_type,data_score):
@@ -1265,6 +1379,7 @@ def get_verify_scores(dat_verify,suffix,pred_type,data_score):
     failed_tests = 0
     unclear_tests = 0
     sorted_cv_score = 0
+    data_score.pop(f'flawed_zero_mcc_{suffix}', None)
     for i,line in enumerate(dat_verify):
         # set starting points for No PFI and PFI models
         if suffix == 'No PFI':
@@ -1278,13 +1393,33 @@ def get_verify_scores(dat_verify,suffix,pred_type,data_score):
         
         if start_data:
             error_keyword = "rmse" if pred_type.lower() == 'reg' else "mcc"
-            if f"Original {error_keyword.upper()} (" in line:
+            # Older VERIFY logs used the optimization objective for the flawed-model
+            # tests. Recognize those too; sorted-CV assessment still uses RMSE/MCC.
+            metrics = ('rmse', 'mae', 'r2') if pred_type.lower() == 'reg' else ('mcc', 'acc', 'f1')
+            metric = next((name for name in metrics if f'Original {name.upper()} (' in line), None)
+            if metric is not None:
+                data_score[f'flawed_metric_{suffix}'] = metric
+                original_mcc = re.search(r'Original MCC \([^)]*\)\s+(\S+)', line)
+                zero_mcc = (pred_type.lower() == 'clas' and metric == 'mcc'
+                            and original_mcc is not None and float(original_mcc[1]) == 0)
+                if zero_mcc:
+                    data_score[f'flawed_zero_mcc_{suffix}'] = True
                 failed_threshold = int(line.split('threshold')[0].split()[-3].replace('%',''))
                 unclear_threshold = int(line.split('threshold')[0].split()[-1].replace('%',''))
                 for j in range(i+1,i+5): # y-mean, y-shuffle, onehot and cluster tests
                     # tests that don't apply (onehot with binary descriptors, cluster in
                     # classification) are logged as N/A without a % difference and aren't scored
                     if ': N/A' in dat_verify[j]:
+                        continue
+                    # A zero original MCC triggers the maximum penalty for every
+                    # applicable test, even when the flawed baseline scores worse.
+                    # Retain the actual diagnostic statuses independently.
+                    if zero_mcc:
+                        flawed_score -= 2
+                        if 'FAILED' in dat_verify[j]:
+                            failed_tests += 1
+                        elif 'UNCLEAR' in dat_verify[j]:
+                            unclear_tests += 1
                         continue
                     # A zero CV score makes a relative percentage undefined. VERIFY still
                     # classifies the test from its absolute score and thresholds; preserve
@@ -1298,20 +1433,25 @@ def get_verify_scores(dat_verify,suffix,pred_type,data_score):
                     error_difference = float(dat_verify[j].split(f'% difference.')[0].split()[-1])
                     threshold_gap = unclear_threshold - failed_threshold
                     zero_penalty_threshold = unclear_threshold + threshold_gap
-                    # RMSE increases when a VERIFY test degrades, while MCC decreases.
+                    # Errors increase when a VERIFY test degrades; R2/MCC/ACC/F1 decrease.
                     # Convert both to a positive degradation direction before scoring.
-                    degradation_difference = error_difference if pred_type.lower() == 'reg' else -error_difference
-                    flawed_score += max(-2, min(0, (degradation_difference - zero_penalty_threshold)/threshold_gap))
+                    degradation_difference = error_difference if metric in ('rmse', 'mae') else -error_difference
+                    flawed_score += _bounded_score((degradation_difference - zero_penalty_threshold)/threshold_gap, -2, 0)
                     flawed_score = convert_2_decimal(flawed_score)
                     if 'FAILED' in dat_verify[j]:
                         failed_tests += 1
                     elif 'UNCLEAR' in dat_verify[j]:
                         unclear_tests += 1
+                if '- Leverage validation :' in dat_verify[i+5]:
+                    match = re.search(r'MCC = ([-+\d.eE]+)', dat_verify[i+5])
+                    if match:
+                        # Diagnostic only; it does not add a score or consistency term.
+                        data_score[f'leverage_mcc_{suffix}'] = float(match.group(1))
                 if '- Sorted ' in dat_verify[i+5]:
                     sorted_cv_results = dat_verify[i+5].split(f'{error_keyword.upper()} = ')[-1]
-                    sorted_cv_results = ast.literal_eval(sorted_cv_results)
+                    sorted_cv_results = _metric_list(sorted_cv_results)
                     if pred_type.lower() == 'reg':
-                        data_score[f'scaled_{error_keyword}_sorted_{suffix}'] = [round((val/data_score[f'y_range_{suffix}'])*100,2) for val in sorted_cv_results]
+                        data_score[f'scaled_{error_keyword}_sorted_{suffix}'] = [round(_scaled_error(val, data_score[f'y_range_{suffix}']),2) for val in sorted_cv_results]
                     else:
                         data_score[f'scaled_{error_keyword}_sorted_{suffix}'] = sorted_cv_results # no scaling for MCC
 
@@ -1403,12 +1543,18 @@ def get_verify_scores(dat_verify,suffix,pred_type,data_score):
 
 def score_overfit(factor):
     '''Equation for the score: 0 if factor >= 1.75, +2 if factor <= 1.25, linear in between'''
-    diff_score = max(0, min(2, 4*(1.75 - factor)))
+    if factor == float('inf'):
+        return 0.
+    if not finite_metric(factor):
+        return float('nan')
+    diff_score = _bounded_score(4*(1.75 - factor), 0, 2)
     return diff_score
 
 
 def score_mcc_difference(difference):
     """Score an MCC gap on a gradual 0-2 scale: 2 at 0.15, 0 at 0.45."""
+    if not finite_metric(difference):
+        return float('nan')
     score_diff = max(0, min(2, (0.45 - difference) / 0.15))
     return convert_2_decimal(score_diff)
 
@@ -1417,7 +1563,11 @@ def part_50_penalty(factor):
     '''Equation for the penalty: 0 if factor <= 1.25, -2 if factor >= 1.75, linear in between'''
     if factor == 'N/A':
         factor = 999
-    diff_score = max(-2, min(0, 4*(1.25 - factor)))
+    if factor == float('inf'):
+        return -2.
+    if not finite_metric(factor):
+        return float('nan')
+    diff_score = _bounded_score(4*(1.25 - factor), -2, 0)
     return convert_2_decimal(diff_score)
 
 
@@ -1433,8 +1583,8 @@ def half_spearman_penalty(spearman):
     halves reasonably. No minimum y range is required: a filter based on the model's own error
     skipped exactly the worst models, and every half in the benchmark spans >= 10% of the range.
     '''
-    if spearman is None or not np.isfinite(spearman):
-        spearman = 0
+    if not finite_metric(spearman):
+        return float('nan')
     return convert_2_decimal(max(-2, min(0, 4*(spearman - 0.3))))
 
 
@@ -1447,6 +1597,8 @@ def symmetric_50_ratio_factor(ratio):
     if ratio == 'N/A':
         return 'N/A'
     ratio = float(ratio)
+    if np.isnan(ratio):
+        return float('nan')
     if ratio <= 0:
         return float('inf')
     return max(ratio, 1 / ratio)
@@ -1549,8 +1701,8 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                     if '-  y range of dataset' in dat_predict[i+8]:
                         data_score[f'y_range_{suffix}'] = float(dat_predict[i+8].split()[-1])
 
-                    data_score[f'scaled_rmse_cv_{suffix}'] = round((data_score[f'rmse_cv_{suffix}']/data_score[f'y_range_{suffix}'])*100,2)
-                    data_score[f'scaled_rmse_test_{suffix}'] = round((data_score[f'rmse_test_{suffix}']/data_score[f'y_range_{suffix}'])*100,2)
+                    data_score[f'scaled_rmse_cv_{suffix}'] = round(_scaled_error(data_score[f'rmse_cv_{suffix}'], data_score[f'y_range_{suffix}']),2)
+                    data_score[f'scaled_rmse_test_{suffix}'] = round(_scaled_error(data_score[f'rmse_test_{suffix}'], data_score[f'y_range_{suffix}']),2)
 
                     for detail_line in summary_lines:
                         if '-  Full data ' in detail_line and '-fold CV : R2 =' in detail_line:
@@ -1561,7 +1713,7 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                             # Use the same y-range as all four existing report
                             # metrics so their scaled errors remain comparable.
                             data_score[f'scaled_rmse_full_{suffix}'] = (
-                                data_score[f'rmse_full_{suffix}']/data_score[f'y_range_{suffix}']*100
+                                _scaled_error(data_score[f'rmse_full_{suffix}'], data_score[f'y_range_{suffix}'])
                             )
                             break
 
@@ -1594,7 +1746,7 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                     for detail_line in summary_lines:
                         if 'Train fit (in-fold)' in detail_line:
                             rmse_trainfit = float(detail_line.split('RMSE = ')[-1].strip())
-                            data_score[f'scaled_rmse_trainfit_{suffix}'] = round((rmse_trainfit/data_score[f'y_range_{suffix}'])*100,2)
+                            data_score[f'scaled_rmse_trainfit_{suffix}'] = round(_scaled_error(rmse_trainfit, data_score[f'y_range_{suffix}']),2)
                             factor_trainfit = safe_ratio(data_score[f'scaled_rmse_cv_{suffix}'],data_score[f'scaled_rmse_trainfit_{suffix}'])
                             data_score[f'factor_trainfit_{suffix}'] = factor_trainfit
                             train_val_gap_score = score_overfit(factor_trainfit)
@@ -1612,8 +1764,8 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                             rmse_high = float(detail_line.split('RMSE High = ')[-1].strip())
                             data_score[f'rmse_low_{suffix}'] = rmse_low
                             data_score[f'rmse_high_{suffix}'] = rmse_high
-                            data_score[f'scaled_rmse_low_{suffix}'] = round((rmse_low/data_score[f'y_range_{suffix}'])*100,2)
-                            data_score[f'scaled_rmse_high_{suffix}'] = round((rmse_high/data_score[f'y_range_{suffix}'])*100,2)
+                            data_score[f'scaled_rmse_low_{suffix}'] = round(_scaled_error(rmse_low, data_score[f'y_range_{suffix}']),2)
+                            data_score[f'scaled_rmse_high_{suffix}'] = round(_scaled_error(rmse_high, data_score[f'y_range_{suffix}']),2)
                             break
 
                     # The split-influence diagnostic compares CV with CV. These
@@ -1650,8 +1802,8 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                         if 'Degradation baseline (remaining 80%)' in detail_line:
                             rmse_top80 = float(detail_line.split('vs Low (top 80%) RMSE = ')[-1].split(',')[0].strip())
                             rmse_bottom80 = float(detail_line.split('vs High (bottom 80%) RMSE = ')[-1].strip())
-                            data_score[f'scaled_rmse_top80_{suffix}'] = round((rmse_top80/data_score[f'y_range_{suffix}'])*100,2)
-                            data_score[f'scaled_rmse_bottom80_{suffix}'] = round((rmse_bottom80/data_score[f'y_range_{suffix}'])*100,2)
+                            data_score[f'scaled_rmse_top80_{suffix}'] = round(_scaled_error(rmse_top80, data_score[f'y_range_{suffix}']),2)
+                            data_score[f'scaled_rmse_bottom80_{suffix}'] = round(_scaled_error(rmse_bottom80, data_score[f'y_range_{suffix}']),2)
                             break
 
                     # boundary robustness components 1b/2b: Spearman rank correlation - internal
@@ -1688,10 +1840,10 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                             spearman_score_low = calc_spearman_score(spearman_low)
                             spearman_score_high = calc_spearman_score(spearman_high)
                             # get the most negative penalty between SD and range
-                            spearman_penalty_low = min(spread_penalty_low, range_penalty_low)
-                            spearman_penalty_high = min(spread_penalty_high, range_penalty_high)
-                            final_spearman_low = max(0, min(1, (spearman_score_low + spearman_penalty_low)))
-                            final_spearman_high = max(0, min(1, (spearman_score_high + spearman_penalty_high)))
+                            spearman_penalty_low = float(np.minimum(spread_penalty_low, range_penalty_low))
+                            spearman_penalty_high = float(np.minimum(spread_penalty_high, range_penalty_high))
+                            final_spearman_low = _bounded_score(spearman_score_low + spearman_penalty_low, 0, 1)
+                            final_spearman_high = _bounded_score(spearman_score_high + spearman_penalty_high, 0, 1)
                             data_score[f'spearman_score_low_{suffix}'] = final_spearman_low
                             data_score[f'spearman_score_high_{suffix}'] = final_spearman_high
                             data_score[f'spearman_score_{suffix}'] = final_spearman_high + final_spearman_low
@@ -1722,7 +1874,7 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                                 data_score[f'rmse_ad_cv_{suffix}'] = float(
                                     ad_line.split('CV RMSE = ')[-1].split(',')[0].strip()
                                 )
-                            scaled_rmse_ad = round((rmse_ad/data_score[f'y_range_{suffix}'])*100,2)
+                            scaled_rmse_ad = round(_scaled_error(rmse_ad, data_score[f'y_range_{suffix}']),2)
                             data_score[f'scaled_rmse_ad_{suffix}'] = scaled_rmse_ad
                             data_score[f'applicability_domain_score_{suffix}'] = score_rmse_mcc(pred_type,scaled_rmse_ad)
                             break
@@ -1799,23 +1951,22 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                 # (a) SD of the repeated-CV predictions in the test set
                 if '-  Average SD in test set' in line:
                     cv_sd = float(line.split()[-1])
+                    data_score[f'cv_sd_test_{suffix}'] = cv_sd
 
-                    # with --test_set 0 there's no test set to average over, so this line
-                    # prints "nan" (np.std() of an empty array) - without this guard, the NaN
-                    # silently flows into cv_range_cov_{suffix}/cv_4sd_{suffix} and later
-                    # crashes adv_cv_sd()'s round() call (ValueError: cannot convert float NaN
-                    # to integer) instead of just leaving this facet at its "not available" 0,
-                    # the same way score_available already handles a non-standard test split
-                    if not np.isnan(cv_sd):
+                    # An empty test set has no average SD. Retain an unavailable
+                    # facet; do not score it as zero or round NaN to an integer.
+                    if finite_metric(cv_sd):
                         cv_4sd = 4*cv_sd
-                        y_range_covered = cv_4sd/data_score[f'y_range_{suffix}']
+                        y_range_covered = _scaled_error(cv_4sd, data_score[f'y_range_{suffix}'])/100
 
                         # Score decreases linearly from +2 at 25% coverage to 0 at 75%.
-                        cv_sd_score_a = max(0, min(2, 3 - 4*y_range_covered))
+                        cv_sd_score_a = _bounded_score(3 - 4*y_range_covered, 0, 2)
 
                         data_score[f"cv_4sd_{suffix}"] = cv_4sd
                         data_score[f"cv_range_cov_{suffix}"] = y_range_covered
                         data_score[f'cv_sd_score_a_{suffix}'] = cv_sd_score_a
+                    else:
+                        data_score[f'cv_sd_score_a_{suffix}'] = float('nan')
 
                 # (b) SD of the out-of-fold CV predictions themselves (train+validation) - same
                 # gradual 25%-75% scoring as (a), since both use the "4*SD as % of y-range"
@@ -1823,9 +1974,9 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                 if '-  Average SD in train+validation (out-of-fold)' in line:
                     cv_sd_train = float(line.split()[-1])
                     cv_4sd_train = 4*cv_sd_train
-                    y_range_covered_train = cv_4sd_train/data_score[f'y_range_{suffix}']
+                    y_range_covered_train = _scaled_error(cv_4sd_train, data_score[f'y_range_{suffix}'])/100
 
-                    cv_sd_score_b = max(0, min(2, 3 - 4*y_range_covered_train))
+                    cv_sd_score_b = _bounded_score(3 - 4*y_range_covered_train, 0, 2)
 
                     data_score[f"cv_4sd_train_{suffix}"] = cv_4sd_train
                     data_score[f"cv_range_cov_train_{suffix}"] = y_range_covered_train
@@ -1838,7 +1989,7 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                 if '-  RMSE coefficient of variation (10 repeats)' in line:
                     rmse_cv_pct = float(line.split()[-1])
                     # equation for the score: 0 if rmse_cv_pct >= 35, +2 if rmse_cv_pct <= 15, linear in between
-                    cv_sd_score_c = max(0, min(2, (35 - rmse_cv_pct)/10))
+                    cv_sd_score_c = _bounded_score((35 - rmse_cv_pct)/10, 0, 2)
 
                     data_score[f'rmse_cv_pct_{suffix}'] = rmse_cv_pct
                     data_score[f'cv_sd_score_c_{suffix}'] = cv_sd_score_c
@@ -1850,7 +2001,7 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                     avg_sd_score = convert_2_decimal(avg_sd_score)
                     # This is a 0-2 sub-score; the extra half-set penalty must not push it
                     # below zero (which would also produce a non-existent score badge image).
-                    data_score[f'cv_sd_score_{suffix}'] = max(0, min(2, avg_sd_score + sd_score_penalty))
+                    data_score[f'cv_sd_score_{suffix}'] = _bounded_score(avg_sd_score + sd_score_penalty, 0, 2)
                 
                 # half-set checks: Spearman inside each 50% half (logged right before the ratio)
                 for half, half_label in (('high', '50% highest data points'), ('low', '50% lowest data points')):
@@ -1880,7 +2031,7 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                             half_penalty = half_spearman_penalty(data_score[f'spearman_50_{half}_{suffix}'])
                             data_score[f'spearman_50_{half}_penalty_{suffix}'] = half_penalty
                             half_penalties.append(half_penalty)
-                    sd_score_penalty = min(half_penalties)
+                    sd_score_penalty = float(np.min(half_penalties))
 
             elif pred_type == 'clas':
                 # Interpolation item 6 for classification: same "how much does this depend
@@ -1895,19 +2046,19 @@ def get_predict_scores(dat_predict,suffix,pred_type,data_score):
                 # benchmarked the way the rest of the score was (see score.rst note)
                 if '-  Average agreement in test set' in line:
                     disagreement_a = 100 - float(line.split()[-1])
-                    cv_sd_score_a = max(0, min(2, (35 - disagreement_a)/10))
+                    cv_sd_score_a = _bounded_score((35 - disagreement_a)/10, 0, 2)
                     data_score[f'clas_disagree_a_{suffix}'] = round(disagreement_a,1)
                     data_score[f'cv_sd_score_a_{suffix}'] = cv_sd_score_a
 
                 if '-  Average agreement in train+validation (out-of-fold)' in line:
                     disagreement_b = 100 - float(line.split()[-1])
-                    cv_sd_score_b = max(0, min(2, (35 - disagreement_b)/10))
+                    cv_sd_score_b = _bounded_score((35 - disagreement_b)/10, 0, 2)
                     data_score[f'clas_disagree_b_{suffix}'] = round(disagreement_b,1)
                     data_score[f'cv_sd_score_b_{suffix}'] = cv_sd_score_b
 
                 if '-  MCC coefficient of variation (10 repeats)' in line:
                     mcc_cv_pct = float(line.split()[-1])
-                    cv_sd_score_c = max(0, min(2, (35 - mcc_cv_pct)/10))
+                    cv_sd_score_c = _bounded_score((35 - mcc_cv_pct)/10, 0, 2)
 
                     data_score[f'mcc_cv_pct_{suffix}'] = mcc_cv_pct
                     data_score[f'cv_sd_score_c_{suffix}'] = cv_sd_score_c
@@ -1961,6 +2112,9 @@ def score_rmse_mcc(pred_type,scaledrmse_mcc_val):
     For classification (MCC): 0-2 points, same scale as regression (homogenized so both
     prediction types share the same 0-2 tiers/max everywhere in Section B)
     '''
+    if not finite_metric(scaledrmse_mcc_val):
+        return float('nan')
+
 
     r2_mcc_score = 0
 
@@ -1985,6 +2139,8 @@ def safe_ratio(numerator,denominator):
     degradation (inf), never the best-case ratio
     '''
 
+    if not finite_metric(numerator) or not finite_metric(denominator):
+        return float('nan')
     if denominator > 0:
         return numerator / denominator
     return 0 if numerator == 0 else float('inf')
@@ -1994,6 +2150,9 @@ def calc_penalty_r2(r2_val):
     '''
     Calculate scores for R2 and MCC using predetermined thresholds
     '''
+    if not finite_metric(r2_val):
+        return float('nan')
+
 
     # equation for the penalty: 0 if R2 >= 0.8, -2 if R2 <= 0.4, linear in between. R2 is the
     # coefficient of determination (Q2 for the CV predictions); a test R2 > 0.6 is "good" in
@@ -2014,6 +2173,9 @@ def calc_penalty_crossing(crossing_rate):
     penalty would use, just swapped to the crossing rate metric (see discussion with the
     user: Spearman rank gets its own dedicated item instead of penalizing here).
     '''
+    if not finite_metric(crossing_rate):
+        return float('nan')
+
 
     # equation for the penalty: 0 if crossing_rate >= 0.8, -2 if crossing_rate <= 0.2, linear in between
     penalty_crossing = max(-2, min(0, (crossing_rate - 0.8)/0.3))
@@ -2078,21 +2240,39 @@ def make_report(report_html, HTML, pdf_name='ROBERT_report.pdf'):
 
     css_files = ["report.css"]
     outfile = f"{os.getcwd()}/{pdf_name}"
-    if os.path.exists(outfile):
-        try:
-            os.remove(outfile)
-        except PermissionError:
-            print(f'\nx  {pdf_name} is open! Please, close the PDF file and run ROBERT again with --report (i.e., "python -m robert --report").')
-            sys.exit()
     pdf = make_pdf(report_html, HTML, css_files)
     if SCORE_INFO_SCHEME in report_html:
         pdf = add_score_info_popups(pdf)
-    _ = Path(outfile).write_bytes(pdf)
+    with tempfile.NamedTemporaryFile(prefix='.ROBERT-report-', suffix='.pdf',
+                                     dir=Path(outfile).parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        stream.write(pdf)
+    try:
+        os.replace(temporary, outfile)
+    except PermissionError as error:
+        raise RobertError(f'{pdf_name} cannot be replaced. Close the PDF and rerun REPORT.') from error
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def make_pdf(html, HTML, css_files):
     """Generate a PDF file from a string of HTML"""
     htmldoc = HTML(string=html, base_url="")
+    resources = _pdf_resources.get()
+    if resources is not None:
+        from weasyprint import CSS
+        from weasyprint.text.fonts import FontConfiguration
+        if resources['fonts'] is None:
+            resources['fonts'] = FontConfiguration()
+        stylesheets = []
+        for filename in css_files or []:
+            path = Path(filename).resolve()
+            key = (str(path), path.read_bytes())
+            if key not in resources['css']:
+                resources['css'][key] = CSS(filename=str(path), font_config=resources['fonts'])
+            stylesheets.append(resources['css'][key])
+        return htmldoc.write_pdf(stylesheets=stylesheets,
+                                 font_config=resources['fonts'], cache=resources['images'])
     if css_files:
         htmldoc = htmldoc.write_pdf(stylesheets=css_files)
     else:

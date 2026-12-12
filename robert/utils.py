@@ -12,6 +12,7 @@ import json
 import yaml
 import ast
 import shutil
+from decimal import Decimal, ROUND_CEILING
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -25,7 +26,6 @@ import matplotlib.patches as mpatches
 import matplotlib.colors as mcolor
 from matplotlib.legend_handler import HandlerPatch
 from matplotlib.ticker import FormatStrFormatter
-import shap
 import seaborn as sb
 from scipy import stats
 from scipy.spatial.distance import cdist
@@ -54,12 +54,18 @@ from sklearn.neural_network import MLPRegressor, MLPClassifier
 from sklearn.linear_model import LinearRegression, Ridge, LogisticRegression
 from sklearn.impute import KNNImputer
 from sklearn.base import clone
-from sklearn.model_selection import train_test_split, cross_val_score, StratifiedShuffleSplit, RepeatedKFold, KFold, StratifiedKFold
+from sklearn.model_selection import train_test_split, cross_val_score, StratifiedShuffleSplit
+from robert._cv import make_cv, validate_cv
+from robert._csv import read_csv, csv_header, csv_delimiter
+from robert._metrics import finite_metric
+from robert._presentation import figures_enabled, validate_presentation
+from robert._data_policy import HOLDOUTS, metadata_columns, metadata_holdout, validate_policy
 from sklearn.cluster import KMeans
 from sklearn.inspection import permutation_importance
 from sklearn.exceptions import ConvergenceWarning
 from robert.argument_parser import set_options, var_dict
 from robert._version import ROBERT_VERSION
+from robert._errors import RobertError, last_diagnostic
 from bayes_opt import BayesianOptimization
 import warnings # this avoids warnings from sklearn
 warnings.filterwarnings("ignore")
@@ -176,6 +182,8 @@ class Logger:
     # Class Logger to writargs.input.split('.')[0] output to a file
     def __init__(self, filein, append, suffix="dat"):
         self.log = open(f"{filein}_{append}.{suffix}", "w", encoding="utf-8")
+        from robert._output import register_log
+        register_log(self)
 
     def write(self, message):
         """
@@ -186,6 +194,9 @@ class Logger:
         message : str
            Text to be written in the log file.
         """
+        from robert._output import public_text
+        message = public_text(message)
+        last_diagnostic.set(message.strip())
         self.log.write(f"{message}\n")
         print(f"{message}\n")
 
@@ -233,6 +244,7 @@ def command_line_args(exe_type,sys_args):
         'pfi_epochs',
         'epochs',
         'nprocs',
+        'ml_workers',
         'pfi_max',
         'kfold',
         'repeat_kfolds',
@@ -319,6 +331,10 @@ o Required options:
 o Other common options:
 -----------------------
 
+  --ml_workers INT (default=4) : outer ML job budget, capped to usable CPUs; one numerical thread per job
+  --output_mode full or scores (default=full) : scores keeps numerical validation without figures/PDF
+  --explanations BOOL (default=True) : set False in scores mode to skip SHAP/PFI diagnostics
+
 * General:
   --csv_test "FILENAME.csv" (default="") : name of the CSV containing the external test set
   --discard "[COL1,COL2,etc]" (default=[]) : CSV columns that will be removed
@@ -363,7 +379,7 @@ o Complete documentation:
 -------------------------
 
 For more information, see the complete documentation in https://robert.readthedocs.io""")
-            sys.exit()
+            raise SystemExit(0)
         else:
             # this "if" allows to use * to select multiple files in multiple OS
             if arg_name.lower() == 'files' and value.find('*') > -1:
@@ -389,6 +405,10 @@ For more information, see the complete documentation in https://robert.readthedo
 
     # Second, load all the default variables as an "add_option" object
     args = load_variables(kwargs, "command")
+
+    # Modules accept user options, not runtime metadata added by load_variables.
+    # Pass the original budget so each module can resolve and record it itself.
+    args.ml_workers = vars(args).pop('ml_workers_requested')
 
     return args
 
@@ -428,10 +448,10 @@ def build_params_dirs(self):
     REPORT would have no reliable way to tell which lines belong to which model.
     '''
 
-    if 'GENERATE/Best_model' in self.args.params_dir:
+    if Path(self.args.params_dir).name == 'Best_model':
         if getattr(self.args, 'all_models', False):
             params_dirs, suffixes, suffix_titles, model_names = [], [], [], []
-            all_models_dir = self.args.params_dir.replace('Best_model', 'All_models')
+            all_models_dir = str(Path(self.args.params_dir).with_name('All_models'))
             # group entries by MODEL first (No_PFI then PFI for that model), not by PFI
             # variant first - verify.py/predict.py write both entries of a model into the
             # SAME per-model log file, only opening a new Logger (which truncates via mode
@@ -454,7 +474,7 @@ def build_params_dirs(self):
                         # the model name here too would double it up (e.g. "GB_GB_No_PFI")
                         suffix_titles.append(pfi_variant)
                         model_names.append(model_name)
-        else:
+        if not getattr(self.args, 'all_models', False) or not params_dirs:
             params_dirs = [f'{self.args.params_dir}/No_PFI',f'{self.args.params_dir}/PFI']
             suffixes = ['(with no PFI filter)','(with PFI filter)']
             suffix_titles = ['No_PFI','PFI']
@@ -465,6 +485,8 @@ def build_params_dirs(self):
         suffix_titles = ['custom']
         model_names = [None]
 
+    if not any(Path(folder).is_dir() for folder in params_dirs):
+        raise RobertError(f'No saved model folders were found in {self.args.params_dir}.')
     return params_dirs, suffixes, suffix_titles, model_names
 
 
@@ -476,10 +498,18 @@ def load_variables(kwargs, robert_module):
     # first, load default values and options manually added to the function
     self = set_options(kwargs)
 
+    if robert_module.upper() == 'REPORT' and self.destination is not None:
+        raise ValueError('REPORT writes into the working directory. Omit destination and run it there.')
+
     # this part loads variables from yaml files (if varfile is used)
     txt_yaml = ""
     if self.varfile is not None:
         self, txt_yaml = load_from_yaml(self)
+
+    from robert._parallel import validate_workers, resolve_workers
+    self.ml_workers_requested = validate_workers(self.ml_workers)
+    self.ml_workers = resolve_workers(self.ml_workers_requested)
+    validate_presentation(self)
 
     # CHECKML always scores exactly one, user-provided model - GENERATE never runs for it, so
     # it never stages a GENERATE/All_models folder (see stage_all_models() in
@@ -506,10 +536,10 @@ def load_variables(kwargs, robert_module):
     # check for spaces in csv file names
     if " " in str(os.path.basename(self.csv_name)):
         print("\nx  ERROR: The input CSV file name contains spaces. Please remove spaces from the file name and try again. Spaces in file names can cause problems. Example: use 'my_data.csv' instead of 'my data.csv'.")
-        sys.exit()
+        raise RobertError()
     if self.csv_test and " " in str(os.path.basename(self.csv_test)):
         print("\nx  ERROR: The test CSV file name contains spaces. Please remove spaces from the file name and try again. Spaces in file names can cause problems. Example: use 'test_data.csv' instead of 'test data.csv'.")
-        sys.exit()
+        raise RobertError()
 
     if robert_module != "command":
         self.initial_dir = Path(os.getcwd())
@@ -517,6 +547,13 @@ def load_variables(kwargs, robert_module):
         # adds --names to --ignore
         if self.names not in self.ignore and self.names != '':
             self.ignore.append(self.names)
+
+        if not isinstance(self.trust_artifacts, bool):
+            raise RobertError('trust_artifacts must be True or False.')
+        validate_policy(self)
+        for column in metadata_columns(self):
+            if column not in self.ignore:
+                self.ignore.append(column)
 
         # creates destination folder
         if robert_module.upper() != 'REPORT':
@@ -534,7 +571,7 @@ def load_variables(kwargs, robert_module):
                 self.log = Logger(self.destination / logger_1, logger_2)
                 self.log.write(txt_yaml)
                 self.log.finalize()
-                sys.exit()
+                raise RobertError()
 
             self.log = Logger(self.destination / logger_1, logger_2)
             self.log.write(f"ROBERT v {robert_version} {time_run} \nHow to cite: {robert_ref} {checkml_ref}\n")
@@ -622,10 +659,10 @@ def load_variables(kwargs, robert_module):
             self.log.write(f"\no  Starting generation of ML models with the GENERATE module")
             
             # Check if the folders exist and if they do, delete and replace them
-            folder_names = [self.initial_dir.joinpath('GENERATE/Best_model/No_PFI'), self.initial_dir.joinpath('GENERATE/Raw_data/No_PFI')]
+            folder_names = [self.destination / 'Best_model/No_PFI', self.destination / 'Raw_data/No_PFI']
             if self.pfi_filter:
-                folder_names.append(self.initial_dir.joinpath('GENERATE/Best_model/PFI'))
-                folder_names.append(self.initial_dir.joinpath('GENERATE/Raw_data/PFI'))
+                folder_names.append(self.destination / 'Best_model/PFI')
+                folder_names.append(self.destination / 'Raw_data/PFI')
             _ = create_folders(folder_names)
 
             # if there are missing options, look for them from a previous CURATE job (if any)
@@ -633,7 +670,9 @@ def load_variables(kwargs, robert_module):
                 'y': self.y,
                 'names': self.names,
                 'ignore': self.ignore,
-                'csv_name': self.csv_name
+                'csv_name': self.csv_name,
+                'group_column': self.group_column, 'smiles_column': self.smiles_column,
+                'time_column': self.time_column, 'split': self.split
             }
             curate_folder = Path(self.initial_dir).joinpath('CURATE')
             curate_csv = f'{curate_folder}/CURATE_options.csv'
@@ -641,6 +680,11 @@ def load_variables(kwargs, robert_module):
                 curate_df = pd.read_csv(curate_csv, encoding='utf-8')
 
                 for option in options_dict:
+                    if option not in curate_df:
+                        continue
+                    if option == 'split' and self.split.lower() == 'auto':
+                        self.split = str(curate_df[option][0])
+                        continue
                     if option == 'ignore':
                         # ignore is a list (never ''): merge the columns ignored in CURATE (they
                         # are still in the curated CSV, i.e. SMILES) with the ones given here
@@ -649,13 +693,15 @@ def load_variables(kwargs, robert_module):
                         for col in curate_ignore:
                             if col not in self.ignore:
                                 self.ignore.append(col)
-                    elif options_dict[option] == '':
+                    elif options_dict[option] == '' and pd.notna(curate_df[option][0]):
                         if option == 'y':
                             self.y = curate_df['y'][0]
                         elif option == 'names':
                             self.names = curate_df['names'][0]
                         elif option == 'csv_name':
                             self.csv_name = curate_df['csv_name'][0]
+                        elif option in ('group_column', 'smiles_column', 'time_column'):
+                            setattr(self, option, str(curate_df[option][0]))
                 # names loaded from CURATE must be ignored as descriptors too (see above)
                 if self.names != '' and self.names not in self.ignore:
                     self.ignore.append(self.names)
@@ -675,7 +721,7 @@ def load_variables(kwargs, robert_module):
 
             if '' in [self.names,self.y,self.csv_name]:
                 # tries to get names from GENERATE
-                if 'GENERATE/Best_model' in self.params_dir:
+                if Path(self.params_dir).name == 'Best_model':
                     params_dirs = [f'{self.params_dir}/No_PFI',f'{self.params_dir}/PFI']
                 else:
                     params_dirs = [self.params_dir]
@@ -695,28 +741,25 @@ def load_variables(kwargs, robert_module):
         elif robert_module.upper() in ['AQME', 'AQME_TEST']: 
             # Check if the csv has 2 columns named smiles or smiles_Suffix. The file is read as text because pandas assigns automatically
             # .1 to duplicate columns. (i.e. SMILES and SMILES.1 if there are two columns named SMILES)
-            unique_columns=[]
-            with open(self.csv_name, 'r') as datfile:
-                lines = datfile.readlines()
-                for column in lines[0].split(','):
-                    if column in unique_columns:
-                        print(f"\nWARNING! The CSV file contains duplicate columns ({column}). Please, rename or remove these columns. If you want to use more than one SMILES column, use _Suffix (i.e. SMILES_1, SMILES_2, ...)")
-                        sys.exit()
-                    else:
-                        unique_columns.append(column)
-            
+            unique_columns = []
+            for column in csv_header(self.csv_name):
+                if column in unique_columns:
+                    print(f"\nWARNING! The CSV file contains duplicate columns ({column}). Please, rename or remove these columns. If you want to use more than one SMILES column, use _Suffix (i.e. SMILES_1, SMILES_2, ...)")
+                    raise RobertError()
+                unique_columns.append(column)
+
             # Check if there is a column with the name "smiles" or "smiles_" followed by any characters
             if not any(col.lower().startswith("smiles") for col in unique_columns):
                 print("\nWARNING! The CSV file does not contain a column with the name 'smiles' or a column starting with 'smiles_'. Please make sure the column exists.")
-                sys.exit()
+                raise RobertError()
 
             # Check if there are duplicate names in code_names in the csv file.
-            df = pd.read_csv(self.csv_name, encoding='utf-8')
+            df = read_csv(self.csv_name)
             unique_entries=[]
             for entry in df['code_name']:
                 if entry in unique_entries:
                     print(f"\nWARNING! The code_name column in the CSV file contains duplicate entries ({entry}). Please, rename or remove these entries.")
-                    sys.exit()
+                    raise RobertError()
                 else:
                     unique_entries.append(entry)
 
@@ -726,23 +769,24 @@ def load_variables(kwargs, robert_module):
         if robert_module.upper() != 'REPORT':
             _ = sanity_checks(self, 'initial', robert_module, None)
 
+        from robert._output import validate_input_locations
+        validate_input_locations(self)
+
     return self
 
 
 def destination_folder(self,dest_module):
-    if self.destination is None:
-        self.destination = Path(self.initial_dir).joinpath(dest_module.upper())
+    from robert._output import output_path
+    stage = output_path()
+    if stage is not None:
+        self.destination = stage
+    elif self.destination is not None:
+        raise ValueError('destination is supported for individual CURATE, GENERATE, VERIFY and PREDICT runs. '
+                         'For other workflows, run ROBERT in a separate working directory.')
     else:
-        self.log.write(f"\nx  The destination option has not been implemented yet! Please, remove it from your input and stay tuned.")
-        sys.exit()
-        # this part does not work for know
-        # if Path(f"{self.destination}").exists():
-        #     self.destination = Path(self.destination)
-        # else:
-        #     self.destination = Path(self.initial_dir).joinpath(self.destination)
-
-    if os.path.exists(self.destination):
-        shutil.rmtree(self.destination)
+        self.destination = Path(self.initial_dir).joinpath(dest_module.upper())
+    # Staged runs start empty. Other callers must not delete existing results
+    # during initialization; their enclosing workflow handles replacement.
     self.destination.mkdir(exist_ok=True, parents=True)
 
     return self
@@ -799,6 +843,8 @@ def correlation_filter(self, csv_df):
     txt_corr = ''
     
     # Sort columns alphabetically and rows by y value for reproducibility
+    validate_policy(self.args, csv_df)
+
     descriptor_cols = [col for col in csv_df.columns if col not in self.args.ignore and col != self.args.y]
     descriptor_cols_sorted = sorted(descriptor_cols)
     other_cols = [col for col in csv_df.columns if col in self.args.ignore or col == self.args.y]
@@ -816,6 +862,7 @@ def correlation_filter(self, csv_df):
         txt_corr += '\no  Correlation filter disabled'
 
     descriptors_drop = []
+    r2_with_y = {}
     txt_corr += f'\n   Excluded descriptors:'
     
     # First pass: remove constant descriptors and those with low correlation to y
@@ -832,6 +879,7 @@ def correlation_filter(self, csv_df):
                 # Calculate correlation with y for remaining descriptors
                 res_y = stats.linregress(csv_df[column],csv_df[self.args.y])
                 rsquared_y = res_y.rvalue**2
+                r2_with_y[column] = rsquared_y
                 if rsquared_y < self.args.thres_y:
                     descriptors_drop.append(column)
                     txt_corr += f'\n   - {column}: R**2 = {rsquared_y:.2} with the {self.args.y} values'
@@ -851,12 +899,13 @@ def correlation_filter(self, csv_df):
         corr_matrix = csv_df_X_filtered.corr().abs()
         corr_matrix_r2 = corr_matrix ** 2
         upper = corr_matrix_r2.where(np.triu(np.ones(corr_matrix_r2.shape), k=1).astype(bool))
+        upper_rounded = upper.round(10)
         
         # Calculate R2 of each descriptor with y (for deciding which one to drop)
-        r2_with_y = {}
         for col in csv_df_X_filtered.columns:
-            res_y = stats.linregress(csv_df_filtered[col], csv_df_filtered[self.args.y])
-            r2_with_y[col] = res_y.rvalue**2
+            if col not in r2_with_y:
+                res_y = stats.linregress(csv_df_filtered[col], csv_df_filtered[self.args.y])
+                r2_with_y[col] = res_y.rvalue**2
         
         # Iteratively remove the most correlated descriptors
         while True:
@@ -866,7 +915,6 @@ def correlation_filter(self, csv_df):
                 break
             
             # Get ALL pairs with maximum correlation, round to avoid floating point issues
-            upper_rounded = upper.round(10)
             max_r2_rounded = upper_rounded.max().max()
             row_idx, col_idx = np.where(upper_rounded == max_r2_rounded)
             
@@ -894,6 +942,7 @@ def correlation_filter(self, csv_df):
             txt_corr += f'\n   - {drop_col} removed (R2 = {max_r2:.2f} with {keep_col}), kept more predictive descriptor'
             
             upper = upper.drop(index=drop_col, columns=drop_col)
+            upper_rounded = upper_rounded.drop(index=drop_col, columns=drop_col)
             del r2_with_y[drop_col]
 
         # Collect all descriptors that were removed
@@ -943,7 +992,9 @@ def correlation_filter(self, csv_df):
             estimator = load_model(self, model, **rfecv_params)
 
             # Repeated kfold-CV type
-            cv_model = RepeatedKFold(n_splits=self.args.kfold, n_repeats=self.args.repeat_kfolds, random_state=self.args.seed)
+            cv_model = make_cv(y_df, self.args.type, self.args.kfold,
+                               repeats=self.args.repeat_kfolds, random_state=self.args.seed,
+                               context='CURATE feature-selection pool')
 
             # Select scoring function for RFECV analysis based on the error type
             scoring = get_scoring_key(self.args.type,self.args.error_type)
@@ -999,7 +1050,8 @@ def correlation_filter(self, csv_df):
                 # Linear models use coefficients; tree models use feature importances.
                 # Set step=1 for most stable/deterministic feature elimination
                 selector = RFECV(estimator, scoring=scoring, min_features_to_select=2, cv=cv_model, step=1, n_jobs=1)
-                selector.fit(X_scaled_df, y_df)
+                from robert._curation_execution import fit_rfecv
+                fit_rfecv(selector, X_scaled_df, y_df, getattr(self.args, 'ml_workers', 1))
                 
                 # Get selected features
                 selected_mask = selector.support_
@@ -1212,8 +1264,8 @@ def sanity_checks(self, type_checks, module, csv_df):
         
         elif module.lower() in ['generate','checkml']:
             
-            if self.split.lower() not in ['kn','rnd','stratified','even','extra_q1','extra_q5','auto']:
-                self.log.write(f"\nx  The split option used is not valid! Options: 'KN', 'RND', 'stratified', 'even', 'extra_q1', 'extra_q5', 'auto'")
+            if self.split.lower() not in ['kn','rnd','stratified','even','extra_q1','extra_q5','auto','group','scaffold','time']:
+                self.log.write(f"\nx  The split option used is not valid! Options: 'KN', 'RND', 'stratified', 'even', 'extra_q1', 'extra_q5', 'auto', 'group', 'scaffold', 'time'")
                 curate_valid = False
 
             if self.split == 'auto':
@@ -1308,7 +1360,7 @@ def sanity_checks(self, type_checks, module, csv_df):
 
     if not curate_valid:
         self.log.finalize()
-        sys.exit()
+        raise RobertError()
 
 
 def locate_csv(self,csv_input,curate_valid):
@@ -1378,37 +1430,10 @@ def check_clas_problem(self,csv_df):
             self.args.log.write(f'\no  Classification labels converted: {mapping_txt}')
             self.args.log.write(f'   Original labels will be restored in output files')
 
-        # Check that each class has at least 5 points
-        class_counts = csv_df[self.args.y].value_counts()
-        min_class_count = class_counts.min()
-        min_class_label = class_counts.idxmin()
-        
-        if min_class_count < 5:
-            # Get original label if available
-            if hasattr(self.args, 'class_mapping_reverse') and min_class_label in self.args.class_mapping_reverse:
-                original_label = self.args.class_mapping_reverse[min_class_label]
-            else:
-                original_label = min_class_label
-
-            class_dist = {}
-            for class_label, count in class_counts.items():
-                if hasattr(self.args, 'class_mapping_reverse') and class_label in self.args.class_mapping_reverse:
-                    original_count_label = self.args.class_mapping_reverse[class_label]
-                else:
-                    original_count_label = class_label
-                class_dist[str(original_count_label)] = int(count)
-            
-            self.args.log.write(f'\nx  Insufficient data for classification! One of the classes has only {min_class_count} datapoints (class "{original_label}")')
-            self.args.log.write(f'   Each class must have at least 5 datapoints to ensure robust train/validation/test splits')
-            self.args.log.write(f'   Current distribution: {class_dist}')
-            self.args.log.write(f'   Please add more datapoints for the minority class or consider a different approach')
-            self.args.log.finalize()
-            sys.exit()
-
     return self
     
 
-def load_database(self,csv_load,module,print_info=True,external_test=False):
+def load_database(self,csv_load,module,print_info=True,external_test=False,fitted_encoder=None):
     '''
     Loads either a Xy (params=False) or a parameter (params=True) database from a CSV file
     '''
@@ -1418,22 +1443,11 @@ def load_database(self,csv_load,module,print_info=True,external_test=False):
         external_test = True
 
     txt_load = ''
-    # this part fixes CSV files that use ";" as separator
-    with open(csv_load, 'r', encoding='utf-8') as file:
-        lines = file.readlines()
-    if len(lines) > 1 and lines[1].count(';') > 1:
-        new_csv_name = os.path.basename(csv_load).split('.csv')[0].split('.CSV')[0]+'_original.csv'
-        shutil.move(csv_load, Path(os.path.dirname(csv_load)).joinpath(new_csv_name))
-        new_csv_file = open(csv_load, "w", encoding='utf-8')
-        for line in lines:
-            line = line.replace(',','.')
-            line = line.replace(';',',')
-            # line = line.replace(':',',')
-            new_csv_file.write(line)
-        new_csv_file.close()
-        txt_load += f'\nx  WARNING! The original database was not a valid CSV (i.e., formatting issues from Microsoft Excel?). A new database using commas as separators was created and used instead, and the original database was stored as {new_csv_name}. To prevent this issue from happening again, you should use commas as separators: https://support.edapp.com/change-csv-separator.\n\n'
-
-    csv_df = pd.read_csv(csv_load, encoding='utf-8')
+    delimiter = csv_delimiter(csv_load)
+    csv_df = read_csv(csv_load)
+    if delimiter != ',':
+        name = 'semicolon' if delimiter == ';' else 'tab'
+        txt_load += f'\no  CSV delimiter detected: {name}. Input file preserved unchanged.\n'
     csv_name_load = os.path.basename(csv_load)
 
     # AQME workflows calculate descriptors from SMILES, so every row needs one: a missing SMILES
@@ -1447,7 +1461,7 @@ def load_database(self,csv_load,module,print_info=True,external_test=False):
                 if rows_missing_smiles.any():
                     self.args.log.write(f'\nx  The SMILES column ({column}) has empty values in row(s) {_csv_row_numbers_txt(rows_missing_smiles)} of {csv_name_load}! Descriptors can not be calculated without a SMILES, please fill them in (or remove those rows) and run ROBERT again.')
                     self.args.log.finalize()
-                    sys.exit()
+                    raise RobertError()
 
     # Sort rows by a stable per-datapoint key (names) for reproducibility across ALL modules -
     # columns were already order-independent (see the alphabetical column sort below), but rows
@@ -1458,8 +1472,25 @@ def load_database(self,csv_load,module,print_info=True,external_test=False):
     # used. Done after the row-number diagnostics above (which report positions in the ORIGINAL
     # file, so those need the original order) but before KNN imputation and any other
     # order-sensitive step
-    if module.lower() not in ['aqme', 'aqme_test'] and self.args.names and self.args.names in csv_df.columns:
+    if not external_test and module.lower() not in ['aqme', 'aqme_test'] and self.args.names and self.args.names in csv_df.columns:
         csv_df = csv_df.sort_values(by=self.args.names, kind='stable').reset_index(drop=True)
+
+    if external_test:
+        # New rows use the fitted CURATE transformations, without batch-specific
+        # filtering, imputation or category codes. Preserve every requested row.
+        if fitted_encoder is not None:
+            csv_X = fitted_encoder.transform(csv_df)
+        elif module.lower() == 'aqme_test':
+            csv_X = csv_df.drop(columns=self.args.ignore + self.args.discard + [self.args.y], errors='ignore')
+        else:
+            raise ValueError('External prediction requires training-fitted preprocessing; '
+                             'load the saved model descriptors or CURATE encoder first.')
+        csv_y = csv_df[self.args.y] if self.args.y in csv_df else None
+        if print_info:
+            self.args.log.write(f'\no  External set {csv_name_load} loaded successfully, including:\n'
+                                f'   - {len(csv_df)} datapoints (rows)\n'
+                                '   - Fitted CURATE preprocessing reused')
+        return csv_df,csv_X,csv_y
 
     descriptor_cols = [col for col in csv_df.columns if col not in self.args.ignore+self.args.discard and col != self.args.y]
     min_count = int(0.9 * len(csv_df))
@@ -1482,12 +1513,17 @@ def load_database(self,csv_load,module,print_info=True,external_test=False):
             txt_load += f"\n   - Removed {n_removed_rows} row(s) with >50% missing descriptors\n"
     
     # Apply KNN imputer only to numeric columns with missing values (when auto_fill is activated)
+    if module.lower() == 'curate':
+        self._curate_imputer = None
     if self.args.auto_fill:
-        numeric_columns = csv_df.select_dtypes(include=['float']).columns.drop(self.args.y, errors='ignore')
+        numeric_columns = [col for col in descriptor_cols
+                           if pd.api.types.is_numeric_dtype(csv_df[col]) and col != 'Set']
         if csv_df[numeric_columns].isna().any().any():
-            imputer = KNNImputer(n_neighbors=5)
+            imputer = KNNImputer(n_neighbors=5, keep_empty_features=True)
             csv_df[numeric_columns] = pd.DataFrame(imputer.fit_transform(csv_df[numeric_columns]), columns=numeric_columns, index=csv_df.index)
             if module.lower() == 'curate':
+                self._curate_imputer = imputer
+                self._curate_imputer_columns = list(numeric_columns)
                 txt_load += f"\n   - Applied KNN imputer to columns with missing values\n"
     else:
         # Remove columns with ANY missing value
@@ -1535,7 +1571,7 @@ def load_database(self,csv_load,module,print_info=True,external_test=False):
             self.args.log.write(txt_load)
             if accepted_descs == 0:
                 self.args.log.write(f"\nx  There aren't any valid descriptors! Check the messages above to see whether the filters have discarded descriptors")
-                sys.exit()
+                raise RobertError()
 
     # Sort columns alphabetically for reproducibility across ALL modules
     if module.lower() not in ['aqme', 'aqme_test']:
@@ -1598,18 +1634,18 @@ def check_y_column(y_name, log_proc, discard_cols, ignore_cols, csv_df, csv_name
                     "Please rename the columns so the target is unambiguous."
                 )
                 log_proc.finalize()
-                sys.exit()
+                raise RobertError()
             else:
                 log_proc.write(f"\nx  The y option specified ({y_name}) is not a column in the csv selected ({csv_name_load})! If you are using command lines, make sure you add quotation marks like --y \"VALUE\"")
                 log_proc.finalize()
-                sys.exit()
+                raise RobertError()
 
         for option,option_name in zip([discard_cols, ignore_cols],['discard','ignore']):
             for val in option:
                 if val not in csv_df.columns:
                     log_proc.write(f"\nx  Descriptor {val} specified in the {option_name} option is not a column in the csv selected ({csv_name_load})!")
                     log_proc.finalize()
-                    sys.exit()
+                    raise RobertError()
 
         y_values = csv_df[y_name]
 
@@ -1617,7 +1653,7 @@ def check_y_column(y_name, log_proc, discard_cols, ignore_cols, csv_df, csv_name
         if rows_missing_y.any():
             log_proc.write(f'\nx  The target column ({y_name}) has empty values in row(s) {_csv_row_numbers_txt(rows_missing_y)} of {csv_name_load}! Missing target values can not be predicted or imputed, please fill them in (or remove those rows) and run ROBERT again.')
             log_proc.finalize()
-            sys.exit()
+            raise RobertError()
 
         # a column mixing numbers and text (i.e. a stray "N/A" or ">10" in a regression y) is read
         # by pandas as all-text, so every value is tried as a number instead: all convert = numeric
@@ -1627,39 +1663,40 @@ def check_y_column(y_name, log_proc, discard_cols, ignore_cols, csv_df, csv_name
             offending_values = ', '.join(f'"{val}"' for val in y_values[rows_non_numeric_y].unique()[:5])
             log_proc.write(f'\nx  The target column ({y_name}) mixes numbers and text! Row(s) {_csv_row_numbers_txt(rows_non_numeric_y)} of {csv_name_load} contain non-numeric values ({offending_values}) while the rest of the column is numeric. Please fix these values (or remove those rows) and run ROBERT again.')
             log_proc.finalize()
-            sys.exit()
+            raise RobertError()
     
         return y_name
 
 
 def categorical_transform(self,csv_df,module):
-    ''' converts all columns with strings into categorical values (one hot encoding
-    by default, can be set to numerical 1,2,3... with categorical = True).
-    Troubleshooting! For one-hot encoding, don't use variable names that are
-    also column headers! i.e. DESCRIPTOR "C_atom" contain C2 as a value,
-    but C2 is already a header of a different column in the database. Same applies
-    for multiple columns containing the same variable names.
+    '''Fit categorical mappings during curation, with collision-safe feature names.
+
+    Prediction must reuse the persisted encoder, never infer batch-local codes.
     '''
+    if module.lower() != 'curate':
+        raise ValueError('Categorical prediction requires the fitted CURATE input_encoder.joblib. '
+                         'Rerun CURATE and GENERATE, or provide already encoded numeric descriptors.')
 
     if module.lower() == 'curate':
         txt_categor = f'\no  Analyzing categorical variables'
 
-    descriptors_to_drop, categorical_vars, new_categor_desc = [],[],[]
-    for column in csv_df.columns:
-        if column not in self.args.ignore and column != self.args.y:
-            if(csv_df[column].dtype == 'object'):
-                descriptors_to_drop.append(column)
-                categorical_vars.append(column)
-                if self.args.categorical.lower() == 'numbers':
-                    csv_df[column] = csv_df[column].astype('category')
-                    csv_df[column] = csv_df[column].cat.codes
-                else:
-                    _ = csv_df[column].unique() # is this necessary?
-                    categor_descs = pd.get_dummies(csv_df[column])
-                    csv_df = csv_df.drop(column, axis=1)
-                    csv_df = pd.concat([csv_df, categor_descs], axis=1)
-                    for desc in categor_descs:
-                        new_categor_desc.append(desc)
+    from robert._api_preprocessing import InputEncoder
+    descriptors = [col for col in csv_df if col not in self.args.ignore and col != self.args.y]
+    metadata = [col for col in csv_df if col not in descriptors]
+    encoder = InputEncoder(self.args.categorical.lower(), self.args.auto_fill,
+                           allow_missing_categories=True, reserved_names=tuple(metadata))
+    encoder.fit(csv_df[descriptors])
+    if module.lower() == 'curate':
+        encoder.core_imputer_ = getattr(self, '_curate_imputer', None)
+        encoder.core_imputer_columns_ = getattr(self, '_curate_imputer_columns', [])
+        self.input_encoder_ = encoder
+    categorical_vars = list(encoder.encoders_)
+    new_categor_desc = [name for col in categorical_vars for name in encoder.output_columns_[col]]
+    transformed = encoder.transform(csv_df)
+    # Keep numeric descriptor dtypes for ordinary CURATE output compatibility.
+    for col in encoder.numeric_columns_:
+        transformed[col] = csv_df[col].to_numpy()
+    csv_df = pd.concat([transformed, csv_df[metadata]], axis=1)
 
     if module.lower() == 'curate':
         if len(categorical_vars) == 0:
@@ -1755,7 +1792,7 @@ def Xy_split(csv_df,csv_X,X_scaled_df,csv_y,csv_external_df,csv_X_external,X_sca
     return Xy_data
 
 
-def test_select(self,X_scaled,csv_y):
+def test_select(self,X_scaled,csv_y,csv_df=None):
     '''
     Selection of test set (if any)
     '''
@@ -1773,6 +1810,12 @@ def test_select(self,X_scaled,csv_y):
     # resolve it here too so this function is correct regardless of whether the caller already did
     if self.args.split.lower() == 'auto':
         self.args.split = 'stratified' if self.args.type.lower() == 'clas' else 'even'
+
+    if self.args.split.lower() in HOLDOUTS:
+        if csv_df is None:
+            raise RobertError('Metadata-based holdouts require the source dataframe.')
+        positions = metadata_holdout(csv_df, self.args, selected_size)
+        return sorted(csv_y.index[positions].tolist())
 
     # KN's classification branch only handles exactly 2 classes (hardcoded class_0/class_1
     # groups below); EVEN/EXTRA_Q1/EXTRA_Q5 rely on a continuous, ordered target value (the
@@ -2034,7 +2077,7 @@ def BO_optimizer(self,bo_data,Xy_data):
 def BO_iteration(self, bo_data, Xy_data, **params):
     '''
     Evaluate a model with given parameters using cross-validation.
-    Returns the mean negative root mean squared error (higher is better).
+    Returns the combined configured score (MAE/RMSE negated; higher is better).
     '''
 
     bo_data['params'] = model_adjust_params(self, bo_data['model'], params)
@@ -2120,13 +2163,18 @@ def BO_hyperparams(model_name):
 
 def BO_metrics(self, bo_data, Xy_data):
     '''
-    Get combined score for repeated k-fold and top-bottom sorted CVs (used in BO)
+    Get the combined ordinary-CV/task-specific validation score used in BO.
     '''
 
     metric_combined = load_n_predict(self, bo_data, Xy_data, BO_opt=True)
     if bo_data['error_type'].upper() in ['RMSE','MAE']:
         metric_combined  = -metric_combined
     bo_data[f"combined_{bo_data['error_type']}"] = metric_combined
+    if bo_data['type'].lower() == 'clas':
+        bo_data['classification_validation'] = json.dumps(Xy_data['classification_validation'], sort_keys=True)
+        bo_data['optimization_protocol'] = 'ordinary_cv_plus_leverage_v1'
+        bo_data['ordinary_cv_score'] = Xy_data[f"{bo_data['error_type']}_train"]
+        bo_data['leverage_score'] = Xy_data[f"{bo_data['error_type']}_leverage"]
 
     return bo_data
 
@@ -2280,12 +2328,12 @@ def load_model(self, model_name, **params):
         model_cls = resolve_sklearn_estimator(model_name, self.args.type)
         if model_cls is None:
             self.args.log.write(f"\nx  WARNING! '{model_name}' is not a valid scikit-learn {self.args.type} estimator name (or isn't available in this scikit-learn version). Check the exact class name (e.g., 'RandomForestRegressor').")
-            sys.exit()
+            raise RobertError()
         try:
             loaded_model = model_cls(**params)
         except TypeError as error:
             self.args.log.write(f"\nx  WARNING! Invalid hyperparameters for {model_name}: {error}")
-            sys.exit()
+            raise RobertError()
 
     return loaded_model
 
@@ -2309,20 +2357,28 @@ def setup_hidden_layers(params):
     return params
 
 
+def _conformal_rank(n, coverage):
+    """One-based finite-sample rank, without floating-point integer overshoot."""
+    return int((Decimal(n + 1) * Decimal(str(coverage))).to_integral_value(rounding=ROUND_CEILING))
+
+
 def _conformal_abs_residual_quantile(abs_residuals, coverage):
     """
     Finite-sample quantile for split-style conformal symmetric intervals
     (nonconformity score = absolute residual).
     """
-    abs_r = np.asarray(abs_residuals, dtype=float)
+    abs_r = np.asarray(abs_residuals, dtype=float).ravel()
     n = int(abs_r.size)
-    if n < 1:
+    if n < 1 or not np.isfinite(abs_r).all() or np.any(abs_r < 0):
         return float("nan")
-    alpha = 1.0 - float(coverage)
-    if not (0.0 < alpha < 1.0):
+    if not (0.0 < float(coverage) < 1.0):
         return float("nan")
-    level = min(1.0, np.ceil((n + 1) * (1 - alpha)) / n)
-    return float(np.quantile(abs_r, level, method="higher"))
+    rank = _conformal_rank(n, coverage)
+    # The augmented (n+1)-st score is infinity: do not claim finite coverage
+    # by silently clipping an unsupported rank to the largest residual.
+    if rank > n:
+        return float('inf')
+    return float(np.partition(abs_r, rank - 1)[rank - 1])
 
 
 def _apply_full_refit_split_conformal(
@@ -2376,6 +2432,8 @@ def _apply_full_refit_split_conformal(
         )
 
     hw = float("nan")
+    calibration_method = 'unavailable'
+    calibration_reason = 'Conformal intervals require regression and conformal_enable=True.'
     if reg and bool(getattr(self.args, "conformal_enable", True)):
         cov = float(getattr(self.args, "conformal_coverage", 0.9))
         cal_frac = float(getattr(self.args, "conformal_calib_frac", 0.15))
@@ -2385,7 +2443,8 @@ def _apply_full_refit_split_conformal(
         min_cal = 3
         n_cal_target = max(min_cal, int(round(n * cal_frac)))
         n_fit = n - n_cal_target
-        if n_cal_target >= min_cal and n_fit >= min_fit:
+        if (n_cal_target >= min_cal and n_fit >= min_fit
+                and _conformal_rank(n_cal_target, cov) <= n_cal_target):
             idx = np.arange(n)
             fit_ix, cal_ix = train_test_split(
                 idx,
@@ -2402,19 +2461,32 @@ def _apply_full_refit_split_conformal(
             pred_cal = np.asarray(est_cal.predict(X_cal), dtype=float).ravel()
             abs_res = np.abs(y_cal_arr - pred_cal)
             hw = _conformal_abs_residual_quantile(abs_res, cov)
+            calibration_method = 'split'
         elif y_cv_mean_train is not None:
             y_cv = np.asarray(y_cv_mean_train, dtype=float).ravel()
             if y_cv.size == y_flat.size:
-                finite_mask = np.isfinite(y_flat) & np.isfinite(y_cv)
-                abs_res = np.abs(y_flat[finite_mask] - y_cv[finite_mask])
+                abs_res = np.abs(y_flat - y_cv)
                 hw = _conformal_abs_residual_quantile(abs_res, cov)
+                calibration_method = 'oof_mean'
+
+        if np.isfinite(hw):
+            calibration_reason = None
+        else:
+            calibration_method = 'unavailable'
+            calibration_reason = (
+                f'Not enough valid calibration residuals for coverage={cov}. '
+                'Increase conformal_calib_frac or add training data, or request lower '
+                'conformal_coverage. CV SD remains available with return_std=True.')
 
     hw_key = "conformal_half_width" if overwrite_predictions else f"{output_prefix}_conformal_half_width"
     Xy_data[hw_key] = hw
+    metadata_prefix = '' if overwrite_predictions else f'{output_prefix}_'
+    Xy_data[f'{metadata_prefix}conformal_method'] = calibration_method
+    Xy_data[f'{metadata_prefix}conformal_reason'] = calibration_reason
     return Xy_data
 
 
-def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False):
+def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False,retain_models=False):
     '''
     Load model and calculate errors/precision and predicted values of the ML models
     '''
@@ -2422,8 +2494,19 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False):
     # set the parameters for the ML model and load it
     loaded_model = load_model(self, model_data['model'], **model_data['params'])
 
+    from robert._evaluation import retention_id, repeatable
+    options = getattr(self, 'args', None)
+    if (verify_job or retain_models) and getattr(options, '_api_retain', []) and retention_id(model_data) in options._api_retain:
+        Xy_data['_retain_models'] = True
+    Xy_data['_ml_workers'] = getattr(options, 'ml_workers', 1)
+
     # calculate predicted y values using repeated k-fold CV
-    Xy_data = repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt)
+    # VERIFY's original model supplies the same predictions later consumed by
+    # PREDICT. Cache its complete ordinary evaluation, independently of the
+    # task-specific sorted/leverage diagnostic below. BO candidates stay lean.
+    Xy_data['_reuse_evaluation'] = verify_job or not BO_opt
+    Xy_data = repeated_kfold_cv(model_data,loaded_model,Xy_data,
+                               BO_opt and not (verify_job and repeatable(loaded_model)))
 
     # combine all the predictions from the repeated CV (metrics of the train set)
     y_all_list,y_pred_all_list = [],[]
@@ -2455,20 +2538,26 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False):
             # in-fold training fit (used for the train-vs-validation gap score)
             Xy_data[f'{error1}_train_infold'], Xy_data[f'{error2}_train_infold'], Xy_data[f'{error3}_train_infold'] = get_prediction_results(model_data,Xy_data['y_train'],Xy_data['y_pred_train_infold'])
     if BO_opt:
-        # calculate sorted CV and its metrics
-        # print the target that is above the BO
-        # print the final result of the BO just after finishing all the iterations
-        # include_test=verify_job: the Low/High report metrics (VERIFY's call, verify_job=True)
-        # need the sorted CV over the whole dataset, but GENERATE's BO/PFI hyperparameter
-        # search (verify_job=False here) must never let the test set leak into tuning
-        Xy_data = sorted_kfold_cv(loaded_model, model_data, Xy_data, error_labels, include_test=verify_job)
-        combined_score = (Xy_data[f'{model_data["error_type"]}_train'] + Xy_data[f'{model_data["error_type"]}_up_bottom']) / 2
+        # Regression retains its sorted-CV objective and include_test behavior.
+        # Classification replaces that component with a training-pool-only
+        # leverage holdout. Ordinary CV and its pooled metrics above are unchanged.
+        if model_data['type'].lower() == 'clas':
+            Xy_data = classification_leverage_validation(loaded_model, model_data, Xy_data)
+            combined_score = Xy_data[f'{model_data["error_type"]}_train']
+            if Xy_data['classification_validation']['status'] == 'available':
+                combined_score = (combined_score + Xy_data[f'{model_data["error_type"]}_leverage']) / 2
+        else:
+            Xy_data = sorted_kfold_cv(loaded_model, model_data, Xy_data, error_labels, include_test=verify_job)
+            combined_score = (Xy_data[f'{model_data["error_type"]}_train'] + Xy_data[f'{model_data["error_type"]}_up_bottom']) / 2
 
         # Return if this is part of a verify job
         if verify_job:
             return Xy_data
 
         # Return negative score for MAE/RMSE in BO
+        if not finite_metric(combined_score):
+            raise RobertError(f"The combined {model_data['error_type'].upper()} objective is nonfinite. "
+                              'Check the target values and CV pool; this candidate cannot be ranked.')
         if model_data["error_type"].lower() in ['mae', 'rmse']:
             return -combined_score
         else:
@@ -2477,10 +2566,18 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False):
         return Xy_data
 
 
-def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt):
+def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt,reuse=True):
     '''
     Performs a repeated k-fold cross-validation on the Xy dataset
     '''
+
+    from robert._evaluation import prediction_key, get, put
+    cache_key = (prediction_key(model_data, loaded_model, Xy_data, not BO_opt)
+                 if reuse and Xy_data.get('_reuse_evaluation', True) else None)
+    cached = get(cache_key)
+    if cached is not None:
+        Xy_data.update(cached)
+        return Xy_data
 
     # create a list of lists with the same number of entries as y
     y_global,y_pred_global = [],[]
@@ -2501,13 +2598,34 @@ def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt):
             y_global_external.append([])
 
     # start the repeated CV
-    for CV_repeat in range(int(model_data['repeat_kfolds'])):
-        _,y_pred_global,y_pred_global_test,y_pred_global_external,y_pred_global_train_infold = kfold_cv(y_global,y_pred_global,
+    retained_models = [] if Xy_data.get('_retain_models', False) else None
+    from robert._parallel import ordered_map, worker_budget
+    from robert._cv_execution import run_repeat, worthwhile
+    workers = worker_budget(Xy_data.get('_ml_workers', 1))
+    repeats = int(model_data['repeat_kfolds'])
+    if workers > 1 and repeats > 1 and worthwhile(loaded_model):
+        input_keys = ('X_train_scaled', 'y_train', 'X_test_scaled', 'y_test',
+                      'X_external', 'X_external_scaled')
+        inputs = {key: Xy_data[key] for key in input_keys if key in Xy_data}
+        jobs = [(loaded_model, model_data, inputs, repeat, BO_opt, retained_models is not None)
+                for repeat in range(repeats)]
+        results = ordered_map(run_repeat, jobs, workers)
+        for result, models in results:
+            for destination, values in zip((y_global, y_pred_global, y_pred_global_test,
+                                           y_pred_global_external, y_pred_global_train_infold), result):
+                for row, additions in zip(destination, values):
+                    row.extend(additions)
+            if retained_models is not None:
+                retained_models.extend(models)
+    else:
+        for CV_repeat in range(repeats):
+            _,y_pred_global,y_pred_global_test,y_pred_global_external,y_pred_global_train_infold = kfold_cv(y_global,y_pred_global,
                                         y_pred_global_test,
                                         y_pred_global_external,
                                         model_data,loaded_model,
                                         Xy_data,CV_repeat,BO_opt=BO_opt,
-                                        y_pred_global_train_infold=y_pred_global_train_infold)
+                                        y_pred_global_train_infold=y_pred_global_train_infold,
+                                        retained_models=retained_models)
 
     # the per-point SDs are kept unrounded: rounding them here (e.g. to 2 decimals) made the
     # stability scores depend on the units of y, since small-scale targets (e.g. a y range of
@@ -2560,6 +2678,11 @@ def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt):
                 y_train_infold_pred.append(_classification_vote(y_val_trin))
         Xy_data['y_pred_train_infold'] = y_train_infold_pred
 
+    if retained_models is not None:
+        Xy_data['_cv_models'] = retained_models
+    prediction_keys = {f'y_pred_{subset}{suffix}' for subset in ('train', 'test', 'external')
+                       for suffix in ('', '_all', '_sd')} | {'y_pred_train_infold', '_cv_models'}
+    put(cache_key, {key: value for key, value in Xy_data.items() if key in prediction_keys})
     return Xy_data
 
 
@@ -2568,18 +2691,11 @@ def kfold_cv(y_global,y_pred_global,
              y_pred_global_external,
              model_data,loaded_model,Xy_data,random_state,
              BO_opt=False,shuffle=True,kfold_cv_type='repeated',
-             y_pred_global_train_infold=None,include_test=False):
+             y_pred_global_train_infold=None,include_test=False,retained_models=None):
     '''
     Perform a k-fold CV
     Uses StratifiedKFold for classification problems to maintain class distribution
     '''
-
-    # load CV scheme
-    if model_data['type'].lower() == 'clas':
-        # Use StratifiedKFold for classification to maintain class distribution
-        cv = StratifiedKFold(n_splits=int(model_data['kfold']), shuffle=shuffle, random_state=random_state)
-    else:
-        cv = KFold(n_splits=int(model_data['kfold']), shuffle=shuffle, random_state=random_state)
 
     # # load Xy values and sort using y_train as the sorting reference
     if kfold_cv_type == 'sorted':
@@ -2601,6 +2717,10 @@ def kfold_cv(y_global,y_pred_global,
             has_test = len(X_test) > 0
             if 'X_external_scaled' in Xy_data:
                 X_external = np.array(Xy_data['X_external_scaled'])
+
+    cv = make_cv(y_init, model_data['type'], int(model_data['kfold']),
+                 shuffle=shuffle, random_state=random_state,
+                 context=f'{kfold_cv_type.capitalize()} CV pool')
 
     ix_training, ix_valid = [], []
     # Loop through each fold and append the training & test indices to the empty lists above
@@ -2631,6 +2751,9 @@ def kfold_cv(y_global,y_pred_global,
             from sklearn.dummy import DummyClassifier
             fit = DummyClassifier(strategy='most_frequent').fit(X_train, y_train)
         y_pred_valid = fit.predict(X_valid)
+        if retained_models is not None:
+            import copy
+            retained_models.append(copy.deepcopy(fit))
         if not BO_opt:
             y_pred_test = fit.predict(X_test) if has_test else np.array([])
             if 'X_external_scaled' in Xy_data:
@@ -2687,6 +2810,38 @@ def sort_n_load(Xy_data,include_test=False):
     return sorted_X_all, sorted_y_all
 
 
+def classification_leverage_validation(loaded_model, model_data, Xy_data):
+    """Evaluate one fixed, class-covered descriptor-tail holdout; no test rows."""
+    from robert._classification_validation import make_leverage_plan, read_plan
+    y = np.asarray(Xy_data['y_train'])
+    X = np.asarray(Xy_data['X_train_scaled'])
+    names = Xy_data.get('names_train')
+    saved = Xy_data.get('classification_validation', model_data.get('classification_validation'))
+    if isinstance(saved, (str, dict)):
+        plan = read_plan(saved, y, names)
+    else:
+        plan = make_leverage_plan(X, y, names, model_data.get('X_descriptors'))
+    Xy_data['classification_validation'] = plan
+    for metric in ('acc', 'f1', 'mcc'):
+        Xy_data[f'{metric}_leverage'] = float('nan')
+    if plan['status'] != 'available':
+        return Xy_data
+    fit, holdout = plan['fit_positions'], plan['holdout_positions']
+    estimator = clone(loaded_model)
+    try:
+        estimator.fit(X[fit], y[fit])
+    except ValueError as error:
+        if 'worse than random' not in str(error).lower():
+            raise
+        from sklearn.dummy import DummyClassifier
+        estimator = DummyClassifier(strategy='most_frequent').fit(X[fit], y[fit])
+    predicted = estimator.predict(X[holdout])
+    for metric, value in zip(('acc', 'f1', 'mcc'), get_prediction_results(model_data, y[holdout], predicted)):
+        Xy_data[f'{metric}_leverage'] = value
+    Xy_data['y_leverage'], Xy_data['y_pred_leverage'] = y[holdout], predicted
+    return Xy_data
+
+
 def sorted_kfold_cv(loaded_model,model_data,Xy_data,error_labels,include_test=False):
     '''
     Performs a sorted k-fold cross-validation on the Xy dataset. Returns the average of the two results
@@ -2729,8 +2884,9 @@ def sorted_kfold_cv(loaded_model,model_data,Xy_data,error_labels,include_test=Fa
             Xy_data[f'{error2}_train_sorted_CV'].append(f1_fold)
             Xy_data[f'{error3}_train_sorted_CV'].append(mcc_fold)
 
-        # Measure fold stability by difference between best and worst fold
-        Xy_data[f'{model_data["error_type"]}_up_bottom'] = np.mean(np.abs(Xy_data[f'{model_data["error_type"]}_train_sorted_CV']))
+        # Mean classification performance, retaining MCC's direction. Absolute
+        # values would reward inverse association; this is not a stability score.
+        Xy_data[f'{model_data["error_type"]}_up_bottom'] = np.mean(Xy_data[f'{model_data["error_type"]}_train_sorted_CV'])
 
     return Xy_data
 
@@ -2755,6 +2911,7 @@ def _cv_within_partition(self,model_data,X_train_pool,y_train_pool,X_test_pool,y
         'y_train': y_train_pool,
         'X_test_scaled': X_test_pool,
         'y_test': y_test_pool,
+        '_ml_workers': getattr(self.args, 'ml_workers', 1),
     }
     temp_Xy_data = repeated_kfold_cv(model_data,loaded_model,temp_Xy_data,BO_opt=False)
 
@@ -2985,7 +3142,7 @@ def applicability_domain_plot(self,model_data,Xy_data,path_n_suffix):
         point_ids=np.concatenate([point_ids[train_idx],point_ids[test_idx]]),
         name_column=model_data['names'],
         observed=np.concatenate([y_train_ad,y_test_ad]),
-        predicted=np.concatenate([y_pred_train_ad,y_pred_test_ad]))
+        predicted=np.concatenate([y_pred_train_ad,y_pred_test_ad]), render=figures_enabled(self))
 
     self.args.log.write(f"      -  Applicability domain (leverage) : Test RMSE = {rmse_ad:.2}, CV RMSE = {rmse_cv_ad:.2}, h* = {h_star:.2}")
 
@@ -3023,7 +3180,7 @@ def _place_legend(ax,all_x,all_y,labels,fontsize=14):
 
 
 def _williams_plot(path_n_suffix,leverage_train,resid_train,leverage_test,resid_test,h_star,
-                   print_fun=True,point_ids=None,name_column=None,observed=None,predicted=None):
+                   print_fun=True,point_ids=None,name_column=None,observed=None,predicted=None,render=True):
     '''
     Standard QSAR "Williams plot": leverage (x) vs standardized residual (y), marking the
     warning leverage h* and the +-3 SD bounds that define the applicability domain.
@@ -3032,46 +3189,48 @@ def _williams_plot(path_n_suffix,leverage_train,resid_train,leverage_test,resid_
     surrounding item text already says what the plot shows
     '''
 
-    importlib.reload(plt) # needed to avoid threading issues
-    sb.set(style="ticks")
-    graph_style = get_graph_style()
+    if render:
+        importlib.reload(plt) # needed to avoid threading issues
+        sb.set(style="ticks")
+        graph_style = get_graph_style()
 
-    _, ax = plt.subplots(figsize=(7.45,6))
-    plt.xticks(fontsize=14)
-    plt.yticks(fontsize=14)
+        _, ax = plt.subplots(figsize=(7.45,6))
+        plt.xticks(fontsize=14)
+        plt.yticks(fontsize=14)
 
-    if print_fun:
-        plt.text(0.5, 1.08, f'Applicability domain (Williams plot) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-            fontsize=14, fontweight='bold', transform = ax.transAxes)
+        if print_fun:
+            plt.text(0.5, 1.08, f'Applicability domain (Williams plot) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
+                fontsize=14, fontweight='bold', transform = ax.transAxes)
 
-    _ = ax.scatter(leverage_train, resid_train,
-                c = graph_style['color_train'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
-    _ = ax.scatter(leverage_test, resid_test,
-                c = graph_style['color_test'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=3)
+        _ = ax.scatter(leverage_train, resid_train,
+                    c = graph_style['color_train'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
+        _ = ax.scatter(leverage_test, resid_test,
+                    c = graph_style['color_test'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=3)
 
-    ax.axhline(3, color='dimgray', linestyle='--', linewidth=1, zorder=1)
-    ax.axhline(-3, color='dimgray', linestyle='--', linewidth=1, zorder=1)
-    ax.axvline(h_star, color='dimgray', linestyle='--', linewidth=1, zorder=1)
+        ax.axhline(3, color='dimgray', linestyle='--', linewidth=1, zorder=1)
+        ax.axhline(-3, color='dimgray', linestyle='--', linewidth=1, zorder=1)
+        ax.axvline(h_star, color='dimgray', linestyle='--', linewidth=1, zorder=1)
 
-    _place_legend(ax,np.concatenate([leverage_train,leverage_test]),np.concatenate([resid_train,resid_test]),
-        ['Typical 80%','High leverage 20%'],fontsize=12)
+        _place_legend(ax,np.concatenate([leverage_train,leverage_test]),np.concatenate([resid_train,resid_test]),
+            ['Typical 80%','High leverage 20%'],fontsize=12)
 
-    plt.ylabel('Standardized residual', fontsize=14)
-    plt.xlabel('Leverage', fontsize=14)
+        plt.ylabel('Standardized residual', fontsize=14)
+        plt.xlabel('Leverage', fontsize=14)
 
-    all_leverage = np.concatenate([leverage_train, leverage_test])
-    all_resid = np.concatenate([resid_train, resid_test])
-    x_max = max(max(all_leverage)*1.1, h_star*1.2)
-    y_max = max(max(np.abs(all_resid))*1.1, 3.5)
+        all_leverage = np.concatenate([leverage_train, leverage_test])
+        all_resid = np.concatenate([resid_train, resid_test])
+        x_max = max(max(all_leverage)*1.1, h_star*1.2)
+        y_max = max(max(np.abs(all_resid))*1.1, 3.5)
 
-    ax.grid(linestyle='--', linewidth=1)
-    plt.xlim(0, x_max)
-    plt.ylim(-y_max, y_max)
+        ax.grid(linestyle='--', linewidth=1)
+        plt.xlim(0, x_max)
+        plt.ylim(-y_max, y_max)
 
-    williams_plot_file = f'{os.path.dirname(path_n_suffix)}/Results_boundary_williams_{os.path.basename(path_n_suffix)}.png'
-    plt.savefig(f'{williams_plot_file}', dpi=300, bbox_inches='tight')
-    plt.close()
+        williams_plot_file = f'{os.path.dirname(path_n_suffix)}/Results_boundary_williams_{os.path.basename(path_n_suffix)}.png'
+        plt.savefig(f'{williams_plot_file}', dpi=300, bbox_inches='tight')
+        plt.close()
     if point_ids is not None:
+        williams_plot_file = f'{os.path.dirname(path_n_suffix)}/Results_boundary_williams_{os.path.basename(path_n_suffix)}.png'
         point_count = len(leverage_train) + len(leverage_test)
         pd.DataFrame({
             'point_id': point_ids,
@@ -3094,6 +3253,8 @@ def _boundary_scatter(self,model_data,path_n_suffix,file_prefix,y_rest,y_pred_re
     surrounding item text already says what the plot shows
     '''
 
+    if not figures_enabled(self):
+        return
     importlib.reload(plt) # needed to avoid threading issues
     sb.set(style="ticks")
     graph_style = get_graph_style()
@@ -3171,7 +3332,7 @@ def k_means(self,X_scaled,csv_y,size,seed,idx_list):
         kmeans.fit(X_scaled_array)
     except ValueError:
         self.args.log.write("\nx  The K-means clustering process failed! This might be due to having NaN or strings as descriptors (curate the data first with CURATE) or having too few datapoints!")
-        sys.exit()
+        raise RobertError()
     centers = kmeans.cluster_centers_
 
     # Euclidean distance from every point to every cluster center, computed once with a
@@ -3238,8 +3399,10 @@ def scoring_n_score(self,model_data,Xy_data,loaded_model):
 
     error_type = model_data['error_type'].lower()
     scoring = get_scoring_key(model_data['type'],error_type)
-    cv_model = RepeatedKFold(n_splits=self.args.kfold, n_repeats=self.args.repeat_kfolds, random_state=self.args.seed)
-    score_model = cross_val_score(estimator = loaded_model, X=Xy_data['X_train_scaled'], y=Xy_data['y_train'],scoring=scoring, cv =cv_model)
+    cv_model = make_cv(Xy_data['y_train'], model_data['type'], self.args.kfold,
+                       repeats=self.args.repeat_kfolds, random_state=self.args.seed,
+                       context='PFI training pool')
+    score_model = cross_val_score(estimator = loaded_model, X=Xy_data['X_train_scaled'], y=Xy_data['y_train'],scoring=scoring, cv=cv_model, error_score='raise')
     score_model = score_model.mean()
 
     if model_data['error_type'].lower() in ['rmse','mae']:
@@ -3645,44 +3808,15 @@ def shap_analysis(self,Xy_data,model_data,path_n_suffix,loaded_model):
     Xy_data['X_train_scaled']/['y_train']
     '''
 
-    importlib.reload(plt) # needed to avoid threading issues
-    _, _ = plt.subplots(figsize=(7.45,6))
+    if figures_enabled(self):
+        importlib.reload(plt) # needed to avoid threading issues
+        _, _ = plt.subplots(figsize=(7.45,6))
 
     shap_plot_file = f'{os.path.dirname(path_n_suffix)}/SHAP_{os.path.basename(path_n_suffix)}.png'
 
-    # run the SHAP analysis and save the plot
-    shap_values = None
-    if model_data['model'].upper() in ['RF', 'GB']:
-        # exact Shapley values for tree ensembles in polynomial time, instead of
-        # the Exact/Permutation fallback that shap.Explainer(model.predict, X) uses
-        # (that fallback can't detect the tree structure and gets very slow on
-        # datasets with many rows and/or descriptors). Some tree models aren't supported by
-        # TreeExplainer (i.e. GradientBoostingClassifier with more than two classes) - those
-        # use the generic fallback below instead of crashing PREDICT
-        try:
-            explainer = shap.TreeExplainer(loaded_model)
-            shap_values = explainer(Xy_data['X_train_scaled'])
-        except Exception:
-            shap_values = None
-    elif model_data['model'].upper() == 'MVL':
-        # exact Shapley values in closed form for linear models (no repeated
-        # model evaluations), instead of the black-box Exact/Permutation fallback
-        explainer = shap.LinearExplainer(loaded_model, Xy_data['X_train_scaled'])
-        shap_values = explainer(Xy_data['X_train_scaled'])
-    if shap_values is None:
-        # black-box models (NN, GP, AdaB) still need the generic Exact/Permutation
-        # fallback, which gets slow because its cost scales with the size of the
-        # background data. Summarizing the background speeds this up a lot on large
-        # datasets; below 100 points summarizing barely helps and only adds
-        # approximation error, so the full training set is used as-is in that case
-        background = Xy_data['X_train_scaled']
-        if len(background) > 100:
-            background = shap.sample(background, nsamples=100, random_state=model_data['seed'])
-        explainer = shap.Explainer(loaded_model.predict, background, seed=model_data['seed'])
-        try:
-            shap_values = explainer(Xy_data['X_train_scaled'])
-        except ValueError:
-            shap_values = explainer(Xy_data['X_train_scaled'],max_evals=(2*len(Xy_data['X_train_scaled'].columns))+1)
+    import shap
+    from robert._shap import explain
+    shap_values = explain(loaded_model, Xy_data['X_train_scaled'], model_data['model'], model_data['seed'])
 
     if np.asarray(shap_values.values).ndim == 3:
         # classifiers return SHAP values per class (n_samples, n_features, n_classes);
@@ -3691,17 +3825,18 @@ def shap_analysis(self,Xy_data,model_data,path_n_suffix,loaded_model):
         # problems) explicitly and plot/summarize a plain 2D array throughout
         shap_values = shap_values[..., -1]
 
-    shap_show = [self.args.shap_show,len(Xy_data['X_train_scaled'].columns)]
-    aspect_shap = 25+((min(shap_show)-2)*5)
-    height_shap = 1.2+min(shap_show)/4
+    if figures_enabled(self):
+        shap_show = [self.args.shap_show,len(Xy_data['X_train_scaled'].columns)]
+        aspect_shap = 25+((min(shap_show)-2)*5)
+        height_shap = 1.2+min(shap_show)/4
 
-    # explainer = shap.TreeExplainer(loaded_model) # in case the standard version doesn't work
-    _ = shap.summary_plot(shap_values, Xy_data['X_train_scaled'], max_display=self.args.shap_show,
-                          show=False, plot_size=[7.45,height_shap],
-                          rng=np.random.default_rng(model_data['seed']))
+        # explainer = shap.TreeExplainer(loaded_model) # in case the standard version doesn't work
+        _ = shap.summary_plot(shap_values, Xy_data['X_train_scaled'], max_display=self.args.shap_show,
+                              show=False, plot_size=[7.45,height_shap],
+                              rng=np.random.default_rng(model_data['seed']))
 
-    # set title
-    plt.title(f'SHAP analysis of {os.path.basename(path_n_suffix)}', fontsize = 14, fontweight="bold")
+        # set title
+        plt.title(f'SHAP analysis of {os.path.basename(path_n_suffix)}', fontsize = 14, fontweight="bold")
 
     path_reduced = '/'.join(f'{shap_plot_file}'.replace('\\','/').split('/')[-2:])
     print_shap = f"\n   o  SHAP plot saved in {path_reduced}"
@@ -3719,14 +3854,19 @@ def shap_analysis(self,Xy_data,model_data,path_n_suffix,loaded_model):
     for i,desc in enumerate(desc_list):
         print_shap += f"\n      -  {desc} = min: {min_list[i]:.2}, max: {max_list[i]:.2}"
 
+    if not figures_enabled(self):
+        print_shap = print_shap.replace('SHAP plot saved in', 'SHAP analysis computed for')
     self.args.log.write(print_shap)
+    from robert._presentation import record_relevance
+    record_relevance(self, print_shap, shap=True)
 
-    # adjust width of the colorbar
-    plt.gcf().axes[-1].set_aspect(aspect_shap)
-    plt.gcf().axes[-1].set_box_aspect(aspect_shap)
+    if figures_enabled(self):
+        # adjust width of the colorbar
+        plt.gcf().axes[-1].set_aspect(aspect_shap)
+        plt.gcf().axes[-1].set_box_aspect(aspect_shap)
     
-    plt.savefig(f'{shap_plot_file}', dpi=300, bbox_inches='tight')
-    plt.close()
+        plt.savefig(f'{shap_plot_file}', dpi=300, bbox_inches='tight')
+        plt.close()
 
 
 def PFI_plot(self,Xy_data,model_data,path_n_suffix,loaded_model):
@@ -3739,7 +3879,10 @@ def PFI_plot(self,Xy_data,model_data,path_n_suffix,loaded_model):
     pfi_plot_file = f'{os.path.dirname(path_n_suffix)}/PFI_{os.path.basename(path_n_suffix)}.png'
 
     # select scoring function for PFI analysis based on the error type
-    scoring, _, error_type = scoring_n_score(self,model_data,Xy_data,loaded_model)
+    # This plot uses a fitted model; the CV baseline is only needed by
+    # PFI_filter, where it determines which descriptors survive selection.
+    error_type = model_data['error_type'].lower()
+    scoring = get_scoring_key(model_data['type'], error_type)
 
     perm_importance = permutation_importance(loaded_model, Xy_data['X_train_scaled'], Xy_data['y_train'], scoring=scoring, n_repeats=self.args.pfi_epochs, random_state=model_data['seed'], n_jobs=1)
 
@@ -3755,17 +3898,18 @@ def PFI_plot(self,Xy_data,model_data,path_n_suffix,loaded_model):
     PFI_values_plot = PFI_values[:self.args.pfi_show][::-1]
     desc_list_plot = desc_list[:self.args.pfi_show][::-1]
 
-    # plot and print results
-    _, ax = plt.subplots(figsize=(7.45,6))
-    y_ticks = np.arange(0, len(desc_list_plot))
-    ax.barh(desc_list_plot, PFI_values_plot)
-    ax.set_yticks(y_ticks,labels=desc_list_plot,fontsize=14)
-    plt.text(0.5, 1.08, f'Permutation feature importances (PFIs) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-        fontsize=14, fontweight='bold', transform = ax.transAxes)
-    ax.set(ylabel=None, xlabel='PFI')
+    if figures_enabled(self):
+        # plot and print results
+        _, ax = plt.subplots(figsize=(7.45,6))
+        y_ticks = np.arange(0, len(desc_list_plot))
+        ax.barh(desc_list_plot, PFI_values_plot)
+        ax.set_yticks(y_ticks,labels=desc_list_plot,fontsize=14)
+        plt.text(0.5, 1.08, f'Permutation feature importances (PFIs) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
+            fontsize=14, fontweight='bold', transform = ax.transAxes)
+        ax.set(ylabel=None, xlabel='PFI')
 
-    plt.savefig(f'{pfi_plot_file}', dpi=300, bbox_inches='tight')
-    plt.close()
+        plt.savefig(f'{pfi_plot_file}', dpi=300, bbox_inches='tight')
+        plt.close()
 
     path_reduced = '/'.join(f'{pfi_plot_file}'.replace('\\','/').split('/')[-2:])
     print_PFI = f"\n   o  PFI plot saved in {path_reduced}"
@@ -3775,7 +3919,11 @@ def PFI_plot(self,Xy_data,model_data,path_n_suffix,loaded_model):
     for i,desc in enumerate(desc_list):
         print_PFI += f"\n      -  {desc} = {PFI_values[i]:.2} +- {PFI_sd[i]:.2}"
     
+    if not figures_enabled(self):
+        print_PFI = print_PFI.replace('PFI plot saved in', 'PFI analysis computed for')
     self.args.log.write(print_PFI)
+    from robert._presentation import record_relevance
+    record_relevance(self, print_PFI)
 
 
 def outlier_plot(self,Xy_data,path_n_suffix,name_points,graph_style):
@@ -3787,46 +3935,48 @@ def outlier_plot(self,Xy_data,path_n_suffix,name_points,graph_style):
     # detect outliers
     outliers_data, print_outliers = outlier_filter(self, Xy_data, name_points)
 
-    # plot data in SD units
-    sb.set(style="ticks")
-
-    _, ax = plt.subplots(figsize=(7.45,6))
-    plt.text(0.5, 1.08, f'Outlier analysis of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-    fontsize=14, fontweight='bold', transform = ax.transAxes)
-
-    plt.grid(linestyle='--', linewidth=1)
-    _ = ax.scatter(outliers_data['train_scaled'], outliers_data['train_scaled'],
-            c = graph_style['color_train'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
-    _ = ax.scatter(outliers_data['test_scaled'], outliers_data['test_scaled'],
-        c = graph_style['color_test'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
-    
-    # Set styling preferences and graph limits
-    plt.xlabel('SD of the errors',fontsize=14)
-    plt.xticks(fontsize=14)
-    plt.ylabel('SD of the errors',fontsize=14)
-    plt.yticks(fontsize=14)
-    
-    axis_limit = max(outliers_data['train_scaled'], key=abs)
-    if outliers_data.get('test_scaled') is not None and len(outliers_data['test_scaled']) > 0:
-        if max(outliers_data['test_scaled'], key=abs) > axis_limit:
-            axis_limit = max(outliers_data['test_scaled'], key=abs)
-    axis_limit = axis_limit+0.5
-    if axis_limit < 2.5: # this fixes a problem when representing rectangles in graphs with low SDs
-        axis_limit = 2.5
-    plt.ylim(-axis_limit, axis_limit)
-    plt.xlim(-axis_limit, axis_limit)
-
-    # plot rectangles in corners
-    diff_tvalue = axis_limit - self.args.t_value
-    Rectangle_top = mpatches.Rectangle(xy=(axis_limit, axis_limit), width=-diff_tvalue, height=-diff_tvalue, facecolor='grey', alpha=0.3)
-    Rectangle_bottom = mpatches.Rectangle(xy=(-(axis_limit), -(axis_limit)), width=diff_tvalue, height=diff_tvalue, facecolor='grey', alpha=0.3)
-    ax.add_patch(Rectangle_top)
-    ax.add_patch(Rectangle_bottom)
-
-    # save plot and print results
     outliers_plot_file = f'{os.path.dirname(path_n_suffix)}/Outliers_{os.path.basename(path_n_suffix)}.png'
-    plt.savefig(f'{outliers_plot_file}', dpi=300, bbox_inches='tight')
-    plt.close()
+
+    if figures_enabled(self):
+        # plot data in SD units
+        sb.set(style="ticks")
+
+        _, ax = plt.subplots(figsize=(7.45,6))
+        plt.text(0.5, 1.08, f'Outlier analysis of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
+        fontsize=14, fontweight='bold', transform = ax.transAxes)
+
+        plt.grid(linestyle='--', linewidth=1)
+        _ = ax.scatter(outliers_data['train_scaled'], outliers_data['train_scaled'],
+                c = graph_style['color_train'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
+        _ = ax.scatter(outliers_data['test_scaled'], outliers_data['test_scaled'],
+            c = graph_style['color_test'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
+    
+        # Set styling preferences and graph limits
+        plt.xlabel('SD of the errors',fontsize=14)
+        plt.xticks(fontsize=14)
+        plt.ylabel('SD of the errors',fontsize=14)
+        plt.yticks(fontsize=14)
+    
+        axis_limit = max(outliers_data['train_scaled'], key=abs)
+        if outliers_data.get('test_scaled') is not None and len(outliers_data['test_scaled']) > 0:
+            if max(outliers_data['test_scaled'], key=abs) > axis_limit:
+                axis_limit = max(outliers_data['test_scaled'], key=abs)
+        axis_limit = axis_limit+0.5
+        if axis_limit < 2.5: # this fixes a problem when representing rectangles in graphs with low SDs
+            axis_limit = 2.5
+        plt.ylim(-axis_limit, axis_limit)
+        plt.xlim(-axis_limit, axis_limit)
+
+        # plot rectangles in corners
+        diff_tvalue = axis_limit - self.args.t_value
+        Rectangle_top = mpatches.Rectangle(xy=(axis_limit, axis_limit), width=-diff_tvalue, height=-diff_tvalue, facecolor='grey', alpha=0.3)
+        Rectangle_bottom = mpatches.Rectangle(xy=(-(axis_limit), -(axis_limit)), width=diff_tvalue, height=diff_tvalue, facecolor='grey', alpha=0.3)
+        ax.add_patch(Rectangle_top)
+        ax.add_patch(Rectangle_bottom)
+
+        # save plot and print results
+        plt.savefig(f'{outliers_plot_file}', dpi=300, bbox_inches='tight')
+        plt.close()
     
     path_reduced = '/'.join(f'{outliers_plot_file}'.replace('\\','/').split('/')[-2:])
     print_outliers += f"\n   o  Outliers plot saved in {path_reduced}"
@@ -3840,7 +3990,14 @@ def outlier_plot(self,Xy_data,path_n_suffix,name_points,graph_style):
     print_outliers = outlier_analysis(print_outliers,outliers_data,'train')
     print_outliers = outlier_analysis(print_outliers,outliers_data,'test')
     
+    if not figures_enabled(self):
+        print_outliers = print_outliers.replace('Outliers plot saved in', 'Outliers analysis computed for')
     self.args.log.write(print_outliers)
+    from robert._presentation import record
+    outliers = list(outliers_data['outliers_train']) + list(outliers_data['outliers_test'])
+    count = len(outliers_data['train_scaled']) + len(outliers_data['test_scaled'])
+    record(self, 'max_sd', max([abs(float(f'{value:.2}')) for value in outliers], default=0.0))
+    record(self, 'outlier_pct', 100 * len(outliers) / count if count else 0.0)
 
 
 def outlier_analysis(print_outliers,outliers_data,outliers_set):
@@ -3930,15 +4087,17 @@ def distribution_plot(self,Xy_data,path_n_suffix,params_dict):
     Plots histogram (reg) or bin plot (clas).
     '''
 
-    # make graph
-    importlib.reload(plt) # needed to avoid threading issues
-    sb.set(style="ticks")
+    ax = None
+    if figures_enabled(self):
+        # make graph
+        importlib.reload(plt) # needed to avoid threading issues
+        sb.set(style="ticks")
 
-    _, ax = plt.subplots(figsize=(7.45,6))
-    plt.text(0.5, 1.08, f'y-values distribution (CV + test) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-    fontsize=14, fontweight='bold', transform = ax.transAxes)
+        _, ax = plt.subplots(figsize=(7.45,6))
+        plt.text(0.5, 1.08, f'y-values distribution (CV + test) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
+        fontsize=14, fontweight='bold', transform = ax.transAxes)
 
-    plt.grid(linestyle='--', linewidth=1)
+        plt.grid(linestyle='--', linewidth=1)
 
     # combine train and validation sets
     y_combined = pd.concat([Xy_data['y_train'],Xy_data['y_test']], axis=0).reset_index(drop=True)
@@ -3954,24 +4113,25 @@ def distribution_plot(self,Xy_data,path_n_suffix,params_dict):
             class_mapping_reverse = _parse_class_mapping_reverse(class_mapping_reverse)
         y_dist_dict,ax = plot_y_count(y_combined,ax,class_mapping_reverse)
 
-    # set styling preferences and graph limits
-    plt.xlabel(f'{params_dict["y"]} values',fontsize=14)
-    plt.xticks(fontsize=14)
-    plt.ylabel('Frequency',fontsize=14)
-    plt.yticks(fontsize=14)
-
-    # set limits
-    if params_dict['type'].lower() == 'reg':
-        border_y_range = 0.1*np.abs(max(y_combined)-min(y_combined))
-        plt.xlim(min(y_combined)-border_y_range, max(y_combined)+border_y_range)
-
-    # save plot and print results
-    orig_distrib_file = f'y_distribution_{os.path.basename(path_n_suffix)}.png'
-    plt.savefig(f'{orig_distrib_file}', dpi=300, bbox_inches='tight')
-    plt.close()
-    # for a VERY weird reason, I need to save the figure in the working directory and then move it into PREDICT
     final_distrib_file = f'{os.path.dirname(path_n_suffix)}/y_distribution_{os.path.basename(path_n_suffix)}.png'
-    shutil.move(orig_distrib_file, final_distrib_file)
+    if figures_enabled(self):
+        # set styling preferences and graph limits
+        plt.xlabel(f'{params_dict["y"]} values',fontsize=14)
+        plt.xticks(fontsize=14)
+        plt.ylabel('Frequency',fontsize=14)
+        plt.yticks(fontsize=14)
+
+        # set limits
+        if params_dict['type'].lower() == 'reg':
+            border_y_range = 0.1*np.abs(max(y_combined)-min(y_combined))
+            plt.xlim(min(y_combined)-border_y_range, max(y_combined)+border_y_range)
+
+        # save plot and print results
+        orig_distrib_file = f'y_distribution_{os.path.basename(path_n_suffix)}.png'
+        plt.savefig(f'{orig_distrib_file}', dpi=300, bbox_inches='tight')
+        plt.close()
+        # for a VERY weird reason, I need to save the figure in the working directory and then move it into PREDICT
+        shutil.move(orig_distrib_file, final_distrib_file)
 
     path_reduced = '/'.join(f'{final_distrib_file}'.replace('\\','/').split('/')[-2:])
     print_distrib = f"\n   o  y-values distribution plot saved in {path_reduced}"
@@ -4031,7 +4191,12 @@ def distribution_plot(self,Xy_data,path_n_suffix,params_dict):
         else:
             print_distrib += f"\n      o  Your data seems quite uniform"
 
+    if not figures_enabled(self):
+        print_distrib = print_distrib.replace('y-values distribution plot saved in', 'y-values distribution analysis computed for')
     self.args.log.write(print_distrib)
+    from robert._presentation import record
+    record(self, 'y_dist_info', print_distrib)
+    record(self, 'bimodal_y', 'WARNING! Your data seems to have two separate y-value groups' in print_distrib)
 
 
 def plot_quartiles(y_combined,ax):
@@ -4040,9 +4205,10 @@ def plot_quartiles(y_combined,ax):
     '''
 
     bins = max([round(len(y_combined)/5),5]) # at least 5 bins until 25 points
-    # histogram
-    y_hist, _, _ = ax.hist(y_combined, bins=bins,
-                color='#1f77b4', edgecolor='k', linewidth=1, alpha=1)
+    if ax is not None:
+        # histogram
+        y_hist, _, _ = ax.hist(y_combined, bins=bins,
+                    color='#1f77b4', edgecolor='k', linewidth=1, alpha=1)
 
     # uniformity lines to plot
     separation_range = np.abs(max(y_combined)-min(y_combined))/4
@@ -4052,8 +4218,9 @@ def plot_quartiles(y_combined,ax):
                     'line_4': min(y_combined) + (3*separation_range),
                     'line_5': max(y_combined)}
 
-    lines_plot = [quart_dict[line] for line in quart_dict]
-    ax.vlines([lines_plot], ymin=max(y_hist)*1.05, ymax=max(y_hist)*1.3, colors='crimson', linestyles='--')
+    if ax is not None:
+        lines_plot = [quart_dict[line] for line in quart_dict]
+        ax.vlines([lines_plot], ymin=max(y_hist)*1.05, ymax=max(y_hist)*1.3, colors='crimson', linestyles='--')
 
     # points in each quartile
     quart_dict['q1_points'] = []
@@ -4073,12 +4240,13 @@ def plot_quartiles(y_combined,ax):
         else:
             quart_dict['q4_points'].append(val)
 
-    x_quart = 0.185
-    for quart in quart_dict:
-        if 'points' in quart:
-            plt.text(x_quart, 0.845, f'Q{quart[1]}\n{len(quart_dict[quart])} points', horizontalalignment='center',
-                    fontsize=12, transform = ax.transAxes, backgroundcolor='w')
-            x_quart += 0.209
+    if ax is not None:
+        x_quart = 0.185
+        for quart in quart_dict:
+            if 'points' in quart:
+                plt.text(x_quart, 0.845, f'Q{quart[1]}\n{len(quart_dict[quart])} points', horizontalalignment='center',
+                        fontsize=12, transform = ax.transAxes, backgroundcolor='w')
+                x_quart += 0.209
 
     return quart_dict,ax
 
@@ -4098,10 +4266,11 @@ def plot_y_count(y_combined,ax,class_mapping_reverse=None):
             type_labels.append(label)
         count_labels.append(len(y_combined[y_combined == label]))
 
-    x_labels = list(range(len(type_labels)))
-    _ = ax.bar(x_labels, count_labels, tick_label=type_labels,
-                color='#1f77b4', edgecolor='k', linewidth=1, alpha=1,
-                width=0.4)
+    if ax is not None:
+        x_labels = list(range(len(type_labels)))
+        _ = ax.bar(x_labels, count_labels, tick_label=type_labels,
+                    color='#1f77b4', edgecolor='k', linewidth=1, alpha=1,
+                    width=0.4)
 
     y_dist_dict = {'type_labels': type_labels,
                    'count_labels': count_labels}
@@ -4174,6 +4343,39 @@ def get_error_labels(model_type):
     return error_labels[model_type_lower]
 
 
+def load_input_encoder(params_dir):
+    """Find the fitted schema beside an exported model or in its GENERATE root."""
+    import joblib
+    model_folder = Path(params_dir).resolve()
+    folders = [model_folder]
+    for ancestor in model_folder.parents:
+        if ancestor.name in ('Best_model', 'All_models'):
+            folders.append(ancestor.parent)
+            break
+    for folder in folders:
+        path = folder / 'input_encoder.joblib'
+        if path.is_file():
+            return joblib.load(path)
+    return None
+
+
+def external_input_encoder(params_dir, csv_test, descriptors):
+    """Choose raw fitted input or explicit encoded descriptors without refitting."""
+    encoder = load_input_encoder(params_dir)
+    header = read_csv(csv_test, nrows=0).columns
+    if encoder is not None and set(encoder.feature_names_in_).issubset(header):
+        return encoder
+    if not set(descriptors).issubset(header):
+        expected = list(encoder.feature_names_in_) if encoder is not None else descriptors
+        raise ValueError(
+            f'Missing prediction columns. Required raw predictors: {expected}. '
+            'Raw categorical inputs require the fitted CURATE input_encoder.joblib; '
+            'rerun CURATE and GENERATE for older models. Alternatively, supply all '
+            'selected descriptors already encoded as numeric columns.'
+        )
+    return None
+
+
 def load_db_n_params(self,params_dir,suffix,suffix_title,module,print_load):
     '''
     Loads the parameters and Xy databases from a folder, add scaled X data and print information
@@ -4193,7 +4395,14 @@ def load_db_n_params(self,params_dir,suffix,suffix_title,module,print_load):
     # load and adjust external set (if any)
     csv_external_df, csv_X_external,csv_y_external = None,None,None
     if self.args.csv_test != '':
-        csv_external_df,csv_X_external,csv_y_external = load_database(self,self.args.csv_test,'predict',external_test=True)
+        fitted_encoder = external_input_encoder(params_dir, self.args.csv_test, model_data['X_descriptors'])
+        if fitted_encoder is None:
+            # Legacy or explicitly encoded inputs still use training neighbors,
+            # restricted to the saved selected descriptors, never the new batch.
+            from robert._api_preprocessing import InputEncoder
+            fitted_encoder = InputEncoder(auto_fill=self.args.auto_fill).fit(csv_X)
+        csv_external_df,csv_X_external,csv_y_external = load_database(
+            self,self.args.csv_test,'predict',external_test=True,fitted_encoder=fitted_encoder)
         if (
             model_data['type'].lower() == 'clas'
             and csv_y_external is not None
@@ -4205,19 +4414,13 @@ def load_db_n_params(self,params_dir,suffix,suffix_title,module,print_load):
                 csv_y_external = csv_y_external.map(
                     lambda value: class_mapping.get(str(value), value)
                 ).astype(int)
-        try:
-            csv_X_external = csv_X_external[model_data['X_descriptors']]
-        except KeyError:
-            # this might fail if the initial categorical variables have not been transformed
+        csv_X_external = csv_X_external[model_data['X_descriptors']]
+        if fitted_encoder is None:
             try:
-                self.args.log.write(f"\n   x  There are missing descriptors in the test set! Looking for categorical variables converted from CURATE")
-                csv_X_external = categorical_transform(self,csv_X_external,'predict')
-                csv_X_external = csv_X_external[model_data['X_descriptors']]
-                self.args.log.write(f"   o  The missing descriptors were successfully created")
-            except KeyError:
-                self.args.log.write(f"   x  There are still missing descriptors in the test set! The following descriptors are needed: {model_data['X_descriptors']}")
-                self.args.log.finalize()
-                sys.exit()
+                csv_X_external = csv_X_external.apply(pd.to_numeric, errors='raise')
+            except (TypeError, ValueError) as error:
+                raise ValueError('Raw categorical prediction requires the fitted CURATE input_encoder.joblib. '
+                                 'Rerun CURATE and GENERATE; older models accept only encoded numeric descriptors.') from error
 
     # split tests
     Xy_data = prepare_sets(self,csv_df,csv_X,csv_y,test_points,model_data['names'],csv_external_df,csv_X_external,csv_y_external,BO_opt=False)
@@ -4262,10 +4465,12 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
 
         if self.args.test_set > 0:
             try:
-                test_points = test_select(self,X_scaled_df,csv_y)
+                test_points = (test_select(self,X_scaled_df,csv_y,csv_df)
+                               if self.args.split.lower() in HOLDOUTS
+                               else test_select(self,X_scaled_df,csv_y))
             except TypeError:
                 self.args.log.write(f'   x The data split process failed! This is probably due to using strings/words as values (use --curate to curate the data first)')
-                sys.exit()
+                raise RobertError()
 
             if self.args.checkml:
                 text_method = 'Before the CheckML evaluation, '
@@ -4279,6 +4484,9 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
                 'even': ', using an even distribution of data points across the range of y values.',
                 'rnd': ', using a random distribution of data points.',
                 'stratified': ', using a stratified distribution of data points.',
+                'group': ', using whole metadata groups (test holdout only; ordinary CV).',
+                'scaffold': ', using whole Murcko scaffold groups (test holdout only; ordinary CV).',
+                'time': ', using the latest times with ties kept together (test holdout only; ordinary CV).',
                 'kn': ', using k-means clustering to keep the most diverse points in the training set.',
             }.get(split_mode, '.')
             if split_mode in ['extra_q1','extra_q5']:
@@ -4291,8 +4499,34 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
     # load predefined sets and save the info in Xy data
     Xy_data = Xy_split(csv_df,csv_X,X_scaled_df,csv_y,csv_external_df,csv_X_external,X_scaled_external_df,csv_y_external,test_points,column_names)
 
+    validate_cv(Xy_data['y_train'], self.args.type, self.args.kfold,
+                self.args.repeat_kfolds, context='Training pool after the test split')
+
     # also store the descriptors used (the labels disappear after test_select() )
     Xy_data['X_descriptors'] = csv_X.columns.tolist()
+
+    if BO_opt and self.args.type.lower() == 'clas':
+        from robert._classification_validation import make_leverage_plan, pool_signature
+        reference = getattr(self, '_classification_reference', csv_X)
+        if (not reference.index.equals(csv_X.index) or
+                hasattr(self, '_classification_names') and
+                list(csv_df[column_names].astype(str)) != self._classification_names):
+            raise ValueError('Model-specific rows do not match the shared classification descriptor reference.')
+        pool = reference.loc[Xy_data['X_train'].index]
+        key = pool_signature(Xy_data['y_train'], Xy_data['names_train'])
+        if not hasattr(self, '_classification_plans'):
+            self._classification_plans = {}
+        if key not in self._classification_plans:
+            plan = make_leverage_plan(pool, Xy_data['y_train'], Xy_data['names_train'], list(pool.columns))
+            self._classification_plans[key] = plan
+            if plan['status'] == 'available':
+                self.args.log.write(f"   o Automatic leverage validation: {len(plan['holdout_positions'])}/{plan['pool_size']} "
+                                    'training-pool observations held out; fixed partition for candidates and PFI variants sharing this pool.')
+                if plan['class_coverage_adjusted']:
+                    self.args.log.write('      Class coverage required adjusting the global high-leverage tail.')
+            else:
+                self.args.log.write(f"   o Leverage validation unavailable: {plan['reason']} Optimizing ordinary CV only.")
+        Xy_data['classification_validation'] = self._classification_plans[key]
 
     return Xy_data
 
@@ -4306,8 +4540,11 @@ def load_dfs(self,folder_model,module,sanity_check=False,print_info=True):
         path_db = folder_model
     else:
         path_db = f"{Path(os.getcwd()).joinpath(folder_model)}"
-    if os.path.exists(path_db):
+    if os.path.isdir(path_db):
         csv_files = glob.glob(f'{Path(path_db).joinpath("*.csv")}')
+        params_files = [path for path in csv_files if not path.endswith('_db.csv')]
+        if len(params_files) != 1 or str(Path(params_files[0]).with_name(Path(params_files[0]).stem + '_db.csv')) not in csv_files:
+            raise RobertError(f'Expected one model parameter CSV and its matching _db.csv in {path_db}.')
         csv_files.sort(key=lambda f: f.endswith('_db.csv')) # sort the database file to be the last one, depending on the OS was taking first the dabatase and then the parameters
         for csv_file in csv_files:
             if csv_file.endswith('_db.csv'):
@@ -4318,9 +4555,15 @@ def load_dfs(self,folder_model,module,sanity_check=False,print_info=True):
                 csv_df,csv_X,csv_y = pd.DataFrame(),pd.DataFrame(),pd.DataFrame()
                 # convert df to dict, then adjust params to a valid format
                 model_data = load_params(self,csv_file)
+                for key in ('group_column', 'smiles_column', 'time_column'):
+                    column = model_data.get(key)
+                    if isinstance(column, str) and column:
+                        setattr(self.args, key, column)
+                        if column not in self.args.ignore:
+                            self.args.ignore.append(column)
     else:
         self.args.log.write(f"\nx  The folder with the model and database ({path_db}) does not exist! Did you use the destination=PATH option in the other modules?")
-        sys.exit()
+        raise RobertError()
 
     return csv_df,csv_X,csv_y,model_data,csv_name
 
@@ -4332,7 +4575,7 @@ def load_params(self,path_csv):
     
     PFI_df = pd.read_csv(path_csv, encoding='utf-8')
     PFI_dict = pd_to_dict(PFI_df)
-    PFI_dict = dict_formating(PFI_dict)
+    PFI_dict = dict_formating(PFI_dict, allow_unsafe_pickle=getattr(self.args, 'trust_artifacts', False))
     PFI_dict['params'] = model_adjust_params(self, PFI_dict['model'], PFI_dict['params'])
 
     return PFI_dict
@@ -4402,6 +4645,8 @@ def pearson_map(self,csv_df_pearson,module,params_dir=None,suffix_title=None):
     # this heatmap is drawn), so csv_df_pearson can still contain raw non-numeric descriptor
     # columns - .corr() raises ValueError outright on those instead of just excluding them
     corr_matrix = csv_df_pearson.corr(numeric_only=True)
+    if not figures_enabled(self):
+        return corr_matrix
     mask = np.zeros_like(corr_matrix, dtype=bool)
     mask[np.triu_indices_from(mask)]= True
 
@@ -4497,7 +4742,7 @@ def pearson_map(self,csv_df_pearson,module,params_dir=None,suffix_title=None):
     return corr_matrix
 
 
-def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_title=True):
+def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_title=True,destination=None):
     '''
     Creates a plot with the results of the flawed models in VERIFY.
     show_title=False skips the in-image title - used for the small (270px-wide) Section B
@@ -4512,8 +4757,7 @@ def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_titl
 
     # define names
     csv_name = os.path.basename(model_data['model']).split('_db.csv')[0]
-    base_csv_name = f'VERIFY/{csv_name}'
-    base_csv_path = f"{Path(os.getcwd()).joinpath(base_csv_name)}"
+    base_csv_path = str(Path(destination or Path.cwd() / 'VERIFY') / csv_name)
     path_n_suffix = f'{base_csv_path}_{suffix_title}'
 
     # unscored MVL baseline bar (see verify.mvl_baseline_test()), drawn apart from the tests
@@ -4680,25 +4924,15 @@ def _to_builtin(value):
     return value
 
 
-def serialize_model_params(params):
+def serialize_model_params(params, *, allow_unsafe_pickle=False):
     '''
-    Text version of a model's hyperparameters, saved in the GENERATE CSV and read back by
-    VERIFY/PREDICT/REPORT (see deserialize_model_params()). Values JSON can't store exactly
-    (objects such as GP kernels or base estimators, tuples, dicts with numeric keys such as
-    class_weight) are pickled and base64-encoded so they come back exactly as they were.
+    Typed JSON for plain values, tuples, numeric dictionary keys, NumPy arrays,
+    registered sklearn estimators and known GP kernels. Unsupported Python objects
+    require explicit allow_unsafe_pickle=True and remain trusted executable artifacts.
     '''
 
-    import base64
-    import pickle
-
-    serializable = {}
-    for param, value in params.items():
-        value = _to_builtin(value)
-        if _is_json_native(value):
-            serializable[param] = value
-        else:
-            serializable[param] = {_PICKLED_PARAM_KEY: base64.b64encode(pickle.dumps(value)).decode('ascii')}
-    return json.dumps(serializable)
+    from robert._param_codec import serialize
+    return serialize(params, allow_unsafe_pickle=allow_unsafe_pickle)
 
 
 def _restore_numeric_keys(value):
@@ -4724,31 +4958,15 @@ def _restore_numeric_keys(value):
     return restored
 
 
-def deserialize_model_params(params):
+def deserialize_model_params(params, *, allow_unsafe_pickle=False):
     '''
-    Inverse of serialize_model_params(): accepts the saved text (JSON, or the older
-    Python-literal format) or an already-parsed dict, and returns the hyperparameters with
-    their original Python types.
+    Read typed JSON or legacy JSON/Python literals. Embedded pickle payloads are
+    blocked unless allow_unsafe_pickle is explicitly True. Never enable it for
+    an artifact whose creator and contents you do not trust.
     '''
 
-    import base64
-    import pickle
-
-    if isinstance(params, str):
-        try:
-            params = json.loads(params)
-        except (json.JSONDecodeError, TypeError):
-            params = ast.literal_eval(params)
-    if not isinstance(params, dict):
-        return params
-
-    restored = {}
-    for param, value in params.items():
-        if isinstance(value, dict) and set(value) == {_PICKLED_PARAM_KEY}:
-            restored[param] = pickle.loads(base64.b64decode(value[_PICKLED_PARAM_KEY]))
-        else:
-            restored[param] = _restore_numeric_keys(value)
-    return restored
+    from robert._param_codec import deserialize
+    return deserialize(params, allow_unsafe_pickle=allow_unsafe_pickle)
 
 
 def parse_param_value(value):
@@ -4772,7 +4990,7 @@ def parse_param_value(value):
         return text
 
 
-def dict_formating(dict_csv):
+def dict_formating(dict_csv, *, allow_unsafe_pickle=False):
     '''
     Adapt format of dictionaries that come from dataframes loaded from CSV
     '''
@@ -4787,7 +5005,7 @@ def dict_formating(dict_csv):
             dict_csv['X_descriptors'] = ast.literal_eval(dict_csv['X_descriptors'])
 
     if 'params' in dict_csv:
-        dict_csv['params'] = deserialize_model_params(dict_csv['params'])
+        dict_csv['params'] = deserialize_model_params(dict_csv['params'], allow_unsafe_pickle=allow_unsafe_pickle)
 
     if 'class_mapping_reverse' in dict_csv:
         dict_csv['class_mapping_reverse'] = _parse_class_mapping_reverse(

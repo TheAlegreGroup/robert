@@ -91,11 +91,12 @@ def test_VERIFY(test_job):
         ):  # focus on the PFI since there is an unclear test
             start_reading = True
         if start_reading:
-            if "Results of flawed models and sorted cross-validation:" in line:
+            if ("Results of flawed models and sorted cross-validation:" in line
+                    or (test_job == "clas" and "Results of flawed models and leverage validation:" in line)):
                 results_line = True
                 if test_job == "clas":
                     assert (
-                        "Original MCC (10x 5-fold CV) 0.56 - 15% & 30% threshold = 0.48 & 0.39"
+                        "Original MCC (10x 5-fold CV) 0.6 - 15% & 30% threshold = 0.51 & 0.42"
                         in outlines[i + 1]
                     )
                     assert (
@@ -103,11 +104,11 @@ def test_VERIFY(test_job):
                         in outlines[i + 2]
                     )
                     assert (
-                        "o y_shuffle: PASSED, MCC = -0.17, lower than thresholds"
+                        "o y_shuffle: PASSED, MCC = -0.2, lower than thresholds"
                         in outlines[i + 3]
                     )
                     assert (
-                        "x onehot: FAILED, MCC = 0.59, higher than thresholds"
+                        "x onehot: FAILED, MCC = 0.58, higher than thresholds"
                         in outlines[i + 4]
                     )
                     assert (
@@ -115,7 +116,7 @@ def test_VERIFY(test_job):
                         in outlines[i + 5]
                     )
                     assert (
-                        "- Sorted CV : Accuracy = [0.88, 0.88, 0.86, 0.57, 1.0], F1 score = [0.89, 0.89, 0.89, 0.4, 1.0], MCC = [0.77, 0.77, 0.73, 0.35, 1.0]"
+                        "- Leverage validation : Accuracy = 0.8333, F1 score = 0.8, MCC = 0.7071; 6/30 training-pool rows held out"
                         in outlines[i + 6]
                     )
                 elif test_job == "standard":
@@ -134,10 +135,10 @@ def test_VERIFY(test_job):
                     # the one-hot encoded categorical descriptors from CURATE (Csub-H, Csub-Csub)
                     # only have 2 values, so the onehot test is disabled (N/A) - binarizing can't
                     # remove information from them (see onehot_test() in verify.py)
-                    assert (
-                        "- onehot: N/A, descriptor(s) with only 2 values (Csub-H,"
-                        in outlines[i + 4]
-                    )
+                    onehot = outlines[i + 4]
+                    assert "- onehot: N/A, descriptor(s) with only 2 values (" in onehot
+                    binary_names = set(onehot.rsplit('(', 1)[1].rstrip(')\n').split(', '))
+                    assert {'Csub-H', 'Csub-Csub'} <= binary_names
                     for offset, label in zip((2, 3, 5), ("y_mean", "y_shuffle", "cluster")):
                         line = outlines[i + offset]
                         assert f"{label}: PASSED, RMSE = " in line

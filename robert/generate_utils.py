@@ -8,6 +8,8 @@ import pandas as pd
 import numpy as np
 import glob
 import json
+from pathlib import Path
+from robert._metrics import finite_metric
 from robert.utils import (
     load_params,
     PFI_filter,
@@ -46,11 +48,17 @@ def BO_workflow(self, Xy_data, csv_df, ML_model):
                 'error_type': self.args.error_type.lower(),
                 'y': self.args.y,
                 'names': self.args.names,
+                'split': self.args.split,
+                'group_column': self.args.group_column,
+                'smiles_column': self.args.smiles_column,
+                'time_column': self.args.time_column,
                 'X_descriptors': Xy_data['X_descriptors']}
 
     if ML_model.upper() != 'MVL':
         bo_data['params'], bo_data[f"combined_{bo_data['error_type']}"] = BO_optimizer(self,bo_data,Xy_data)
         bo_data['params'] = model_adjust_params(self, bo_data['model'], bo_data['params'])
+        if bo_data['type'] == 'clas':
+            bo_data = BO_metrics(self, bo_data, Xy_data)
 
     else:
         bo_data['params'] = {}
@@ -59,6 +67,9 @@ def BO_workflow(self, Xy_data, csv_df, ML_model):
         self.args.log.write(f"   o Combined {bo_data['error_type'].upper()} for {bo_data['model']} (no BO needed) (no PFI filter): {metric_combined:.2}")
 
     # include the Set column to differentiate between train and test sets (and external test, if any)
+    if bo_data['type'] == 'clas':
+        self.args.log.write(f"      Ordinary CV {bo_data['error_type'].upper()} = {bo_data['ordinary_cv_score']:.4g}; "
+                            f"leverage holdout = {bo_data['leverage_score']:.4g}")
     csv_df = set_sets(csv_df,Xy_data)
 
     # save csv files with model params and with Xy datapoints - both filenames must use the
@@ -104,7 +115,7 @@ def PFI_workflow(self, csv_df, ML_model, Xy_data):
 
     desc_keep = calc_desc_keep(self,Xy_data,PFI_discard_cols)
 
-    discard_idx, descriptors_PFI = [],[]
+    descriptors_PFI = []
     # if no descriptors pass the filter, just choose them based on importance until having the number of descps from desc_keep
     if len(PFI_discard_cols) == len(descp_cols_pfi):
         PFI_discard_cols = []
@@ -112,12 +123,16 @@ def PFI_workflow(self, csv_df, ML_model, Xy_data):
     for _,column in enumerate(descp_cols_pfi):
         if column not in PFI_discard_cols and len(descriptors_PFI) < desc_keep:
             descriptors_PFI.append(column)
-        else:
-            discard_idx.append(column)
 
-    # only use the descriptors that passed the PFI filter
+    # Importance ranks decide membership. Retain the original input order for
+    # fitting and serialization so seeded models reproduce on reload.
+    selected = set(descriptors_PFI)
+    descriptors_PFI = [column for column in Xy_data['X_train_scaled'].columns if column in selected]
     Xy_data_PFI = Xy_data.copy()
-    Xy_data_PFI['X_train_scaled'] = Xy_data['X_train_scaled'].drop(discard_idx, axis=1)
+    for key in ('X_train', 'X_train_scaled', 'X_test', 'X_test_scaled', 'X_external', 'X_external_scaled'):
+        if key in Xy_data:
+            Xy_data_PFI[key] = Xy_data[key].loc[:, descriptors_PFI].copy()
+    Xy_data_PFI['X_descriptors'] = descriptors_PFI
 
     PFI_dict['X_descriptors'] = descriptors_PFI
 
@@ -215,10 +230,10 @@ def detect_best(folder):
     errors = []
     results_model = None
     for file in file_list:
-        if '_db' not in file:
+        if not Path(file).name.endswith('_db.csv'):
             results_model = pd.read_csv(f'{file}', encoding='utf-8')
             training_error = results_model[f"combined_{results_model['error_type'][0]}"][0]
-            errors.append(training_error)
+            errors.append(training_error if finite_metric(training_error) else np.nan)
         else:
             errors.append(np.nan)
 
@@ -250,7 +265,7 @@ def stage_all_models(folder):
 
     file_list = glob.glob(f'{folder}/*.csv')
     for file in file_list:
-        if '_db' not in file:
+        if not Path(file).name.endswith('_db.csv'):
             file_stem = os.path.basename(file).split('.csv')[0]
             db_file = f'{os.path.dirname(file)}/{file_stem}_db.csv'
             # PFI params files are already named e.g. "RF_PFI" (see save_pfi_csv()) - strip
@@ -269,10 +284,13 @@ def heatmap_workflow(self,folder_hm):
     Create matrix of ML models, training sizes and errors/precision
     """
 
+    from robert._presentation import figures_enabled
+    if not figures_enabled(self):
+        return
     path_raw = self.args.destination.joinpath(f"Raw_data")
     csv_data, model_list = {},[]
     for csv_file in glob.glob(path_raw.joinpath(f"{folder_hm}/*.csv").as_posix()):
-        if '_db' not in csv_file:
+        if not Path(csv_file).name.endswith('_db.csv'):
             basename = os.path.basename(csv_file)
             csv_model = basename.replace('.','_').split('_')[0]
             if csv_model not in model_list:

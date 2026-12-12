@@ -56,6 +56,13 @@ CheckML score
         or usefulness; their interpretation depends on the intended application. Review the underlying metrics
         and diagnostic alerts alongside the scores. Before interpreting a report, read the protocol and scoring
         details in this documentation carefully.
+      * **Undefined metrics do not receive a favorable score.** If a required
+        metric is NaN or infinite, the report shows **Score not available** and
+        excludes the model from score rankings. Python/JSON results contain
+        ``score_available=False``, an unavailable reason and the affected metric
+        names; unavailable totals are ``None``/``null``. An infinite degradation
+        ratio from dividing a finite error by a perfect zero-error baseline is
+        handled separately as the worst ratio score.
 
       .. note::
 
@@ -192,6 +199,14 @@ CheckML score
              competes too closely with the original, weakening evidence that meaningful relationships were learned.
            - Inspect the failed y-mean, y-shuffle, onehot, or cluster test. Check leakage, descriptor
              informativeness, and response quality; address the underlying issue and repeat VERIFY.
+         * - CV MCC is zero (Section B.1)
+           - Classification
+           - **Severe.** The original model's CV MCC is exactly zero. Each applicable
+             flawed-model test receives a -2 penalty, regardless of the baseline's result.
+             Tests marked N/A remain unscored.
+           - Inspect class-specific predictions and the confusion matrices. Check whether
+             the model only predicts the majority class, and improve predictive ability before
+             interpreting consistency or stability scores as evidence of model quality.
          * - Overfitting observed between train and validation (Section B.4)
            - Regression and classification
            - **Severe.** The train/validation comparison scores 0/2.
@@ -465,6 +480,14 @@ CheckML score
       low-y points, and the 80% remaining after holding out high-leverage points. For classification,
       only the interpolation CV pool is compared, using the MCC instead of the RMSE.
 
+      Classification's GENERATE objective is separate: it combines ordinary CV
+      and an automatic high-leverage holdout within the training+validation pool,
+      with equal weights when leverage validation is available. The objective
+      never includes the independent internal test rows, a CV-consistency term,
+      or a consistency tie-breaker. This change does not add a classification
+      Boundary robustness score. See :doc:`../Modules/generate` for the exact
+      procedure, small-data fallback and saved partition metadata.
+
       Each absolute percentage difference is
       ``abs((CV RMSE / full-data CV RMSE) - 1) * 100`` (or the same with MCC). Differences up to 15% show **Pass** (small
       differences between CV and full-data CV), above 15% through 30% show **Unclear**, and above 
@@ -554,8 +577,18 @@ CheckML score
                   0              ≥ 45%
                   ============== ======================================================================
 
-                  The penalties are summed across applicable tests. Tests marked N/A are skipped; when the original
-                  CV score is zero, the test status is still reported but no relative penalty can be calculated.
+                  The penalties are summed across applicable tests. Tests marked N/A are skipped.
+
+                  **Zero-MCC rule for classification:** when the original CV MCC is exactly zero,
+                  each applicable flawed-model test receives **-2 points, regardless of the test result**.
+                  The baseline metric and test status are still reported, but the scoring penalty is fixed.
+                  This gives -6 when y-mean, y-shuffle and onehot all apply, or -4 when onehot is N/A;
+                  the cluster test remains N/A for classification. This rule treats zero CV MCC as
+                  insufficient evidence of predictive skill, rather than trying to divide by zero
+                  to calculate relative degradation. It is an intentional change from published ROBERT 2.2.3.
+
+                  For other metrics with a zero original CV score, the test status is still reported
+                  but no relative penalty can be calculated.
 
                   The following examples show how the degradation is measured (the % above each bar is the
                   relative change of each "flawed" model with respect to the original CV result):

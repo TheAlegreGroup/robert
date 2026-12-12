@@ -1,0 +1,174 @@
+{
+  "binary_logistic": {
+    "reason": "Classification sorted-target validation was replaced by leverage validation (94b9a89). These fields do not contribute to any classification score.",
+    "changes": [
+      {
+        "operation": "remove",
+        "path": [
+          "No PFI",
+          "raw",
+          "scaled_mcc_sorted"
+        ],
+        "before": [
+          1.0,
+          0.4,
+          0.58,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "operation": "remove",
+        "path": [
+          "No PFI",
+          "raw",
+          "min_scaled_mcc"
+        ],
+        "before": 0.4
+      },
+      {
+        "operation": "remove",
+        "path": [
+          "No PFI",
+          "raw",
+          "max_scaled_mcc"
+        ],
+        "before": 1.0
+      },
+      {
+        "operation": "remove",
+        "path": [
+          "No PFI",
+          "raw",
+          "scaled_mcc_results_sorted"
+        ],
+        "before": [
+          "max",
+          "fail",
+          "fail",
+          "pass",
+          "pass"
+        ]
+      },
+      {
+        "operation": "replace",
+        "path": [
+          "No PFI",
+          "raw",
+          "sorted_cv_score"
+        ],
+        "before": 1,
+        "after": 0
+      },
+      {
+        "operation": "add",
+        "path": [
+          "No PFI",
+          "raw",
+          "leverage_mcc"
+        ],
+        "after": 1.0
+      }
+    ]
+  },
+  "multiclass_rf": {
+    "reason": "Classification sorted-target validation was replaced by leverage validation (94b9a89). These fields do not contribute to any classification score.",
+    "changes": [
+      {
+        "operation": "remove",
+        "path": [
+          "No PFI",
+          "raw",
+          "scaled_mcc_sorted"
+        ],
+        "before": [
+          0.0,
+          0.53,
+          0.28,
+          0.28,
+          0.1
+        ]
+      },
+      {
+        "operation": "remove",
+        "path": [
+          "No PFI",
+          "raw",
+          "min_scaled_mcc"
+        ],
+        "before": 0.0
+      },
+      {
+        "operation": "remove",
+        "path": [
+          "No PFI",
+          "raw",
+          "max_scaled_mcc"
+        ],
+        "before": 0.53
+      },
+      {
+        "operation": "remove",
+        "path": [
+          "No PFI",
+          "raw",
+          "scaled_mcc_results_sorted"
+        ],
+        "before": [
+          "fail",
+          "max",
+          "fail",
+          "fail",
+          "fail"
+        ]
+      },
+      {
+        "operation": "add",
+        "path": [
+          "No PFI",
+          "raw",
+          "leverage_mcc"
+        ],
+        "after": 0.5175
+      }
+    ]
+  },
+  "underfit_svr": {
+    "reason": "Structured diagnostics preserve the SHAP relevance warning that the 2.2.3 log parser overwrote when reading PFI (4b5b87a). Warning thresholds and scores are unchanged.",
+    "changes": [
+      {
+        "operation": "replace",
+        "path": [
+          "No PFI",
+          "warnings",
+          "moderate"
+        ],
+        "before": [
+          "Difficult to extrapolate new predictions in the upper zone (Section B.1)",
+          "A simpler MVL model performs better (Section B.1), consider trying MVL with the same descriptors",
+          "Weak CV predictions (Section B.2)",
+          "Difficult to extrapolate new predictions in the lower zone (Section B.2)",
+          "Weak test-set predictions (Section B.3)",
+          "Poor extrapolation to descriptors very different from training (Section B.3)",
+          "Predictions do not rank the points in the lower half of the y range (Section B.6)",
+          "Predictions do not rank the points in the upper half of the y range (Section B.6)",
+          "Response may have two separate groups, classification might fit better (Section C)",
+          "Slightly uneven y distribution (Section C)"
+        ],
+        "after": [
+          "Difficult to extrapolate new predictions in the upper zone (Section B.1)",
+          "A simpler MVL model performs better (Section B.1), consider trying MVL with the same descriptors",
+          "Weak CV predictions (Section B.2)",
+          "Difficult to extrapolate new predictions in the lower zone (Section B.2)",
+          "Weak test-set predictions (Section B.3)",
+          "Poor extrapolation to descriptors very different from training (Section B.3)",
+          "Predictions do not rank the points in the lower half of the y range (Section B.6)",
+          "Predictions do not rank the points in the upper half of the y range (Section B.6)",
+          "Response may have two separate groups, classification might fit better (Section C)",
+          "Slightly uneven y distribution (Section C)",
+          "Low-relevance descriptor(s) detected, try removing them (Section D)"
+        ]
+      }
+    ]
+  }
+}
