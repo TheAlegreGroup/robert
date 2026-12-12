@@ -1,5 +1,5 @@
-4. Command line
-===============
+4. Command line (offline)
+===========================
 
 .. include:: _checkml_example.rstinc
 

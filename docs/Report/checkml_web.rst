@@ -11,6 +11,8 @@ in your browser. Wait for the application to finish loading before uploading
 files. Keep the page open while the evaluation runs. No local Python
 installation is needed.
 
+Before uploading files, read the :doc:`data privacy notice <checkml_privacy>`.
+
 .. code-block:: text
 
    Open www.checkml.org -> Wait for the interface -> Upload your CSV

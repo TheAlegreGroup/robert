@@ -58,6 +58,7 @@ Special acknowledgments
    Report/score
    Report/checkml_database
    Report/checkml_evaluation
+   Report/checkml_privacy
    Report/repro
 
 .. toctree::

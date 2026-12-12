@@ -593,11 +593,13 @@ SCORE_INFO_SCHEME = 'checkml-info:'
 # Scoring criteria shown in the "i" icons of Section B. They must match the equations used to
 # calculate the scores (score_rmse_mcc(), calc_penalty_r2(), score_overfit(),
 # score_mcc_difference()...) and the tables of docs/Report/score.rst
-SCALED_RMSE_INFO = 'Scaled RMSE: +2 if ≤ 10%, +1 at 20%, 0 if ≥ 30% (linear).'
-R2_PENALTY_INFO = '{metric} penalty: 0 if ≥ 0.8, -1 at 0.6, -2 if ≤ 0.4 (linear).'
-MCC_INFO = 'MCC: +2 if ≥ 0.6, +1 at 0.3, 0 if ≤ 0 (linear).'
-RATIO_INFO = '+2 if ≤ 1.25, +1 at 1.5, 0 if ≥ 1.75 (linear).'
-DELTA_MCC_INFO = 'ΔMCC: +2 if ≤ 0.15, +1 at 0.30, 0 if ≥ 0.45 (linear).'
+SCALED_RMSE_INFO = 'Reward - scaled RMSE: +2 if ≤ 10%, +1 at 20%, 0 if ≥ 30% (linear).'
+R2_PENALTY_INFO = 'Penalty - {metric}: 0 if ≥ 0.8, -1 at 0.6, -2 if ≤ 0.4 (linear).'
+MCC_INFO = 'Reward - MCC: +2 if ≥ 0.6, +1 at 0.3, 0 if ≤ 0 (linear).'
+RATIO_INFO = 'Reward: +2 if ≤ 1.25, +1 at 1.5, 0 if ≥ 1.75 (linear).'
+DELTA_MCC_INFO = 'Reward - absolute ΔMCC: +2 if ≤ 0.15, +1 at 0.30, 0 if ≥ 0.45 (linear).'
+COMBINED_SCORE_INFO = 'Final score = reward + penalty, bounded to 0-2.'
+NO_PENALTY_INFO = 'No additional penalty; the reward is the final score.'
 
 # CheckML score documentation. Every tab of the page has a direct link (#slug of the tab
 # label, see docs/_static/tab_links.js), used to send each report item to its own tab.
@@ -715,7 +717,9 @@ def adv_flawed(suffix,data_score,spacing,pred_type):
     metric = data_score.get(f'flawed_metric_{suffix}', 'rmse' if pred_type == 'reg' else 'mcc')
     degradation = f'{metric.upper()} ' + ('increase' if metric in ('rmse', 'mae') else 'decrease')
     info = score_info_icon(f'Scoring from {min_score} to 0<br>Penalty per applicable test, from the {degradation} vs the original CV:'
-                           f'<br>0 if ≥ 45%, -1 at 30%, -2 if ≤ 15% (linear).')
+                           '<br>0 if ≥ 45%, -1 at 30%, -2 if ≤ 15% (linear).'
+                           '<br>Final score = sum of the applicable penalties; no rewards.'
+                           '<br>N/A tests and undefined relative degradation (original CV = 0) are omitted.')
     column = f"""
     <p style="text-align: justify; margin-top: 0px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('1. Model vs "flawed" models','flawed')}</span> &nbsp;({score_flawed:.1f} / 0) {info}</p>
     {score_adv_flawed}{flaw_result}</p>
@@ -743,7 +747,8 @@ def adv_predict(self,suffix,data_score,spacing,pred_type):
 
         predict_result = f'{metric_type[0]} ({cv_type}) = {scaled_rmse_cv}%.'
         predict_result += f'<br>{spacing}{metric_type[1]} ({cv_type}) = {r2_cv}.'
-        thres_line = f'{SCALED_RMSE_INFO}<br>{R2_PENALTY_INFO.format(metric="Q<sup>2</sup>")}'
+        thres_line = (f'{SCALED_RMSE_INFO}<br>{R2_PENALTY_INFO.format(metric="Q<sup>2</sup>")}'
+                      f'<br>{COMBINED_SCORE_INFO}')
         init_sep = f'<p style="text-align: justify; margin-top: 17px; margin-bottom: 0px;">{spacing}'
         score_adv_pred = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
         info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}')
@@ -761,7 +766,7 @@ def adv_predict(self,suffix,data_score,spacing,pred_type):
         score_label,predict_image = score_badge_2(self,data_score,suffix,display_score)
         metric_type = ['MCC']
         predict_result = f'{metric_type[0]} ({cv_type}) = {mcc_cv}.'
-        thres_line = MCC_INFO
+        thres_line = f'{MCC_INFO}<br>{NO_PENALTY_INFO}'
 
         init_sep = f'<p style="text-align: justify; margin-top: 17px; margin-bottom: 0px;">{spacing}'
         score_adv_pred = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
@@ -784,7 +789,8 @@ def adv_test(self,suffix,data_score,spacing,pred_type):
         metric_type = ['Scaled RMSE','R<sup>2</sup>']
         predict_result = f'{metric_type[0]} (test set) = {data_score.get(f"scaled_rmse_test_{suffix}", 0)}%.'
         predict_result += f'<br>{spacing}{metric_type[1]} (test set) = {data_score.get(f"r2_test_{suffix}", 0)}.'
-        thres_line = f'{SCALED_RMSE_INFO}<br>{R2_PENALTY_INFO.format(metric="R<sup>2</sup>")}'
+        thres_line = (f'{SCALED_RMSE_INFO}<br>{R2_PENALTY_INFO.format(metric="R<sup>2</sup>")}'
+                      f'<br>{COMBINED_SCORE_INFO}')
         score_adv_cv = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
         info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}')
         column = f"""<p style="text-align: justify; margin-top: 17px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('3. Test set predictions','cv_test')}</span> &nbsp;({score_label} &nbsp;<img src="file:///{test_image}" alt="score" style="width: 13%">) {info}</p>
@@ -801,7 +807,7 @@ def adv_test(self,suffix,data_score,spacing,pred_type):
         score_label,test_image = score_badge_2(self,data_score,suffix,display_score)
         metric_type = ['MCC']
         predict_result = f'{metric_type[0]} (test set) = {test_mcc}.'
-        thres_line = MCC_INFO
+        thres_line = f'{MCC_INFO}<br>{NO_PENALTY_INFO}'
 
         score_adv_cv = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
         info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}')
@@ -840,7 +846,7 @@ def adv_diff_test(self,suffix,data_score,spacing,pred_type):
         thres_line = DELTA_MCC_INFO
 
     score_adv_diff = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
-    info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}')
+    info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}<br>{NO_PENALTY_INFO}')
     column = f"""<p style="text-align: justify; margin-top: 20px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('5. CV vs test consistency','gap_diff')}</span> &nbsp;({score_label} &nbsp;<img src="file:///{diff_test_image}" alt="CheckML Score" style="width: 13%">) {info}</p>
     {score_adv_diff}<i>Relative differences in values from sections 2 and 3.</i><br>
     {spacing}{diff_result}</p>
@@ -898,12 +904,14 @@ def adv_cv_sd(self,suffix,data_score,spacing,pred_type='reg'):
             )
 
         thres_line = (
-            '(a)/(b) 4*SD vs y range: +2 if ≤ 25%, +1 at 50%, 0 if ≥ 75% (linear).'
-            '<br>(c) RMSE coef. of variation: +2 if ≤ 15%, +1 at 25%, 0 if ≥ 35% (linear).'
-            '<br>Score = average of (a), (b) and (c) + the most severe penalty'
-            '<br>from the 50% halves of the y range:'
-            '<br>Symmetric RMSE ratio: 0 if ≤ 1.25, -1 at 1.5, -2 if ≥ 1.75 (linear).'
+            'Rewards (a)/(b) - 4*SD vs y range: +2 if ≤ 25%, +1 at 50%, 0 if ≥ 75% (linear).'
+            '<br>Reward (c) - RMSE coef. of variation: +2 if ≤ 15%, +1 at 25%, 0 if ≥ 35% (linear).'
+            '<br>Penalties from the lowest and highest 50% halves of the y range:'
+            '<br>Symmetric RMSE ratio, max(low/high, high/low):'
+            '<br>0 if ≤ 1.25, -1 at 1.5, -2 if ≥ 1.75 (linear); undefined or zero ratio: -2.'
             '<br>Spearman in each half: 0 if ≥ 0.3, -1 at 0.05, -2 if ≤ -0.2 (linear).'
+            '<br>Final score = average of (a), (b) and (c), rounded to one decimal,'
+            ' + the most severe of these penalties, bounded to 0-2.'
         )
     else:
         disagree_a = data_score.get(f'clas_disagree_a_{suffix}',0)
@@ -915,9 +923,10 @@ def adv_cv_sd(self,suffix,data_score,spacing,pred_type='reg'):
             f'<br>{spacing}(b) CV disagreement (10 repeats) = {disagree_b}%.'
             f'<br>{spacing}(c) MCC coef. of variation = {mcc_cv_pct}%.'
         )
-        thres_line = ('(a)/(b) disagreement and (c) MCC coef. of variation:'
+        thres_line = ('Rewards (a)/(b) - disagreement; (c) - MCC coef. of variation:'
                       '<br>+2 if ≤ 15%, +1 at 25%, 0 if ≥ 35% (linear).'
-                      '<br>Score = average of (a), (b) and (c).')
+                      '<br>Final score = average of (a), (b) and (c), rounded to one decimal.'
+                      '<br>No additional penalty.')
 
     score_adv_pred = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
     info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}')
@@ -963,7 +972,7 @@ def adv_train_val_gap(self,suffix,data_score,spacing,pred_type='reg'):
         thres_line = DELTA_MCC_INFO
 
     score_adv_gap = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
-    info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}')
+    info = score_info_icon(f'Scoring from 0 to 2<br>{thres_line}<br>{NO_PENALTY_INFO}')
     column = f"""<p style="text-align: justify; margin-top: 20px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('4. Train vs validation gap','gap_diff')}</span> &nbsp;({score_label} &nbsp;<img src="file:///{gap_image}" alt="CheckML Score" style="width: 13%">) {info}</p>
     {score_adv_gap}{gap_result}</p>
     """
@@ -1015,11 +1024,15 @@ def _adv_boundary_extreme(self, suffix, data_score, spacing, side, section, labe
     side_name = 'High' if side == 'high' else 'Low'
     detail_spacing = 20 if section == '1' else 10
     sorted_info = score_info_icon(f'Scoring from 0 to 2<br>{SCALED_RMSE_INFO}'
-                                  '<br>Crossing rate penalty: 0 if \u2265 80%, -1 at 50%, -2 if \u2264 20% (linear).')
-    rank_info = score_info_icon('Scoring from 0 to 1<br>Spearman rank: +1 if \u2265 0.5, 0 if \u2264 0.2 (linear).'
-                                '<br>Penalty (lower of the SD and range ratios):'
-                                '<br>0 if \u2265 0.5, -1 if \u2264 0.2 (linear).')
-    degradation_info = score_info_icon('Scoring from 0 to 1<br>Ratio: +1 if \u2264 1.5x, 0 if \u2265 1.75x (linear).')
+                                  '<br>Penalty - crossing rate: 0 if \u2265 80%, -1 at 50%, -2 if \u2264 20% (linear).'
+                                  f'<br>{COMBINED_SCORE_INFO}')
+    rank_info = score_info_icon('Scoring from 0 to 1<br>Reward - Spearman rank: +1 if \u2265 0.5, +0.5 at 0.35, 0 if \u2264 0.2 (linear).'
+                                '<br>Penalty - lower of the predicted/observed SD and range ratios:'
+                                '<br>0 if \u2265 0.5, -0.5 at 0.35, -1 if \u2264 0.2 (linear).'
+                                '<br>Final score = reward + penalty, bounded to 0-1.')
+    degradation_info = score_info_icon('Scoring from 0 to 1<br>Ratio = extreme 20% scaled RMSE / its remaining 80% scaled RMSE.'
+                                      '<br>Reward: +1 if \u2264 1.5x, +0.5 at 1.625x, 0 if \u2265 1.75x (linear).'
+                                      f'<br>{NO_PENALTY_INFO}')
     sorted_row = f"""<p style="text-align: justify; margin-top: 0; margin-bottom: 0;">{spacing}<u>{docs_heading(f'{section}a. Predictions','sorted_cv')}</u> &nbsp;({sorted_label} &nbsp;<img src="file:///{sorted_image}" alt="CheckML Score" style="width: 13%">) {sorted_info}</p>
     <p style="text-align: justify; margin-top: 3px; margin-bottom: 0;">{spacing}Scaled RMSE ({side_name}) = {scaled_rmse}%.<br>{spacing}Beyond training range ({side_name}) = {_metric_display(crossing*100)}%.</p>"""
     rank_row = f"""<p style="text-align: justify; margin-top: {detail_spacing}px; margin-bottom: 0;">{spacing}<u>{docs_heading(f'{section}b. Spearman rank','spearman')}</u> &nbsp;({rank_label} &nbsp;<img src="file:///{rank_image}" alt="CheckML Score" style="width: 13%">) {rank_info}</p>
@@ -1047,7 +1060,7 @@ def adv_applicability_domain(self,suffix,data_score,spacing):
         ad_result = f'Scaled RMSE (high-leverage 20%) = {scaled_rmse_ad}%.'
 
     score_adv_ad = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
-    info = score_info_icon(f'Scoring from 0 to 2<br>{SCALED_RMSE_INFO}')
+    info = score_info_icon(f'Scoring from 0 to 2<br>{SCALED_RMSE_INFO}<br>{NO_PENALTY_INFO}')
     column = f"""<p style="text-align: justify; margin-top: 20px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('3. Applic. domain (leverage)','applicability')}</span>&nbsp;<span style="white-space:nowrap;">({score_label} &nbsp;<img src="file:///{ad_image}" alt="CheckML Score" style="width: 13%">)&nbsp;{info}</span></p>
     {score_adv_ad}{ad_result}</p>
     """

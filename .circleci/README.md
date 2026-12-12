@@ -29,4 +29,4 @@ Coverage history and upload credentials must also be configured for the organiza
 2. Set `CODECOV_TOKEN` in the CircleCI project's environment variables using a repository token for `TheAlegreGroup/robert` or an applicable organization token. An upload token for the old personal repository may no longer apply. See [Codecov's token instructions](https://docs.codecov.com/docs/codecov-tokens).
 3. Let a successful `master` pipeline upload `coverage.xml`. A feature-branch upload does not provide the `master` baseline shown by these badges.
 
-The uploader explicitly targets `TheAlegreGroup/robert`. Missing credentials or upload failures are reported in the `coverage-gate` log; the combined coverage report remains available as a CircleCI artifact.
+The uploader supplies `TheAlegreGroup/robert` as the repository slug, but the token must also authorize that destination. Check the results URL printed at the end of the upload: a `jvalegre/robert` URL means the old repository token is still in use. Missing credentials or upload failures are reported in the `coverage-gate` log; the combined coverage report remains available as a CircleCI artifact.
