@@ -6,14 +6,23 @@ includes ranked candidates so failures can be reviewed individually.
 
 from __future__ import annotations
 
+from pathlib import Path
+import sys
+
+# Direct execution puts robert/ first on sys.path, where _csv.py can shadow
+# Python's _csv extension on Linux. Import through the package from its parent.
+if __name__ == "__main__" and not __package__:
+    package_dir = Path(__file__).resolve().parent
+    sys.path = [entry for entry in sys.path if Path(entry).resolve() != package_dir]
+    sys.path.insert(0, str(package_dir.parent))
+
 import argparse
 import json
-from pathlib import Path
 from typing import Mapping, Sequence
 
-from gui_easyrob.bot.bot_context import GuiSnapshot
-from gui_easyrob.bot.bot_engine import BotEngine
-from gui_easyrob.bot.question_intent import (
+from robert.gui_easyrob.bot.bot_context import GuiSnapshot
+from robert.gui_easyrob.bot.bot_engine import BotEngine
+from robert.gui_easyrob.bot.question_intent import (
     classify_question_intent,
     is_generic_question,
     select_inference_history,

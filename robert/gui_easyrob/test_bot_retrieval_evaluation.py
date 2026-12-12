@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+
+import pytest
 
 from evaluate_bot_retrieval import evaluate_cases
 from gui_easyrob.bot.bot_engine import BotEngine
@@ -46,14 +49,19 @@ def test_evaluation_reports_ranked_cases_and_language_metrics():
     assert report["cases"][0]["top_evidence"]
 
 
-def test_cli_writes_reviewable_results_without_provider_configuration(tmp_path):
+@pytest.mark.parametrize("as_module", [False, True])
+def test_cli_writes_reviewable_results_without_provider_configuration(tmp_path, as_module):
     root = Path(__file__).resolve().parents[1]
     cases = root / "tests" / "fixtures" / "bot_retrieval_cases.json"
     output = tmp_path / "retrieval.json"
 
+    command = ["-m", "robert.evaluate_bot_retrieval"] if as_module else [str(root / "evaluate_bot_retrieval.py")]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(root.parent) + os.pathsep + env.get("PYTHONPATH", "")
     completed = subprocess.run(
-        [sys.executable, str(root / "evaluate_bot_retrieval.py"), "--cases", str(cases), "--output", str(output)],
-        cwd=root,
+        [sys.executable, *command, "--cases", str(cases), "--output", str(output)],
+        cwd=tmp_path,
+        env=env,
         capture_output=True,
         text=True,
         check=False,
