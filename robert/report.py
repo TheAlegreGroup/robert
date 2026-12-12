@@ -1270,7 +1270,8 @@ class report:
                     # e.g. "1 failed, 2 unclear" - every test category that subtracts points
                     counts = [f'{count} {label}' for count,label in ((failed_tests,'failed'),(unclear_tests,'unclear')) if count]
                     # passed tests close to the threshold also subtract (gradual penalty)
-                    lead = ', '.join(counts) if counts else 'tests close to the thresholds'
+                    lead = ('CV MCC = 0' if data_score.get(f'flawed_zero_mcc_{suffix}', False)
+                            else ', '.join(counts) if counts else 'tests close to the thresholds')
                     parts = [(f'1. Flawed models: {lead}, ', text_color, 'normal'),
                              (f'{flawed_score:.1f} penalty', penalty_color, 'bold')]
                 labels_flawed = [fig.text(0, 0.045, text, ha='left', va='center',
@@ -1625,7 +1626,9 @@ For more information about the warnings and suggestions to fix them, please chec
 
         # tests from flawed models
         if data_score[f'flawed_mod_score_{suffix}'] < 0:
-            if data_score[f'failed_tests_{suffix}'] > 0:
+            if data_score.get(f'flawed_zero_mcc_{suffix}', False):
+                severe.append('CV MCC is zero (Section B.1)')
+            elif data_score[f'failed_tests_{suffix}'] > 0:
                 severe.append('Failing required tests (Section B.1)')
             else:
                 # also shown when every test PASSED but one of them is within the 30-45%
@@ -2581,8 +2584,7 @@ For more information about the warnings and suggestions to fix them, please chec
             repro_dat += f"""<p style="text-align: justify; margin-top: -44px;"><br><strong>2. Install and adjust the versions of the following Python modules:</strong></p>"""
         else:
             repro_dat += f"""{first_line}<br><strong>2. Install and adjust the versions of the following Python modules:</strong></p>"""
-        repro_dat += f"""{reduced_line}{space}- Install ROBERT and its dependencies: conda install -y -c conda-forge robert</p>"""
-        repro_dat += f"""{reduced_line}{space}- Adjust ROBERT version: pip install robert=={robert_version}</p>"""
+        repro_dat += f"""{reduced_line}{space}- Install ROBERT and its dependencies: pip install robert=={robert_version}</p>"""
 
         if aqme_workflow:
             if not find_aqme:

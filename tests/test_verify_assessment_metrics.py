@@ -84,7 +84,7 @@ def test_verify_assesses_saved_models_with_canonical_metrics(tmp_path, monkeypat
     assert (folder / 'model_db.csv').read_bytes() == original_database
 
 
-def _legacy_log(problem_type, objective, suffix, cv_score=None):
+def _legacy_log(problem_type, objective, suffix, cv_score=None, **overrides):
     messages = []
     runner = object.__new__(verify)
     runner.args = SimpleNamespace(log=SimpleNamespace(write=messages.append))
@@ -101,6 +101,7 @@ def _legacy_log(problem_type, objective, suffix, cv_score=None):
         'acc_train_sorted_CV': [.9]*5, 'f1_train_sorted_CV': [.7]*5,
         'mcc_train_sorted_CV': [.6]*5,
     }
+    values.update(overrides)
     outcomes, values, _ = runner.analyze_tests(values)
     marker = '------- (No PFI) -------' if suffix == 'No PFI' else '------- with PFI filter -------'
     runner.print_verify(outcomes, values, marker, {'type': problem_type, 'repeat_kfolds': 10, 'kfold': 5})
@@ -155,6 +156,92 @@ def test_negative_legacy_metrics_keep_the_degradation_direction(problem_type, ob
     assert scores['failed_tests_No PFI'] == (2 if problem_type == 'reg' else 1)
     assert scores['unclear_tests_No PFI'] == 1
     assert scores['flawed_mod_score_No PFI'] == (-5 if problem_type == 'reg' else -3)
+
+
+@pytest.mark.parametrize('suffix', ['No PFI', 'PFI'])
+@pytest.mark.parametrize('baseline', [-.7, 0., .7])
+@pytest.mark.parametrize('skip', ['none', 'binary', 'constant'])
+def test_zero_cv_mcc_penalizes_every_applicable_test_regardless_of_its_result(suffix, baseline, skip):
+    lines = _legacy_log('clas', 'mcc', suffix, cv_score=0.,
+                        y_mean=baseline, y_shuffle=baseline, onehot=baseline,
+                        onehot_skipped=skip != 'none',
+                        onehot_binary_descs=['x1'] if skip == 'binary' else [])
+    scores = get_verify_scores(lines, suffix, 'clas', _boundary_scores(suffix))
+    applicable = 3 if skip == 'none' else 2
+    assert scores[f'flawed_mod_score_{suffix}'] == -2 * applicable
+    assert scores[f'flawed_zero_mcc_{suffix}'] is True
+    # Baseline metrics and diagnostic statuses remain actual observations;
+    # even tests marked PASSED receive the explicitly requested fixed penalty.
+    assert scores[f'failed_tests_{suffix}'] == (applicable if baseline >= 0 else 0)
+    assert sum('scoring penalty = -2 (zero CV MCC)' in line for line in lines) == applicable
+    if skip != 'none':
+        assert any('onehot: N/A' in line for line in lines)
+    assert any('cluster: N/A' in line for line in lines)
+    assert 'regardless of its result' in unquote(adv_flawed(suffix, scores, '', 'clas'))
+
+
+@pytest.mark.parametrize('cv_score', [-1e-6, 1e-6])
+def test_zero_mcc_rule_does_not_apply_to_nonzero_mcc(cv_score):
+    lines = _legacy_log('clas', 'mcc', 'No PFI', cv_score=cv_score,
+                        y_mean=-1., y_shuffle=-1., onehot=-1.)
+    scores = get_verify_scores(lines, 'No PFI', 'clas', {})
+    assert scores['flawed_mod_score_No PFI'] == 0.
+    assert 'flawed_zero_mcc_No PFI' not in scores
+
+
+@pytest.mark.parametrize(('problem_type', 'objective'), [
+    ('reg', 'rmse'), ('reg', 'mae'), ('reg', 'r2'), ('clas', 'acc'), ('clas', 'f1'),
+])
+def test_other_zero_metrics_keep_the_existing_relative_penalty_policy(problem_type, objective):
+    lines = _legacy_log(problem_type, objective, 'No PFI', cv_score=0.)
+    scores = get_verify_scores(lines, 'No PFI', problem_type, _boundary_scores('No PFI'))
+    assert scores['flawed_mod_score_No PFI'] == 0.
+    assert 'flawed_zero_mcc_No PFI' not in scores
+
+
+@pytest.mark.parametrize('binary_descriptor,expected_flawed,expected_total', [(False, -6., 0.), (True, -4., 2.)])
+def test_real_imbalanced_checkml_majority_baseline_uses_zero_mcc_penalties(
+        tmp_path, monkeypatch, binary_descriptor, expected_flawed, expected_total):
+    from sklearn.dummy import DummyClassifier
+    from robert.checkml import checkml
+
+    monkeypatch.chdir(tmp_path)
+    rng = np.random.default_rng(42)
+    matrix = rng.normal(size=(100, 2))
+    if binary_descriptor:
+        matrix[:, 1] = np.arange(100) % 2
+    labels = np.array([0]*10 + [1]*90)
+    frame = pd.DataFrame(matrix, columns=['x1', 'x2'])
+    frame['Name'] = [f'row-{index:03}' for index in range(100)]
+    frame['target'] = labels
+    frame.to_csv('imbalanced.csv', index=False)
+    assessed = checkml(csv_name='imbalanced.csv', names='Name', y='target', type='clas',
+                       model_obj=DummyClassifier(strategy='most_frequent').fit(matrix, labels),
+                       output_mode='scores' if binary_descriptor else 'full',
+                       explanations=not binary_descriptor, ml_workers=1)
+
+    assert assessed.score_available is True
+    assert assessed.subscores.flawed == expected_flawed
+    assert assessed.score_interpolation == expected_total
+    assert assessed.subscores.cv == assessed.subscores.test == 0.
+    assert 'CV MCC is zero (Section B.1)' in assessed.warnings.severe
+    assert 'Some tests are close to the thresholds (Section B.1)' not in assessed.warnings.moderate
+    payload = json.loads((tmp_path / 'CHECKML/checkml_results.json').read_text(encoding='utf-8'))
+    result = payload['No PFI']
+    assert result == assessed.results['No PFI'].to_dict()
+    assert result['raw']['flawed_zero_mcc'] is True
+    assert result['subscores']['flawed'] == expected_flawed
+    assert result['score_interpolation'] == expected_total
+    if not binary_descriptor:
+        import pymupdf
+
+        with pymupdf.open(assessed.pdf) as pdf:
+            text = ' '.join(' '.join(page.get_text() for page in pdf).split())
+            assert 'CV MCC is zero (Section B.1)' in text
+            assert 'CV MCC is 0: a -2 penalty is applied' in text
+            assert 'regardless of its result' in text
+            assert any('If original CV MCC = 0: -2 per applicable test, regardless of its result.'
+                       in note.info['content'] for page in pdf for note in page.annots() or ())
 
 
 @pytest.mark.parametrize('objective', ['rmse', 'mae', 'r2'])

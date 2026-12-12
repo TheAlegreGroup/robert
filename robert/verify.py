@@ -530,6 +530,8 @@ class verify:
                 # Keep the threshold comparisons below (which remain well-defined) and
                 # say why the percentage cannot be reported.
                 error_difference = 'percentage difference unavailable (CV score is 0)'
+                if verify_results['error_type'].lower() == 'mcc':
+                    error_difference += '; scoring penalty = -2 (zero CV MCC), regardless of the test result'
             else:
                 if verify_results['error_type'].lower() in ['mae','rmse']:
                     relative_difference = (verify_results[test_ver]/cv_score - 1)*100

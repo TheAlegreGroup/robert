@@ -703,7 +703,10 @@ def adv_flawed(suffix,data_score,spacing,pred_type):
 
     score_flawed = data_score.get(f'flawed_mod_score_{suffix}', 0)
 
-    if score_flawed == 0:
+    if data_score.get(f'flawed_zero_mcc_{suffix}', False):
+        flaw_result = ('CV MCC is 0: a -2 penalty is applied to every applicable flawed-model '
+                       'test, regardless of its result.')
+    elif score_flawed == 0:
         flaw_result = f'The model predicts right for the right reasons.'
     else:
         flaw_result = f'Warning! The model probably has important flaws.'
@@ -716,10 +719,13 @@ def adv_flawed(suffix,data_score,spacing,pred_type):
     score_adv_flawed = f'<p style="text-align: justify; margin-top: 3px; margin-bottom: 0px;">{spacing}'
     metric = data_score.get(f'flawed_metric_{suffix}', 'rmse' if pred_type == 'reg' else 'mcc')
     degradation = f'{metric.upper()} ' + ('increase' if metric in ('rmse', 'mae') else 'decrease')
+    zero_rule = ('<br>If original CV MCC = 0: -2 per applicable test, regardless of its result.'
+                 if pred_type == 'clas' else
+                 '<br>Undefined relative degradation (original CV = 0) is omitted.')
     info = score_info_icon(f'Scoring from {min_score} to 0<br>Penalty per applicable test, from the {degradation} vs the original CV:'
                            '<br>0 if ≥ 45%, -1 at 30%, -2 if ≤ 15% (linear).'
                            '<br>Final score = sum of the applicable penalties; no rewards.'
-                           '<br>N/A tests and undefined relative degradation (original CV = 0) are omitted.')
+                           '<br>N/A tests are omitted.' + zero_rule)
     column = f"""
     <p style="text-align: justify; margin-top: 0px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('1. Model vs "flawed" models','flawed')}</span> &nbsp;({score_flawed:.1f} / 0) {info}</p>
     {score_adv_flawed}{flaw_result}</p>
@@ -1373,6 +1379,7 @@ def get_verify_scores(dat_verify,suffix,pred_type,data_score):
     failed_tests = 0
     unclear_tests = 0
     sorted_cv_score = 0
+    data_score.pop(f'flawed_zero_mcc_{suffix}', None)
     for i,line in enumerate(dat_verify):
         # set starting points for No PFI and PFI models
         if suffix == 'No PFI':
@@ -1392,12 +1399,27 @@ def get_verify_scores(dat_verify,suffix,pred_type,data_score):
             metric = next((name for name in metrics if f'Original {name.upper()} (' in line), None)
             if metric is not None:
                 data_score[f'flawed_metric_{suffix}'] = metric
+                original_mcc = re.search(r'Original MCC \([^)]*\)\s+(\S+)', line)
+                zero_mcc = (pred_type.lower() == 'clas' and metric == 'mcc'
+                            and original_mcc is not None and float(original_mcc[1]) == 0)
+                if zero_mcc:
+                    data_score[f'flawed_zero_mcc_{suffix}'] = True
                 failed_threshold = int(line.split('threshold')[0].split()[-3].replace('%',''))
                 unclear_threshold = int(line.split('threshold')[0].split()[-1].replace('%',''))
                 for j in range(i+1,i+5): # y-mean, y-shuffle, onehot and cluster tests
                     # tests that don't apply (onehot with binary descriptors, cluster in
                     # classification) are logged as N/A without a % difference and aren't scored
                     if ': N/A' in dat_verify[j]:
+                        continue
+                    # A zero original MCC triggers the maximum penalty for every
+                    # applicable test, even when the flawed baseline scores worse.
+                    # Retain the actual diagnostic statuses independently.
+                    if zero_mcc:
+                        flawed_score -= 2
+                        if 'FAILED' in dat_verify[j]:
+                            failed_tests += 1
+                        elif 'UNCLEAR' in dat_verify[j]:
+                            unclear_tests += 1
                         continue
                     # A zero CV score makes a relative percentage undefined. VERIFY still
                     # classifies the test from its absolute score and thresholds; preserve

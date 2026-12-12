@@ -199,6 +199,14 @@ CheckML score
              competes too closely with the original, weakening evidence that meaningful relationships were learned.
            - Inspect the failed y-mean, y-shuffle, onehot, or cluster test. Check leakage, descriptor
              informativeness, and response quality; address the underlying issue and repeat VERIFY.
+         * - CV MCC is zero (Section B.1)
+           - Classification
+           - **Severe.** The original model's CV MCC is exactly zero. Each applicable
+             flawed-model test receives a -2 penalty, regardless of the baseline's result.
+             Tests marked N/A remain unscored.
+           - Inspect class-specific predictions and the confusion matrices. Check whether
+             the model only predicts the majority class, and improve predictive ability before
+             interpreting consistency or stability scores as evidence of model quality.
          * - Overfitting observed between train and validation (Section B.4)
            - Regression and classification
            - **Severe.** The train/validation comparison scores 0/2.
@@ -569,8 +577,18 @@ CheckML score
                   0              ≥ 45%
                   ============== ======================================================================
 
-                  The penalties are summed across applicable tests. Tests marked N/A are skipped; when the original
-                  CV score is zero, the test status is still reported but no relative penalty can be calculated.
+                  The penalties are summed across applicable tests. Tests marked N/A are skipped.
+
+                  **Zero-MCC rule for classification:** when the original CV MCC is exactly zero,
+                  each applicable flawed-model test receives **-2 points, regardless of the test result**.
+                  The baseline metric and test status are still reported, but the scoring penalty is fixed.
+                  This gives -6 when y-mean, y-shuffle and onehot all apply, or -4 when onehot is N/A;
+                  the cluster test remains N/A for classification. This rule treats zero CV MCC as
+                  insufficient evidence of predictive skill, rather than trying to divide by zero
+                  to calculate relative degradation. It is an intentional change from published ROBERT 2.2.3.
+
+                  For other metrics with a zero original CV score, the test status is still reported
+                  but no relative penalty can be calculated.
 
                   The following examples show how the degradation is measured (the % above each bar is the
                   relative change of each "flawed" model with respect to the original CV result):

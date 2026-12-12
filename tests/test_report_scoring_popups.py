@@ -58,7 +58,11 @@ def test_all_section_b_rewards_penalties_and_combination_rules_are_present(secti
     assert f'Scoring from {-8 if kind == "reg" else -6} to 0' in flawed
     assert '0 if ≥ 45%, -1 at 30%, -2 if ≤ 15%' in flawed
     assert 'sum of the applicable penalties; no rewards' in flawed
-    assert 'N/A tests and undefined relative degradation' in flawed
+    assert 'N/A tests are omitted.' in flawed
+    if kind == 'clas':
+        assert 'If original CV MCC = 0: -2 per applicable test, regardless of its result.' in flawed
+    else:
+        assert 'Undefined relative degradation (original CV = 0) is omitted.' in flawed
 
     for name in ('cv', 'test'):
         text = notes[name]
