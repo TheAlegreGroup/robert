@@ -246,6 +246,7 @@ def command_line_args(exe_type,sys_args):
         'nprocs',
         'ml_workers',
         'pfi_max',
+        'pfi_retune',
         'kfold',
         'repeat_kfolds',
         'shap_show',
@@ -253,6 +254,9 @@ def command_line_args(exe_type,sys_args):
         "seed",
         "init_points",
         "n_iter",
+        "mvl_max_subsets",
+        "mvl_exhaustive_max",
+        "mvl_finalists",
     ]
     float_args = [
         'pfi_threshold',
@@ -262,7 +266,9 @@ def command_line_args(exe_type,sys_args):
         'test_set',
         'desc_thres',
         'alpha',
-        'expect_improv'
+        'expect_improv',
+        'mvl_tolerance',
+        'pfi_tolerance'
     ]
 
     for arg in var_dict:
@@ -354,6 +360,7 @@ o Other common options:
     - Classification only: 'LOGISTIC'
   --type "reg" or "clas" (default="reg") : regression or classification models
   --pfi_max INT (default=0) : number of features to keep in the PFI models
+  --nn_control BOOL (default=True) : compare one regularized single-layer NN with the BO winner
 
 * Affecting tests, VERIFY:
   --kfold INT (default=5) : number of folds for k-fold cross-validation
@@ -510,6 +517,9 @@ def load_variables(kwargs, robert_module):
     self.ml_workers_requested = validate_workers(self.ml_workers)
     self.ml_workers = resolve_workers(self.ml_workers_requested)
     validate_presentation(self)
+
+    if not isinstance(self.nn_control, bool):
+        raise RobertError('nn_control must be True or False.')
 
     # CHECKML always scores exactly one, user-provided model - GENERATE never runs for it, so
     # it never stages a GENERATE/All_models folder (see stage_all_models() in
@@ -691,6 +701,10 @@ def load_variables(kwargs, robert_module):
                         curate_ignore = curate_df['ignore'][0]
                         curate_ignore = format_lists(curate_ignore) if isinstance(curate_ignore, str) else []
                         for col in curate_ignore:
+                            # Set is optional partition metadata, handled by the
+                            # database loader when present, not a required input.
+                            if col == 'Set':
+                                continue
                             if col not in self.ignore:
                                 self.ignore.append(col)
                     elif options_dict[option] == '' and pd.notna(curate_df[option][0]):
@@ -985,6 +999,12 @@ def correlation_filter(self, csv_df):
         y_df = csv_df_filtered[self.args.y]
 
         for model in sorted(self.args.model):
+            if model.upper() == 'MVL' and getattr(self.args, 'mvl_curation', 'light') == 'light':
+                # Keep the CV-fitted correlation filters, but let GENERATE's
+                # bounded MVL search see the complete post-correlation pool.
+                csv_df_per_model[model] = csv_df_filtered.copy()
+                txt_corr += f'\n   - {model}: {n_descps} descriptors retained; light MVL curation skips RFECV'
+                continue
             # Load the parameters of the minimalist model used for RFECV
             rfecv_params = load_minimal_model(model)
             rfecv_params = model_adjust_params(self, model, rfecv_params)
@@ -1493,10 +1513,12 @@ def load_database(self,csv_load,module,print_info=True,external_test=False,fitte
         return csv_df,csv_X,csv_y
 
     descriptor_cols = [col for col in csv_df.columns if col not in self.args.ignore+self.args.discard and col != self.args.y]
+    descriptor_cols = [col for col in descriptor_cols if col != 'Set']
     min_count = int(0.9 * len(csv_df))
 
     # Remove columns with <90% data
-    cols_to_drop = [col for col in descriptor_cols if csv_df[col].notna().sum() < min_count]
+    cols_to_drop = ([] if module.lower() == 'curate' else
+                    [col for col in descriptor_cols if csv_df[col].notna().sum() < min_count])
     if cols_to_drop:
         csv_df = csv_df.drop(columns=cols_to_drop)
         if module.lower() == 'curate':
@@ -1515,7 +1537,10 @@ def load_database(self,csv_load,module,print_info=True,external_test=False,fitte
     # Apply KNN imputer only to numeric columns with missing values (when auto_fill is activated)
     if module.lower() == 'curate':
         self._curate_imputer = None
-    if self.args.auto_fill:
+    if module.lower() == 'curate':
+        # CURATE fits imputation and category mappings after reserving its test set.
+        pass
+    elif self.args.auto_fill:
         numeric_columns = [col for col in descriptor_cols
                            if pd.api.types.is_numeric_dtype(csv_df[col]) and col != 'Set']
         if csv_df[numeric_columns].isna().any().any():
@@ -1576,10 +1601,10 @@ def load_database(self,csv_load,module,print_info=True,external_test=False,fitte
     # Sort columns alphabetically for reproducibility across ALL modules
     if module.lower() not in ['aqme', 'aqme_test']:
         # Get descriptor columns (excluding y and ignore)
-        descriptor_cols = [col for col in csv_df.columns if col not in self.args.ignore and col != self.args.y]
+        descriptor_cols = [col for col in csv_df.columns if col not in self.args.ignore and col not in (self.args.y, 'Set')]
         descriptor_cols_sorted = sorted(descriptor_cols)
         # Get other columns (y and ignore)
-        other_cols = [col for col in csv_df.columns if col in self.args.ignore or col == self.args.y]
+        other_cols = [col for col in csv_df.columns if col in self.args.ignore or col in (self.args.y, 'Set')]
         # Reorder dataframe with sorted descriptors + other columns
         sorted_all_cols = descriptor_cols_sorted + other_cols
         csv_df = csv_df[sorted_all_cols]
@@ -1684,8 +1709,10 @@ def categorical_transform(self,csv_df,module):
     descriptors = [col for col in csv_df if col not in self.args.ignore and col != self.args.y]
     metadata = [col for col in csv_df if col not in descriptors]
     encoder = InputEncoder(self.args.categorical.lower(), self.args.auto_fill,
-                           allow_missing_categories=True, reserved_names=tuple(metadata))
-    encoder.fit(csv_df[descriptors])
+                           allow_missing_categories=True, reserved_names=tuple(metadata),
+                           handle_unknown='ignore' if hasattr(self, '_curate_training_mask') else 'error')
+    training = getattr(self, '_curate_training_mask', pd.Series(True, index=csv_df.index))
+    encoder.fit(csv_df.loc[training, descriptors])
     if module.lower() == 'curate':
         encoder.core_imputer_ = getattr(self, '_curate_imputer', None)
         encoder.core_imputer_columns_ = getattr(self, '_curate_imputer_columns', [])
@@ -1695,7 +1722,8 @@ def categorical_transform(self,csv_df,module):
     transformed = encoder.transform(csv_df)
     # Keep numeric descriptor dtypes for ordinary CURATE output compatibility.
     for col in encoder.numeric_columns_:
-        transformed[col] = csv_df[col].to_numpy()
+        if not csv_df[col].isna().any():
+            transformed[col] = csv_df[col].to_numpy()
     csv_df = pd.concat([transformed, csv_df[metadata]], axis=1)
 
     if module.lower() == 'curate':
@@ -2064,14 +2092,17 @@ def BO_optimizer(self,bo_data,Xy_data):
                 next_point[name] = round_int_param(next_point[name], bounds)
             optimizer.probe(params=next_point, lazy=False)
 
+    from robert._nn_objective import single_layer_control
+    best_params, best_target = single_layer_control(
+        self, bo_data, Xy_data, optimizer.max['params'], float(optimizer.max['target']))
     if bo_data['error_type'].upper() in ['RMSE','MAE']:
-        BO_target = -optimizer.max['target']
+        BO_target = -best_target
     else:
-        BO_target = optimizer.max['target']
+        BO_target = best_target
     self.args.log.write(f"   o Best combined {bo_data['error_type'].upper()} (target) found in BO for {bo_data['model']} (no PFI filter): {BO_target:.2}")
 
     # Retrieve best parameters and best result
-    return optimizer.max['params'], BO_target
+    return best_params, BO_target
 
 
 def BO_iteration(self, bo_data, Xy_data, **params):
@@ -2172,9 +2203,16 @@ def BO_metrics(self, bo_data, Xy_data):
     bo_data[f"combined_{bo_data['error_type']}"] = metric_combined
     if bo_data['type'].lower() == 'clas':
         bo_data['classification_validation'] = json.dumps(Xy_data['classification_validation'], sort_keys=True)
-        bo_data['optimization_protocol'] = 'ordinary_cv_plus_leverage_v1'
+        from robert._nn_objective import enabled, PROTOCOL
+        bo_data['optimization_protocol'] = (PROTOCOL if enabled(bo_data)
+                                            else 'ordinary_cv_plus_leverage_v1')
         bo_data['ordinary_cv_score'] = Xy_data[f"{bo_data['error_type']}_train"]
         bo_data['leverage_score'] = Xy_data[f"{bo_data['error_type']}_leverage"]
+
+    from robert._rf_objective import enabled as rf_enabled, RF_WEIGHTS, PROTOCOL as RF_PROTOCOL
+    if rf_enabled(bo_data):
+        bo_data['objective_weights'] = list(RF_WEIGHTS)
+        bo_data['optimization_protocol'] = RF_PROTOCOL
 
     return bo_data
 
@@ -2505,8 +2543,12 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False,ret
     # PREDICT. Cache its complete ordinary evaluation, independently of the
     # task-specific sorted/leverage diagnostic below. BO candidates stay lean.
     Xy_data['_reuse_evaluation'] = verify_job or not BO_opt
-    Xy_data = repeated_kfold_cv(model_data,loaded_model,Xy_data,
-                               BO_opt and not (verify_job and repeatable(loaded_model)))
+    from robert._rf_objective import enabled as rf_objective_enabled, training_predictions, target as rf_target
+    if BO_opt and not verify_job and rf_objective_enabled(model_data):
+        Xy_data = training_predictions(model_data, loaded_model, Xy_data)
+    else:
+        Xy_data = repeated_kfold_cv(model_data,loaded_model,Xy_data,
+                                   BO_opt and not (verify_job and repeatable(loaded_model)))
 
     # combine all the predictions from the repeated CV (metrics of the train set)
     y_all_list,y_pred_all_list = [],[]
@@ -2553,6 +2595,32 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False,ret
         # Return if this is part of a verify job
         if verify_job:
             return Xy_data
+
+        if rf_objective_enabled(model_data):
+            target = rf_target(model_data, Xy_data)
+            if target is not None:
+                return target
+            if not getattr(options, '_rf_objective_fallback_logged', False):
+                if getattr(options, 'log', None) is not None:
+                    reason = ('leverage validation unavailable' if model_data['type'] == 'clas'
+                              else 'gap undefined for a constant target')
+                    options.log.write(f'   o RF {reason}; using the existing CV/validation objective.')
+                if options is not None:
+                    options._rf_objective_fallback_logged = True
+
+        from robert._nn_objective import enabled as nn_objective_enabled, target as nn_target
+        if nn_objective_enabled(model_data):
+            target = nn_target(model_data, Xy_data)
+            if target is not None:
+                return target
+            # Keep the existing objective when a required component is undefined.
+            if not getattr(options, '_nn_leverage_fallback_logged', False):
+                if getattr(options, 'log', None) is not None:
+                    reason = ('leverage validation unavailable' if model_data['type'] == 'clas'
+                              else 'consistency undefined for a constant target')
+                    options.log.write(f'   o NN {reason}; using the existing CV/validation objective.')
+                if options is not None:
+                    options._nn_leverage_fallback_logged = True
 
         # Return negative score for MAE/RMSE in BO
         if not finite_metric(combined_score):
@@ -3362,6 +3430,14 @@ def PFI_filter(self, Xy_data, model_data):
     '''
     Performs the PFI calculation and returns a list of the descriptors that are not important
     '''
+
+    from robert._pfi_search import importance_mode
+    mode = importance_mode(self.args, model_data)
+    if mode == 'cv':
+        from robert._pfi_search import validation_importance
+        return validation_importance(self, Xy_data, model_data)
+    if mode != 'train':
+        raise ValueError('pfi_importance must be auto, cv or train.')
 
     # load and fit model
     loaded_model = load_model(self,model_data['model'],**model_data['params'])
@@ -4447,7 +4523,12 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
     X_scaled_df,X_scaled_external_df = scale_df(csv_X,csv_X_external)
 
     # separate test set and save it in the Xy data
-    if BO_opt:
+    from robert._curate_partition import saved_test_points
+    saved_points = saved_test_points(csv_df) if BO_opt and not self.args.checkml else None
+    if saved_points is not None:
+        test_points = saved_points
+        self.args.log.write(f'\no  Reusing the saved Set partition: {len(test_points)} test rows; no new split.')
+    if BO_opt and saved_points is None:
         # --csv_test is for getting predictions on new/external points, which may or may not
         # have known y values (e.g. compounds not yet made) - it is NOT a substitute for the
         # internal test split the score is calibrated on, so it must not suppress it. ROBERT
@@ -4498,6 +4579,18 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
 
     # load predefined sets and save the info in Xy data
     Xy_data = Xy_split(csv_df,csv_X,X_scaled_df,csv_y,csv_external_df,csv_X_external,X_scaled_external_df,csv_y_external,test_points,column_names)
+
+    # Fit scaling on the CV pool; apply exactly that transformation to the holdout.
+    # Reuse the same rule in VERIFY/PREDICT when loading the saved partition.
+    if not self.args.checkml:
+        scaler = StandardScaler().fit(Xy_data['X_train'])
+        Xy_data['X_train_scaled'] = pd.DataFrame(scaler.transform(Xy_data['X_train']),
+            columns=csv_X.columns, index=Xy_data['X_train'].index)
+        for raw, scaled in (('X_test', 'X_test_scaled'), ('X_external', 'X_external_scaled')):
+            if raw in Xy_data:
+                value = Xy_data[raw]
+                Xy_data[scaled] = pd.DataFrame(scaler.transform(value) if len(value) else
+                    np.empty((0, len(csv_X.columns))), columns=csv_X.columns, index=value.index)
 
     validate_cv(Xy_data['y_train'], self.args.type, self.args.kfold,
                 self.args.repeat_kfolds, context='Training pool after the test split')
@@ -4709,6 +4802,8 @@ def pearson_map(self,csv_df_pearson,module,params_dir=None,suffix_title=None):
         ax.set_xticklabels(corr_matrix_plot.columns)
 
         title_fig = 'Pearson\'s r heatmap'
+        if module.lower() == 'curate' and hasattr(self, '_curate_training_mask'):
+            title_fig += f' (CV pool only, n={len(csv_df_pearson)})'
         if module.lower() == 'predict':
             # prefer the caller-provided suffix_title (always correct, including per-model
             # folders like GENERATE/All_models/No_PFI/RF, whose basename is the model name,

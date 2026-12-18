@@ -68,6 +68,22 @@ Parameters
     pfi_max : int, default=0
         Number of features to keep after the PFI filter. If pfi_max is 0, all the features that pass the PFI
         filter are used.
+    nn_control : bool, default=True
+        Evaluate one regularized single-layer NN alongside the BO winner and
+        retain it only when its training-pool RMSE/MCC objective improves.
+    pfi_mode : str, default="auto"
+        Compare unpruned, pruned and briefly retuned models by the CV objective.
+        "auto" guards pruning for RF/GB/AdaBoost/GP/Ridge regression and uses
+        unconditional pruning otherwise. "legacy" always accepts pruning;
+        "validate" guards it explicitly. MVL uses mvl_pfi_mode.
+    pfi_importance : str, default="auto"
+        "auto" uses validation folds for MVL, RF/GB/AdaBoost/GP/Ridge regression,
+        and RF/GP classification; other combinations keep training rankings.
+        "cv" and "train" explicitly override the automatic ranking policy.
+    pfi_retune : int, default=0
+        Maximum local hyperparameter trials after pruning (non-MVL models).
+    pfi_tolerance : float, default=0.01
+        Prefer smaller subsets within this CV tolerance of the best candidate.
     auto_test : bool, default=True
         Raises % of test points to 20% if test_set is lower than that.
     test_set : float, default=0.2
@@ -161,10 +177,34 @@ class generate:
         boundary_target = (f'{self.args.error_type.upper()} on an automatic high-leverage holdout (descriptor-space validation)'
                            if self.args.type.lower() == 'clas' else
                            f'{self.args.error_type.upper()} from the bottom or top (worst performing) fold in a sorted {self.args.kfold}-fold CV (boundary robustness)')
-        self.args.log.write(f'''   o Starting BO-based hyperoptimization using the combined target:
+        models = [model.upper() for model in self.args.model]
+        if models and all(model in ('NN', 'RF') for model in models):
+            self.args.log.write('   o Starting BO-based hyperoptimization using the combined target:')
+        else:
+            self.args.log.write(f'''   o Starting BO-based hyperoptimization using the combined target:
                     \n     1. 50% = {self.args.error_type.upper()} from a {self.args.repeat_kfolds}x repeated {self.args.kfold}-fold CV (interpolation)
                     \n     2. 50% = {boundary_target}
                     \n''')
+
+        if 'RF' in models:
+            metric = self.args.error_type.upper()
+            if metric in ('RMSE', 'MCC'):
+                self.args.log.write('   o RF uses W055: 60% ordinary CV, 20% boundary/leverage validation and '
+                                    f'20% train-validation gap for {metric} screening; '
+                                    'prediction consistency has zero weight.')
+            else:
+                self.args.log.write('   o RF uses 50% ordinary CV and 50% boundary/leverage validation '
+                                    f'for {metric} screening.')
+
+        if 'NN' in models:
+            metric = self.args.error_type.upper()
+            if metric in ('RMSE', 'MCC'):
+                self.args.log.write('   o NN uses 60% ordinary CV, 20% boundary/leverage validation and '
+                                    f'20% prediction consistency for {metric} screening; '
+                                    'the train-validation gap has zero weight.')
+            else:
+                self.args.log.write('   o NN uses 50% ordinary CV and 50% boundary/leverage validation '
+                                    f'for {metric} screening.')
 
         # BO_workflow and PFI_workflow (right below) load the exact same csv_to_load within one
         # model's iteration, and different models often share the same general fallback CSV too -
@@ -274,8 +314,9 @@ class generate:
                     self.args.log.write(f'\n   o Results for {job[1]}:')
                     for message in messages:
                         self.args.log.write(message)
-                    for path in sorted(job[0]['destination'].glob('Raw_data/*/*.csv')):
-                        shutil.copyfile(path, self.args.destination / path.relative_to(job[0]['destination']))
+                    for path in sorted(job[0]['destination'].glob('Raw_data/*/*')):
+                        if path.suffix in ('.csv', '.json'):
+                            shutil.copyfile(path, self.args.destination / path.relative_to(job[0]['destination']))
 
         # detects best combinations
         dir_csv = self.args.destination.joinpath(f"Raw_data")

@@ -61,7 +61,7 @@ def test_verify_assesses_saved_models_with_canonical_metrics(tmp_path, monkeypat
     # Calculate an independent repeated-CV reference, ensuring values are really
     # RMSE/MCC rather than the optimization metric under a renamed heading.
     training = database['Set'].eq('Training').to_numpy()
-    x_train = StandardScaler().fit_transform(x)[training]
+    x_train = StandardScaler().fit_transform(x[training])
     y_train = y[training]
     observed, predicted = [], []
     for repeat in range(2):

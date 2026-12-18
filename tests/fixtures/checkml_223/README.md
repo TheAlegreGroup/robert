@@ -1,5 +1,8 @@
-These seven datasets freeze the published **pip ROBERT 2.2.3** assessment. Each
-CSV has 42 observations and three descriptors. Model classes and fixed
+These twenty datasets freeze the published **pip ROBERT 2.2.3** assessment:
+ten regression and ten classification problems. The original seven CSVs have
+42 observations and three descriptors and remain unchanged. The thirteen new
+CSVs span 25–250 observations, 2–10 descriptors, multiple descriptor distributions,
+and balanced and imbalanced binary/multiclass targets. Model classes and fixed
 hyperparameters are stored in the corresponding `_params.csv`; there is no
 hyperparameter search. The standard 10 repeats of 5-fold CV are retained because
 CheckML withholds its scores for other CV protocols. SHAP/PFI diagnostics remain
@@ -14,6 +17,19 @@ enabled, including in the faster scores-only test runs.
 | underfit_svr | Support vector regression | 0.0 | 0.1 |
 | binary_logistic | Logistic regression, 2 classes | 7.5 | N/A |
 | multiclass_rf | Random forest, 3 classes | 2.9 | N/A |
+| reg_uniform_linear | Ridge | 9.9 | 8.0 |
+| reg_correlated_noise | Ridge | 0.0 | 2.1 |
+| reg_binary_interactions | Random forest | 0.0 | 0.6 |
+| reg_skewed_heteroscedastic | Gradient boosting | 7.8 | 2.0 |
+| reg_gaussian_nonlinear | Extra trees | 7.1 | 0.9 |
+| clas_small_binary | Logistic regression, 2 classes | 6.9 | N/A |
+| clas_small_multiclass | Random forest, 3 classes | 9.3 | N/A |
+| clas_binary_mixed | Random forest, 2 classes | 8.8 | N/A |
+| clas_imbalanced90 | Logistic regression, 10/90 classes | 8.4 | N/A |
+| clas_multiclass_mixed | Random forest, 3 classes | 5.6 | N/A |
+| clas_no_signal | Majority dummy, 10/90 classes | 6.0 | N/A |
+| clas_skewed_binary | Gradient boosting, 2 classes | 5.8 | N/A |
+| clas_imbalanced_multiclass | Random forest, 25/50/175 classes | 9.0 | N/A |
 
 `expected.json` contains the complete, unedited `CHECKML/checkml_results.json`
 output of each original 2.2.3 run: totals, every subscore, CV/test diagnostics,
@@ -22,7 +38,7 @@ warnings, raw metrics, score availability, PDF filename and release version.
 protocol options and hashes of the CSV inputs (normalized to LF for Git checkout
 portability). The reference ran the full workflow, including actual PDF output.
 
-Run the two parametrized test families (14 cases) with:
+Run the two parametrized test families (40 cases) with:
 
 ```console
 python -m pytest tests/test_checkml_scoring_regression.py -q
@@ -60,20 +76,34 @@ dependencies for retained cases are verified. Review any reference changes.
 
 Existing diagnostic differences are explicit in `diagnostic_changes.json`, with
 reasons and exact before/after values. They are applied to a copy for assertions;
-the pip reference stays untouched. **No totals or scored subscores are adjusted.**
+the pip reference stays untouched. These diagnostic exceptions never change a
+total or scored subscore.
 
 - Classification now uses leverage holdout validation rather than CV sorted by
   target class (`94b9a89`). Four obsolete sorted-MCC raw fields disappear,
   `leverage_mcc` is added, and the unused `sorted_cv_score` becomes zero. This
   diagnostic contributes no points to classification scores.
-- The SVR case now reports a low-relevance-descriptor warning. In 2.2.3, the
+- Some cases now report a low-relevance-descriptor warning. In 2.2.3, the
   report sets this flag from SHAP, then overwrites it while parsing PFI. Structured
   diagnostics preserve it (`4b5b87a`); the thresholds and scores are unchanged.
 - Two additive raw fields are derived directly from the original output during
   comparison: `flawed_metric` is RMSE/MCC, and `cv_sd_test = cv_4sd / 4` for
   regression. These fields are checked, rather than broadly ignoring new keys.
 
-The seven CSVs exercise finite regression and balanced classification under the
-standard protocol. They cannot establish compatibility for every possible input,
-especially missing data, undefined metrics, custom splits or optimization changes;
-those behaviors have separate tests.
+`scoring_policy_changes.json` separately records the already approved zero-CV-MCC
+rule (`25d7eb0`). It affects only the new `clas_no_signal` case: each of its three
+applicable flawed tests receives −2, changing the flawed subscore from 0 to −6
+and the displayed interpolation total from 6 to 0. Assertions calculate this
+explicit policy expectation from the original pip scores and check the new
+warning and metadata. The frozen pip result continues to contain 6.0; none of the
+original seven references or score expectations changes.
+
+`original_seven_sha256.json` anchors the original seven
+reference payloads, and an independent test checks those canonical hashes.
+Dataset identities, task types, descriptions and fixed-model settings are recorded
+in `cases.json` beside these fixtures. Measured optimization studies are archived
+separately from these frozen fixed-model compatibility tests.
+
+These CSVs cannot establish compatibility for every possible input, especially
+missing data, undefined metrics, custom splits or optimization changes; those
+behaviors have separate tests.

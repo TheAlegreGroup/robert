@@ -8,18 +8,56 @@ import os
 import sys
 import glob
 import math
-import re
 import ast
+import json
+import re
 import pytest
 import shutil
 import subprocess
 import pandas as pd
 from pathlib import Path
 from robert.generate import generate
+from robert.curate import curate
 
 # saves the working directory (os.path.join keeps paths valid on Windows and Linux)
 path_main = os.getcwd()
 path_generate = os.path.join(path_main, "GENERATE")
+
+
+# Seed-0 regression references for CV-only CURATE, the adopted RF/NN objectives,
+# and automatic model/task PFI policies. Rechecked by reloading the saved model
+# parameters and databases, rather than deriving expectations during pytest.
+# Pairs are No_PFI / PFI; retain the former 5% or 0.02 numerical tolerance.
+EXPECTED_OBJECTIVES = {
+    "reduced": {"RF": (0.570924, 0.570924)},
+    "reduced_cmd": {"RF": (0.570924, 0.570924)},
+    "reduced_noPFI": {"RF": (0.570924, None)},
+    "reduced_PFImax": {"RF": (0.570924, 0.608823)},
+    "reduced_kfold": {"RF": (0.505953, 0.505953)},
+    "reduced_gp": {"GP": (1.015071, 0.741002)},
+    "reduced_adab": {"ADAB": (0.566471, 0.460717)},
+    "reduced_clas": {"RF": (0.372368, 0.480411)},
+    "standard": {
+        "RF": (0.388087, 0.370765),
+        "GB": (0.508506, 0.484677),
+        "NN": (0.318343, 0.285190),
+        "MVL": (0.379831, 0.379831),
+    },
+}
+EXPECTED_PFI_DESCRIPTORS = {
+    "reduced": {"RF": ["x10", "x2", "x5", "x7", "x9"]},
+    "reduced_cmd": {"RF": ["x10", "x2", "x5", "x7", "x9"]},
+    "reduced_PFImax": {"RF": ["x10"]},
+    "reduced_kfold": {"RF": ["x10", "x2", "x5", "x7", "x9"]},
+    "reduced_gp": {"GP": ["Csub-Csub", "x10", "x11", "x5", "x7", "x9"]},
+    "reduced_adab": {"ADAB": ["x7"]},
+    "reduced_clas": {"RF": ["x1", "x10", "x5", "x6", "x8", "x9"]},
+    "standard": {
+        "RF": ["x10"], "GB": ["x10"],
+        "NN": ["Csub-Csub", "x10", "x5", "x7", "x9", "ynoise"],
+        "MVL": ["x10", "x11", "ynoise"],
+    },
+}
 
 
 def _read_best_model_pair(best_dir):
@@ -34,20 +72,19 @@ def _read_best_model_pair(best_dir):
     )
 
 
-def _log_line_metric_close(line, prefix, expected, *, rel_tol=0.05, abs_tol=0.02):
-    """
-    True if line contains prefix and the numeric token immediately after prefix
-    matches expected within tolerance (robust to OS/library float drift and :.2
-    log formatting).
-    """
-    idx = line.find(prefix)
-    if idx == -1:
-        return False
-    rest = line[idx + len(prefix) :].lstrip()
-    m = re.match(r"([-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?)", rest)
-    if not m:
-        return False
-    return math.isclose(float(m.group(1)), expected, rel_tol=rel_tol, abs_tol=abs_tol)
+def _saved_value(value):
+    """Both JSON and Python literals occur in the historical CSV format."""
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError:
+        return ast.literal_eval(value)
+
+
+def _assert_logged_metric(log, prefix, expected):
+    matches = re.findall(re.escape(prefix) + r"\s*([-+\d.eE]+)", log)
+    assert len(matches) == 1, prefix
+    # BO uses two significant digits; PFI uses two decimal places.
+    assert math.isclose(float(matches[0]), expected, rel_tol=0.05, abs_tol=0.02)
 
 
 # GENERATE tests
@@ -83,6 +120,11 @@ def test_GENERATE(test_job):
     ):
         shutil.rmtree(os.path.join(path_main, "GENERATE_clas"))
 
+    # Make the GENERATE module tests usable on their own as well as after CURATE.
+    if not Path(path_main, "CURATE/Robert_example_CURATE.csv").is_file():
+        curate(csv_name=str(Path(path_main, "tests/Robert_example.csv")),
+               y="Target_values", names="Name", discard=["xtest"])
+
     # runs the program with the different tests
     if test_job == "reduced_clas":
         csv_name = os.path.join("tests", "Robert_example_clas.csv")
@@ -106,7 +148,7 @@ def test_GENERATE(test_job):
             "--n_iter",
             "1",
         ]
-        subprocess.run(cmd_robert)
+        subprocess.run(cmd_robert, check=True)
     else:
         generate_kwargs = {"generate": True, "csv_name": csv_name, "y": "Target_values"}
         if test_job != "standard":
@@ -139,366 +181,138 @@ def test_GENERATE(test_job):
 
         generate(**generate_kwargs)
 
-    if test_job not in []:
-        # check that the DAT file is created
-        assert not os.path.exists(os.path.join(path_main, "GENERATE_data.dat"))
-        outfile = open(os.path.join(path_generate, "GENERATE_data.dat"), "r")
-        outlines = outfile.readlines()
-        outfile.close()
-        assert "ROBERT v" in outlines[0]
-        if test_job == "reduced_cmd":
-            indeces = [9, 10, 11, 12]
-        else:
-            indeces = [7, 8, 9, 10]
-        assert "- 37 datapoints" in outlines[indeces[0]]
-        if test_job == "reduced_clas":
-            assert "- 9 accepted descriptors" in outlines[indeces[1]]
-        else:
-            assert "- 11 accepted descriptors" in outlines[indeces[1]]
-        assert "- 1 ignored descriptors" in outlines[indeces[2]]
-        assert "- 0 discarded descriptors" in outlines[indeces[3]]
+    output = Path(path_generate)
+    log = (output / "GENERATE_data.dat").read_text(encoding="utf-8")
+    assert log.startswith("ROBERT v")
+    assert "Starting BO-based hyperoptimization" in log
+    assert not Path(path_main, "GENERATE_data.dat").exists()
+    source = pd.read_csv(Path(path_main) / csv_name)
+    metadata = {"Name", "Target_values", "Set"}
+    assert "- 37 datapoints" in log
+    assert f"- {len(set(source) - metadata)} accepted descriptors" in log
+    assert f"- {1 + ('Set' in source)} ignored descriptors" in log
+    assert "- 0 discarded descriptors" in log
+    if "Set" in source:
+        assert "Reusing the saved Set partition" in log
+        expected_membership = source.set_index("Name").Set.sort_index()
+    else:
+        expected_membership = None
+    kfold, repeats = (10, 5) if test_job == "reduced_kfold" else (5, 10)
+    runtime = json.loads((output / "reproducibility.json").read_text())
+    assert (runtime["seed"], runtime["kfold"], runtime["repeat_kfolds"]) == (0, kfold, repeats)
 
-        # find GENERATE evaluation
-        finding_line = 0
-        reproducibility = 0
-        finding_changed_kfold = 0
-        for line in outlines:
-            if (
-                "o Starting BO-based hyperoptimization using the combined target:"
-                in line
-            ):
-                finding_line += 1
-            elif "1. 50% = RMSE from a 10x repeated 5-fold CV (interpolation)" in line:
-                finding_line += 1
-            elif (
-                "2. 50% = RMSE from the bottom or top (worst performing) fold in a sorted 5-fold CV (boundary robustness)"
-                in line
-            ):
-                finding_line += 1
-            elif (
-                "o  Before hyperoptimization, 20% of the data (or 4 points at least) was separated as test set, using an even distribution of data points across the range of y values."
-                in line
-            ):
-                if test_job != "standard":
-                    finding_line += 0.5
-                # this elif adds 4 points to the standard test (0.5*2(PFI and no PFI)*4(models)
-            elif _log_line_metric_close(
-                line,
-                "o Best combined RMSE (target) found in BO for RF (no PFI filter):",
-                0.85,
-            ):
-                reproducibility += 1
-            elif _log_line_metric_close(
-                line,
-                "o Combined RMSE for RF (with PFI filter):",
-                0.92,
-            ):
-                reproducibility += 1
-            # lines only for standard
-            elif "- 1/4 - ML model: RF" in line:
-                finding_line += 1
-            elif "- 2/4 - ML model: GB" in line:
-                finding_line += 1
-            elif "- 3/4 - ML model: NN" in line:
-                finding_line += 1
-            elif "- 4/4 - ML model: MVL" in line:
-                finding_line += 1
-            elif _log_line_metric_close(
-                line,
-                "o Best combined RMSE (target) found in BO for RF (no PFI filter):",
-                0.57,
-            ):
-                reproducibility += 1
-            elif _log_line_metric_close(
-                line,
-                "o Combined RMSE for RF (with PFI filter):",
-                0.55,
-            ):
-                reproducibility += 1
-            elif _log_line_metric_close(
-                line,
-                "o Best combined RMSE (target) found in BO for GB (no PFI filter):",
-                0.5,
-            ):
-                reproducibility += 1
-            elif _log_line_metric_close(
-                line,
-                "o Combined RMSE for GB (with PFI filter):",
-                0.54,
-            ):
-                reproducibility += 1
-            elif _log_line_metric_close(
-                line,
-                "o Best combined RMSE (target) found in BO for NN (no PFI filter):",
-                0.43,
-            ):
-                reproducibility += 1
-            elif _log_line_metric_close(
-                line,
-                "o Combined RMSE for NN (with PFI filter):",
-                0.41,
-            ):
-                reproducibility += 1
-            elif _log_line_metric_close(
-                line,
-                "o Combined RMSE for MVL (no BO needed) (no PFI filter):",
-                0.48,
-            ):
-                reproducibility += 1
-            elif _log_line_metric_close(
-                line,
-                "o Combined RMSE for MVL (with PFI filter):",
-                0.47,
-            ):
-                reproducibility += 1
-            # lines only for
-            elif "1. 50% = RMSE from a 5x repeated 10-fold CV (interpolation)" in line:
-                finding_changed_kfold += 1
+    models = ["RF"] if test_job == "reduced_cmd" else [m.upper() for m in generate_kwargs["model"]]
+    variants = ["No_PFI"] if test_job == "reduced_noPFI" else ["No_PFI", "PFI"]
+    selections = {}
+    fitted_params = {}
+    for index, model in enumerate(models, 1):
+        assert f"- {index}/{len(models)} - ML model: {model}" in log
+    if "RF" in models:
+        assert "RF uses W055: 60% ordinary CV, 20% boundary/leverage validation" in log
+    if "NN" in models:
+        assert "NN uses 60% ordinary CV, 20% boundary/leverage validation" in log
+    if set(models) - {"RF", "NN"}:
+        assert f"1. 50% = RMSE from a {repeats}x repeated {kfold}-fold CV" in log
+        assert f"2. 50% = RMSE from the bottom or top (worst performing) fold in a sorted {kfold}-fold CV" in log
+    for variant in variants:
+        folder = output / "Raw_data" / variant
+        assert len(list(folder.glob("*.csv"))) == 2*len(models)
+        scores = {}
+        for model in models:
+            stem = model + ("_PFI" if variant == "PFI" else "")
+            params_frame = pd.read_csv(folder / (stem + ".csv"))
+            assert len(params_frame) == 1
+            required = {"model", "type", "kfold", "repeat_kfolds", "seed", "error_type",
+                        "y", "names", "X_descriptors", "params", "split"}
+            assert required <= set(params_frame)
+            params = params_frame.iloc[0]
+            database = pd.read_csv(folder / (stem + "_db.csv"))
+            descriptors = _saved_value(params.X_descriptors)
+            assert descriptors and len(set(descriptors)) == len(descriptors)
+            assert set(descriptors) <= set(database.columns) - {"Name", "Target_values", "Set"}
+            assert params.model == model
+            assert params.type == ("clas" if test_job == "reduced_clas" else "reg")
+            assert (params.seed, params.kfold, params.repeat_kfolds) == (0, kfold, repeats)
+            assert (params.y, params.names) == ("Target_values", "Name")
+            model_params = _saved_value(params.params)
+            assert isinstance(model_params, dict)
 
-        if test_job == "reduced_noPFI":
-            assert finding_line == 3.5
-            assert reproducibility == 1
-        elif test_job in ["reduced", "reduced_cmd"]:
-            assert finding_line == 4
-            assert reproducibility == 2
-        if test_job == "standard":
-            # Reused splits no longer repeat the preparation message for PFI.
-            # Count and validate the same eight prepared modeling databases
-            # instead of requiring duplicate log lines. Keep every BO metric
-            # expectation below unchanged.
-            prepared = []
-            for variant in ("No_PFI", "PFI"):
-                databases = glob.glob(os.path.join(path_generate, "Raw_data", variant, "*_db.csv"))
-                assert len(databases) == 4
-                for database in databases:
-                    frame = pd.read_csv(database)
-                    assert frame["Set"].value_counts().to_dict() == {"Training": 30, "Test": 7}
-                prepared.extend(databases)
-            finding_line += len(prepared) * 0.5
-            assert finding_line == 11
-            assert reproducibility == 8
-        if test_job == "reduced_kfold":
-            assert finding_changed_kfold == 1
-
-        # check that the right amount of CSV files were created
-        if test_job == "reduced_cmd":
-            expected_amount = 2
-        else:
-            expected_amount = len(generate_kwargs["model"]) * 2
-        if test_job != "reduced_noPFI":
-            folders = ["No_PFI", "PFI"]
-        else:
-            folders = ["No_PFI"]
-            assert not os.path.exists(os.path.join(path_generate, "Raw_data", "PFI"))
-
-        for folder in folders:
-            csv_amount = glob.glob(
-                os.path.join(path_generate, "Raw_data", folder, "*.csv")
-            )
-            assert expected_amount == len(csv_amount)
-
-            params_best, db_best = _read_best_model_pair(
-                os.path.join(path_generate, "Best_model", folder)
-            )
-            if test_job in [
-                "reduced",
-                "reduced_cmd",
-                "reduced_PFImax",
-                "reduced_gp",
-                "reduced_adab",
-                "reduced_clas",
-                "standard",
-            ]:
-                if folder == "No_PFI":
-                    if test_job in ["reduced", "reduced_cmd", "reduced_PFImax"]:
-                        desc_list = [
-                            "Csub-Csub",
-                            "Csub-H",
-                            "H-O",
-                            "x10",
-                            "x11",
-                            "x2",
-                            "x5",
-                            "x7",
-                            "x8",
-                            "x9",
-                            "ynoise",
-                        ]
-                    elif test_job == "reduced_gp":
-                        desc_list = [
-                            "Csub-Csub",
-                            "Csub-H",
-                            "H-O",
-                            "x10",
-                            "x11",
-                            "x2",
-                            "x5",
-                            "x7",
-                            "x8",
-                            "x9",
-                            "ynoise",
-                        ]
-                    elif test_job == "reduced_adab":
-                        desc_list = [
-                            "Csub-Csub",
-                            "Csub-H",
-                            "H-O",
-                            "x10",
-                            "x11",
-                            "x2",
-                            "x5",
-                            "x7",
-                            "x8",
-                            "x9",
-                            "ynoise",
-                        ]
-                    elif test_job == "reduced_clas":
-                        desc_list = [
-                            "x1",
-                            "x10",
-                            "x2",
-                            "x3",
-                            "x5",
-                            "x6",
-                            "x7",
-                            "x8",
-                            "x9",
-                        ]
-                    elif test_job == "standard":
-                        desc_list = [
-                            "Csub-Csub",
-                            "Csub-H",
-                            "H-O",
-                            "x10",
-                            "x11",
-                            "x2",
-                            "x5",
-                            "x7",
-                            "x8",
-                            "x9",
-                            "ynoise",
-                        ]
-                elif folder == "PFI":
-                    if test_job in ["reduced", "reduced_cmd"]:
-                        desc_list = ["x10"]
-                    elif test_job == "reduced_PFImax":
-                        desc_list = ["x10"]
-                    elif test_job == "reduced_gp":
-                        desc_list = ["x7", "x5", "x10", "Csub-Csub", "x11", "x9"]
-                    elif test_job == "reduced_adab":
-                        desc_list = ["x7", "x10"]
-                    elif test_job == "reduced_clas":
-                        desc_list = ["x7", "x6", "x10", "x9", "x8", "x5"]
-                    elif test_job == "standard":
-                        desc_list = None
-                        selected_descriptors = ast.literal_eval(
-                            params_best["X_descriptors"][0]
-                        )
-                        curated_path = os.path.join(
-                            path_main,
-                            "CURATE",
-                            f"Robert_example_CURATE_{params_best['model'][0]}.csv",
-                        )
-                        curated_columns = set(pd.read_csv(curated_path, nrows=0).columns)
-                        assert len(selected_descriptors) == 6
-                        assert len(set(selected_descriptors)) == 6
-                        assert set(selected_descriptors).issubset(curated_columns)
-                        assert set(selected_descriptors).issubset(db_best.columns)
-                        assert params_best["combined_rmse"][0] < 0.6
-                if test_job in ["reduced", "reduced_cmd"]:
-                    # check set splits
-                    expected_sets = [
-                        "Training",
-                        "Training",
-                        "Training",
-                        "Test",
-                        "Test",
-                    ]
-                    for i, expected_set in enumerate(expected_sets):
-                        assert db_best["Set"][i] == expected_set
-                    # check whether the rows are sorted by names (for reproducibility), Name = 1-5
-                    expected_rows = [
-                        1.854766065,
-                        2.034511341,
-                        0.860667495,
-                        1.026447198,
-                        0.952469022,
-                    ]
-                    assert list(
-                        db_best["Target_values"][: len(expected_rows)]
-                    ) == pytest.approx(expected_rows, rel=1e-5, abs=1e-8)
-                    # check whether the columns are sorted (for reproducibility)
-                    expected_cols = [
-                        "Csub-Csub",
-                        "Csub-H",
-                        "H-O",
-                        "x10",
-                        "x11",
-                        "x2",
-                        "x5",
-                        "x7",
-                        "x8",
-                        "x9",
-                        "ynoise",
-                    ]
-                    for i, expected_col in enumerate(expected_cols):
-                        assert db_best.columns[i] == expected_col
-
-                if desc_list is not None:
-                    selected_descriptors = ast.literal_eval(
-                        params_best["X_descriptors"][0]
-                    )
-                    assert set(desc_list) == set(selected_descriptors)
-
-                if test_job == "reduced_clas":
-                    metric_bo = "mcc"
+            model_csv = Path(path_main, f"CURATE/Robert_example_CURATE_{model}.csv")
+            model_source = (pd.read_csv(model_csv) if model_csv.is_file() and
+                            test_job != "reduced_clas" else source)
+            expected_columns = sorted(set(model_source) - metadata)
+            expected_columns += [column for column in model_source if column in metadata]
+            if "Set" not in expected_columns:
+                expected_columns.append("Set")
+            assert list(database.columns) == expected_columns
+            expected_rows = model_source.sort_values("Name", kind="stable").reset_index(drop=True)
+            pd.testing.assert_frame_equal(
+                database.drop(columns="Set"),
+                expected_rows.loc[:, database.columns.drop("Set")],
+                check_dtype=False, check_exact=False, rtol=1e-12, atol=1e-12)
+            if test_job in ("reduced", "reduced_cmd"):
+                assert database.Set.head(5).tolist() == ["Training", "Training", "Training", "Test", "Test"]
+                assert database.Target_values.head(5).tolist() == pytest.approx(
+                    [1.854766065, 2.034511341, 0.860667495, 1.026447198, 0.952469022],
+                    rel=1e-5, abs=1e-8)
+            assert database.Set.isin(["Training", "Test"]).all()
+            assert database.Set.value_counts().to_dict() == {"Training": 30, "Test": 7}
+            membership = database.set_index("Name").Set.sort_index()
+            if expected_membership is None:
+                expected_membership = membership
+            pd.testing.assert_series_equal(membership, expected_membership)
+            metric = "mcc" if test_job == "reduced_clas" else "rmse"
+            assert params.error_type == metric
+            assert f"combined_{metric}" in params_frame
+            assert math.isfinite(params[f"combined_{metric}"])
+            scores[model] = params[f"combined_{metric}"]
+            expected = EXPECTED_OBJECTIVES[test_job][model][variant == "PFI"]
+            assert math.isclose(scores[model], expected, rel_tol=0.05, abs_tol=0.02), (test_job, model, variant)
+            if metric == "rmse":
+                assert params.combined_rmse >= 0
+            else:
+                assert -1 <= params.combined_mcc <= 1
+            assert params["split"].upper() == ("STRATIFIED" if metric == "mcc" else "EVEN")
+            if variant == "No_PFI":
+                selections[model] = descriptors
+                fitted_params[model] = model_params
+                if model == "MVL":
+                    assert set(descriptors) <= set(model_source) - metadata
+                    prefix = f"o Combined {metric.upper()} for MVL (no BO needed) (no PFI filter):"
                 else:
-                    metric_bo = "rmse"
-
-                for col in [
-                    "model",
-                    "type",
-                    "kfold",
-                    "repeat_kfolds",
-                    "seed",
-                    "error_type",
-                    "y",
-                    "names",
-                    "X_descriptors",
-                    "params",
-                    f"combined_{metric_bo}",
-                    "split",
-                ]:
-                    assert col in params_best.columns
-
-                if test_job == "reduced_clas":
-                    assert params_best["split"][0].upper() == "STRATIFIED"
-                else:
-                    assert params_best["split"][0].upper() == "EVEN"
-
-        # check that the heatmap plots were generated
-        assert os.path.exists(
-            os.path.join(path_generate, "Raw_data", "Heatmap_ML_models_No_PFI.png")
-        )
-        if test_job != "reduced_noPFI":
-            assert os.path.exists(
-                os.path.join(path_generate, "Raw_data", "Heatmap_ML_models_PFI.png")
-            )
-        else:
-            assert not os.path.exists(
-                os.path.join(path_generate, "Raw_data", "Heatmap_ML_models_PFI.png")
-            )
-
-        # Check that the default metric for classification models is MCC
-        if test_job == "reduced_clas":
-            csv_clas = glob.glob(
-                os.path.join(path_generate, "Best_model", "PFI", "RF_PFI.csv")
-            )
-            df = pd.read_csv(csv_clas[0])
-            if "error_type" in df.columns:
-                error_types = df["error_type"].tolist()
-            assert "mcc" in error_types
-
+                    assert descriptors == sorted(set(model_source) - metadata)
+                    prefix = f"o Best combined {metric.upper()} (target) found in BO for {model} (no PFI filter):"
+            else:
+                assert descriptors == EXPECTED_PFI_DESCRIPTORS[test_job][model]
+                assert set(descriptors) <= set(selections[model])
+                assert descriptors == [column for column in selections[model] if column in descriptors]
+                assert model_params == fitted_params[model]
+                if test_job == "reduced_PFImax":
+                    assert len(descriptors) == 1
+                audit = json.loads((folder / f"{model}_pfi_selection.json").read_text())
+                assert audit["selected_columns"] == descriptors
+                assert audit["base_columns"] == selections[model]
+                assert audit["retune_budget"] == 0
+                prefix = f"o Combined {metric.upper()} for {model} (with PFI filter):"
+            _assert_logged_metric(log, prefix, scores[model])
+        best_params, best_db = _read_best_model_pair(output / "Best_model" / variant)
+        best_model = best_params.model.iloc[0]
+        assert best_model in models
+        optimum = min(scores.values()) if metric == "rmse" else max(scores.values())
+        assert best_params[f"combined_{metric}"].iloc[0] == pytest.approx(optimum, abs=1e-12)
+        best_stem = best_model + ("_PFI" if variant == "PFI" else "")
+        pd.testing.assert_frame_equal(best_params, pd.read_csv(folder / f"{best_stem}.csv"))
+        pd.testing.assert_frame_equal(best_db, pd.read_csv(folder / f"{best_stem}_db.csv"))
+        chosen = _saved_value(best_params.X_descriptors.iloc[0])
+        assert set(chosen) <= set(best_db.columns)
+        assert (output / "Raw_data" / f"Heatmap_ML_models_{variant}.png").is_file()
+    if test_job == "reduced_noPFI":
+        assert not (output / "Raw_data/PFI").exists()
+        assert not (output / "Raw_data/Heatmap_ML_models_PFI.png").exists()
+    if "MVL" in models:
+        trace = json.loads((output / "Raw_data/No_PFI/MVL_search.json").read_text())
+        assert 1 <= len(trace["screened"]) <= 256
+        assert 1 <= len(trace["evaluated"]) <= 8
+        assert trace["selected"] == selections["MVL"]
     if test_job == "reduced_clas":
-        filepath = Path(path_generate)
-        filepath.rename(Path(os.path.join(path_main, "GENERATE_clas")))
+        output.rename(Path(path_main) / "GENERATE_clas")

@@ -139,7 +139,7 @@ commands:
             # ------------------------------------------------------------------
             # Test tooling
             # ------------------------------------------------------------------
-            pip install pytest pytest-cov pytest-qt
+            pip install pytest 'pytest-cov>=7' pytest-qt
 
   run_ci_bin:
     parameters:
@@ -231,7 +231,7 @@ jobs:
       - run:
           name: Verify complete test coverage and combine all six bins
           command: |
-            python -m pip install 'coverage>=7,<8'
+            python -m pip install 'coverage>=7.10.6,<8'
             python .circleci/combine_ci_coverage.py \
               --data-dir /tmp/robert-ci-workspace/coverage-data \
               --report coverage.xml
@@ -276,7 +276,7 @@ jobs:
             pip install .
             pip uninstall -y robert
             pip install pytest
-            pip install pytest-cov
+            pip install "pytest-cov>=7"
             python -m pytest -v --durations=20 --cov=robert --cov-report=xml --cov-report=term
 
   publish-to-pypi:

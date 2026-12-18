@@ -98,12 +98,29 @@ def _legacy_assessment(payload, case_id):
             del target[key]
         else:
             target[key] = change['after']
+    # This approved rule intentionally changes only zero-MCC assessments. Keep
+    # its expectation separate from both pip data and unscored diagnostics.
+    policy = _read_json(FIXTURES / 'scoring_policy_changes.json').get(case_id)
+    if policy:
+        value = payload['No PFI']
+        assert value['model_type'] == 'clas' and value['raw']['r2_cv'] == 0.
+        assert policy['applicable_tests'] == ['y_mean', 'y_shuffle', 'onehot']
+        penalty = -2. * len(policy['applicable_tests'])
+        assert policy['expected_flawed'] == penalty
+        assert value['subscores']['flawed'] == value['raw']['flawed_mod_score'] == policy['original_flawed']
+        assert value['score_interpolation'] == value['raw']['interp_score'] == policy['original_total']
+        total = max(0., policy['original_total'] + penalty-policy['original_flawed'])
+        assert total == policy['expected_total']
+        value['subscores']['flawed'] = value['raw']['flawed_mod_score'] = penalty
+        value['score_interpolation'] = value['raw']['interp_score'] = total
+        value['raw']['flawed_zero_mcc'] = True
+        value['warnings']['severe'].insert(0, 'CV MCC is zero (Section B.1)')
     return payload
 
 
 @pytest.fixture(scope='module', params=list(CASES), ids=list(CASES))
 def python_assessment(request, tmp_path_factory):
-    """Reuse seven real assessments across the two test families."""
+    """Reuse twenty real assessments across the two test families."""
     case = CASES[request.param]
     folder = tmp_path_factory.mktemp(case['id'])
     previous = Path.cwd()

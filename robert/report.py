@@ -2807,6 +2807,14 @@ For more information about the warnings and suggestions to fix them, please chec
             module_name = 'Section F. Model Screening'
             if eval_only:
                 section_explain = f'<p style="margin-top:-7px;"><i style="text-align: justify;">The screening of models is disabled when using the CHECKML module.</i>'
+            elif getattr(self, 'report_optimization_protocol', '') == 'nn_cv_stress_consistency_v1':
+                section_explain = ('<p style="margin-top:-7px;"><i style="text-align: justify;">'
+                    'NN screening uses 60% ordinary repeated CV, 20% boundary validation '
+                    '(regression) or leverage holdout performance (classification), and '
+                    '20% prediction consistency. Hyperparameter selection uses training-pool '
+                    'predictions only. Classification falls back to ordinary CV if leverage '
+                    'validation is unavailable. The optional single-layer control uses the '
+                    'same training-only selection objective.</i>')
             elif pred_type == 'clas':
                 if getattr(self, 'report_optimization_protocol', '') == 'ordinary_cv_plus_leverage_v1':
                     if self.report_validation.get('status') == 'available':

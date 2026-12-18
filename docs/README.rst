@@ -411,8 +411,8 @@ Python JSON results with full CLI evaluations:
 
    python -m pytest tests/test_checkml_scoring_regression.py -q
 
-This runs two test families across five regression CSVs with different algorithms,
-plus binary and three-class classification CSVs. The frozen pip reference,
+This runs two test families across ten regression and ten classification CSVs,
+including binary, multiclass, imbalanced and mixed-descriptor datasets. The frozen pip reference,
 provenance, regeneration instructions and documented diagnostic differences are
 in ``tests/fixtures/checkml_223/README.md``. Full CLI checks require the native PDF
 dependencies.
@@ -434,7 +434,7 @@ To reproduce a bin locally, install the test tools and use the isolated runner:
 
 .. code-block:: shell
 
-   python -m pip install pytest pytest-cov pytest-qt
+   python -m pip install pytest "pytest-cov>=7" pytest-qt
    python .circleci/run_tests.py --family core --bin 0 --artifacts .cache/core-0 -- -q --durations=20
    python .circleci/run_tests.py --family gui --bin 0 --artifacts .cache/gui-0 -- -q --durations=20
 
@@ -449,6 +449,21 @@ reports and checks every numerical JSON field, warning and prediction; it avoids
 rendering those reports a third time. GUI journeys use a bounded optimization
 search and stop waiting when a failed backend has already returned to idle.
 The recorded 2.2.3 scoring reference and its tolerances remain unchanged.
+
+Default pytest discovery includes both ``tests`` and the package-local
+``robert/gui_easyrob`` tests. For combined line and branch coverage:
+
+.. code-block:: shell
+
+   python -m pytest --cov=robert --cov-branch --cov-report=term-missing --cov-report=xml
+
+Coverage includes Python subprocesses used by CLI and GUI workflows. It requires
+pytest-cov 7 or later (which supplies coverage 7.10.6 or later). Paths from
+disposable CI checkouts are normalized before merging, so each production file
+is counted once. Line coverage and branch coverage are reported separately;
+coverage's headline percentage combines both when branch measurement is enabled.
+Chromium protocols run in their own CI phase; set ``EASYROB_WEBENGINE_TEST=1``
+when running those checks separately with the offscreen Qt platform.
 
 .. tests-end
 

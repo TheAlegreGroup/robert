@@ -51,6 +51,11 @@ WORKFLOW_TEST_MODULES = {
 @pytest.fixture(scope="session")
 def workflow_workspace():
     """Share isolated output across the sequential scientific workflow tests."""
+    original_directory = Path.cwd()
+    # Start joblib's long-lived tracker outside the temporary workspace.
+    # Its Windows process also inherits cwd and otherwise prevents removal.
+    from joblib.externals.loky.backend import resource_tracker
+    resource_tracker.ensure_running()
     with tempfile.TemporaryDirectory(prefix="robert-workflow-") as directory:
         workspace = Path(directory)
         input_dir = workspace / "tests"
@@ -58,7 +63,15 @@ def workflow_workspace():
         for source in (REPOSITORY_ROOT / "tests").iterdir():
             if source.is_file() and source.suffix in {".csv", ".yaml", ".txt", ".cdxml"}:
                 shutil.copy2(source, input_dir / source.name)
-        yield workspace
+        try:
+            yield workspace
+        finally:
+            from joblib.externals.loky import get_reusable_executor
+            get_reusable_executor().shutdown(wait=True, kill_workers=True)
+            # Session cleanup can precede a test's monkeypatch cwd finalizer.
+            # Windows cannot remove a directory while it is the process cwd.
+            if Path.cwd().resolve().is_relative_to(workspace.resolve()):
+                os.chdir(original_directory)
 
 
 @pytest.fixture(autouse=True)

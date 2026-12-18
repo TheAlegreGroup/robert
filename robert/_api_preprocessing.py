@@ -35,11 +35,12 @@ class InputEncoder(TransformerMixin, BaseEstimator):
     """Learn numeric imputation and category mappings once, before ROBERT curation."""
 
     def __init__(self, categorical='onehot', auto_fill=True, allow_missing_categories=False,
-                 reserved_names=()):
+                 reserved_names=(), handle_unknown='error'):
         self.categorical = categorical
         self.auto_fill = auto_fill
         self.allow_missing_categories = allow_missing_categories
         self.reserved_names = reserved_names
+        self.handle_unknown = handle_unknown
 
     def _numeric(self, frame):
         if any(pd.api.types.is_complex_dtype(frame[col]) for col in self.numeric_columns_):
@@ -85,8 +86,10 @@ class InputEncoder(TransformerMixin, BaseEstimator):
                 self.output_columns_[column] = [column]
                 continue
             data = self._categories(X, column)
-            encoder = (OneHotEncoder(sparse_output=False, handle_unknown='error')
-                       if self.categorical == 'onehot' else OrdinalEncoder(handle_unknown='error'))
+            encoder = (OneHotEncoder(sparse_output=False, handle_unknown=self.handle_unknown)
+                       if self.categorical == 'onehot' else
+                       OrdinalEncoder(handle_unknown='use_encoded_value', unknown_value=-1)
+                       if self.handle_unknown == 'ignore' else OrdinalEncoder(handle_unknown='error'))
             encoder.fit(data)
             self.encoders_[column] = encoder
             candidates = ([str(value) if labels[str(value).casefold()] == 1
@@ -127,7 +130,8 @@ class InputEncoder(TransformerMixin, BaseEstimator):
                     reason += ' or missing values (auto_fill=False)'
             else:
                 allowed = self.encoders_[column].categories_[0]
-                invalid = values.notna() & ~values.astype(str).isin(allowed)
+                invalid = (values.notna() & ~values.astype(str).isin(allowed)
+                           if getattr(self, 'handle_unknown', 'error') == 'error' else pd.Series(False, index=X.index))
                 if not self.allow_missing_categories:
                     invalid |= values.isna()
                 reason = 'Cannot encode categorical predictor: unseen or unsupported missing category'

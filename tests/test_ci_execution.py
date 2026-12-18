@@ -156,6 +156,84 @@ def test_coverage_merges_all_branch_measurements(ci_modules, tmp_path, monkeypat
     assert ET.parse(report).getroot().tag == 'coverage'
 
 
+def test_coverage_unifies_cli_and_pytest_paths(ci_modules, tmp_path, monkeypatch):
+    """Measure real branches in separate checkouts, then merge each file once."""
+    import os
+    import subprocess
+    import sys
+    from coverage import Coverage, CoverageData
+
+    bins, _, merger = ci_modules
+    write_plans(tmp_path, bins)
+    project = tmp_path / 'project'
+    (project / 'robert').mkdir(parents=True)
+    source = 'import sys\nif len(sys.argv) > 1:\n    result = 1\nelse:\n    result = 0\n'
+    (project / 'robert/example.py').write_text(source)
+    monkeypatch.chdir(project)
+    for index in range(bins.TOTAL_BINS):
+        checkout = tmp_path / f'robert-ci-{index}'
+        (checkout / 'robert').mkdir(parents=True)
+        (checkout / 'robert/example.py').write_text(source)
+        config = checkout / '.coveragerc'
+        config.write_text('[run]\nbranch = True\n')
+        output = tmp_path / f'.coverage.bin-{index}'
+        output.unlink()
+        environment = os.environ.copy()
+        environment['COVERAGE_FILE'] = str(output)
+        subprocess.run([sys.executable, '-m', 'coverage', 'run',
+                        '--rcfile', str(config), 'robert/example.py',
+                        *(['true'] if index % 2 else [])], cwd=checkout,
+                       env=environment, check=True, capture_output=True)
+    # A relative parent measurement must join the absolute child measurements.
+    data = CoverageData(basename=str(tmp_path / '.coverage.bin-0'))
+    data.read()
+    data.add_arcs({str(Path('robert/example.py')): [(-1, 1), (1, 2), (2, 5), (5, -1)]})
+    data.write()
+    report = tmp_path / 'combined/coverage.xml'
+    merger.combine(tmp_path, report)
+    combined = Coverage(data_file=str(report.parent / '.coverage'), config_file=False)
+    combined.load()
+    assert set(combined.get_data().measured_files()) == {str(Path('robert/example.py'))}
+    root = ET.parse(report).getroot()
+    assert root.get('line-rate') == root.get('branch-rate') == '1'
+    assert len(root.findall('.//class')) == 1
+
+
+def test_coverage_automatically_measures_a_plain_python_child(tmp_path):
+    """The subprocess never invokes coverage itself and runs from another cwd."""
+    import ast
+    import os
+    import subprocess
+    import sys
+    from coverage import Coverage
+
+    config = tmp_path / '.coveragerc'
+    config.write_text('[run]\nbranch = True\npatch = subprocess\nsource = '
+                      + str(ROOT/'robert') + '\n')
+    parent = tmp_path / 'parent.py'
+    parent.write_text('import subprocess, sys\nsubprocess.run([sys.executable, "-c", '
+        '\'import runpy, sys; assert runpy.run_path(sys.argv[1])["ROBERT_VERSION"]\', '
+        'sys.argv[1]], check=True)\n')
+    output = tmp_path/'.coverage'
+    environment = dict(os.environ, COVERAGE_FILE=str(output))
+    result = subprocess.run([sys.executable, '-m', 'coverage', 'run', '--rcfile',
+        str(config), str(parent), str(ROOT/'robert/_version.py')], cwd=tmp_path,
+        env=environment, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    coverage = Coverage(config_file=str(config), data_file=str(output))
+    coverage.combine(data_paths=[str(tmp_path)], strict=True, keep=True)
+    data = coverage.get_data()
+    version = next(filename for filename in data.measured_files()
+                   if Path(filename).resolve() == (ROOT/'robert/_version.py').resolve())
+    module = ast.parse((ROOT/'robert/_version.py').read_text(encoding='utf-8'))
+    assignment = next(node for node in module.body if isinstance(node, ast.Assign)
+                      and any(isinstance(target, ast.Name) and target.id == 'ROBERT_VERSION'
+                              for target in node.targets))
+    assert assignment.lineno in data.lines(version)
+    assert any(destination == assignment.lineno for _, destination in data.arcs(version))
+    assert any(origin == assignment.lineno for origin, _ in data.arcs(version))
+
+
 def test_junit_subtest_totals_do_not_omit_or_duplicate_collected_parents(ci_modules, tmp_path):
     runner = ci_modules[1]
     root = ET.Element('testsuite', tests='6', failures='0', errors='0')
@@ -226,6 +304,10 @@ def test_runner_executes_exact_planned_tests_in_disposable_checkout(ci_modules, 
     import shutil
     bins, runner, _ = ci_modules
     monkeypatch.setenv('OPENBLAS_NUM_THREADS', '16')
+    dependency = tmp_path / 'dependencies'
+    dependency.mkdir()
+    (dependency / 'external_dependency.py').write_text('answer = 7\n')
+    monkeypatch.setenv('PYTHONPATH', str(dependency))
     source = tmp_path / 'project'
     (source / '.circleci').mkdir(parents=True)
     for path in (ROOT / '.circleci').glob('*.py'):
@@ -237,7 +319,8 @@ def test_runner_executes_exact_planned_tests_in_disposable_checkout(ci_modules, 
     (source / 'pytest.ini').write_text('[pytest]\n')
     for name in ['new_a', 'new_b', 'new_c', 'new_d', 'messagebox_modality', 'web_shell_csv']:
         (source / f'tests/test_{name}.py').write_text(
-            'import os, robert\ndef test_answer():\n    assert robert.answer == 42\n'
+            'import os, robert, external_dependency\ndef test_answer():\n    assert robert.answer == 42\n'
+            '    assert external_dependency.answer == 7\n'
             '    assert os.environ["OPENBLAS_NUM_THREADS"] == "1"\n')
     artifacts = tmp_path / 'artifacts'
     assert runner.run_bin(0, artifacts, ['-q'], project_root=source) == 0

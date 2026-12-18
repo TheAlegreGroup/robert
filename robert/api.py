@@ -394,9 +394,9 @@ class RobertModel(BaseEstimator):
         db = pd.read_csv(path.with_name(path.stem + '_db.csv'))
         db = db.sort_values(model_data['names'], kind='stable').reset_index(drop=True)
         selected = db[self.X_columns_]
-        # Match ROBERT's current scaling protocol, including its internal test set.
-        scaler = StandardScaler().fit(selected)
         training = db['Set'].ne('Test')
+        # Match GENERATE/VERIFY/PREDICT's CV-pool-fitted transformation.
+        scaler = StandardScaler().fit(selected.loc[training])
         self._training_X_ = scaler.transform(selected)[training]
         self._training_y_ = db.loc[training, self.y_col_].to_numpy()
         # Fit selection against retained rows only. Removed rows may contain

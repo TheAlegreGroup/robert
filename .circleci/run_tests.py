@@ -105,7 +105,8 @@ def run_bin(index, artifacts, pytest_args=(), project_root=None):
         for name in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS',
                      'VECLIB_MAXIMUM_THREADS', 'NUMEXPR_NUM_THREADS', 'BLIS_NUM_THREADS'):
             environment[name] = '1'
-        environment['PYTHONPATH'] = os.pathsep.join((str(workspace / '.circleci'), str(workspace)))
+        environment['PYTHONPATH'] = os.pathsep.join(filter(None, (
+            str(workspace / '.circleci'), str(workspace), environment.get('PYTHONPATH', ''))))
         if sys.platform == 'win32':
             dlls = str(Path(sys.prefix) / 'Library/bin')
             environment['PATH'] = dlls + os.pathsep + environment.get('PATH', '')
@@ -137,6 +138,8 @@ def run_bin(index, artifacts, pytest_args=(), project_root=None):
                        '--basetemp', str(workspace / f'pytest-{suite}'),
                        '-o', 'faulthandler_timeout=120', *pytest_args, '@' + str(arguments)]
             suite_environment = environment.copy()
+            if suite == 'webengine':
+                suite_environment['EASYROB_WEBENGINE_TEST'] = '1'
             if suite != 'core' and sys.platform != 'win32':
                 xvfb = shutil.which('xvfb-run')
                 if xvfb:

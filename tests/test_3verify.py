@@ -8,17 +8,135 @@ import os
 import sys
 import glob
 import ast
-import math
+import json
 import re
 import pytest
 import shutil
 import subprocess
+import pandas as pd
+import numpy as np
 from pathlib import Path
+from sklearn.base import clone
+from sklearn.cluster import KMeans
+from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import accuracy_score, f1_score, matthews_corrcoef, mean_absolute_error, r2_score, root_mean_squared_error
+from sklearn.model_selection import KFold, StratifiedKFold
+from sklearn.neural_network import MLPRegressor
+from sklearn.preprocessing import StandardScaler
 from robert.verify import verify
+from robert.reproducibility import reproducible
 
 # saves the working directory
 path_main = os.getcwd()
 path_verify = os.path.join(path_main, "VERIFY")
+
+
+@reproducible
+def _independent_verification(folder):
+    """Reproduce saved-model diagnostics with sklearn, without ROBERT evaluators."""
+    path = next(p for p in folder.glob('*.csv') if not p.name.endswith('_db.csv'))
+    saved = pd.read_csv(path).iloc[0]
+    database = pd.read_csv(path.with_name(path.stem + '_db.csv'))
+    columns = ast.literal_eval(saved.X_descriptors)
+    pool = database.loc[database.Set.ne('Test')]
+    raw = pool[columns]
+    scaler = StandardScaler().fit(raw)
+    X, y = scaler.transform(raw), pool[saved.y].to_numpy()
+    params = ast.literal_eval(saved.params)
+    classification = saved.type == 'clas'
+    if saved.model == 'RF':
+        estimator = (RandomForestClassifier if classification else RandomForestRegressor)(**params, n_jobs=1)
+    elif saved.model == 'NN':
+        params['hidden_layer_sizes'] = tuple(params.pop(f'hidden_layer_{i}') for i in (1, 2))
+        params['hidden_layer_sizes'] = tuple(n for n in params['hidden_layer_sizes'] if n > 0) or (1,)
+        estimator = MLPRegressor(**params)
+    else:
+        assert saved.model == 'MVL', 'Add an independent constructor if the selected model changes'
+        estimator = LinearRegression(**params)
+    metric = matthews_corrcoef if classification else root_mean_squared_error
+
+    def repeated(matrix, labels, cluster=False):
+        predictions = np.empty((len(labels), int(saved.repeat_kfolds)))
+        for repeat in range(int(saved.repeat_kfolds)):
+            splitter = (StratifiedKFold if classification else KFold)(
+                n_splits=int(saved.kfold), shuffle=True, random_state=repeat)
+            for fit, hold in splitter.split(matrix, labels):
+                if cluster:
+                    km = KMeans(n_clusters=2, random_state=int(saved.seed), n_init=10)
+                    groups = km.fit_predict(matrix[fit])
+                    means = np.array([labels[fit][groups == group].mean() for group in range(2)])
+                    predictions[hold, repeat] = means[km.predict(matrix[hold])]
+                else:
+                    model = clone(estimator).fit(matrix[fit], labels[fit])
+                    predictions[hold, repeat] = model.predict(matrix[hold])
+        return metric(np.repeat(labels, int(saved.repeat_kfolds)), predictions.ravel())
+
+    result = {'cv': repeated(X, y)}
+    constant = pool[saved.y].mode().iloc[0] if classification else y.mean()
+    result['y_mean'] = metric(y, np.full(len(y), constant))
+    shuffled = pool[saved.y].sample(frac=1, random_state=int(saved.seed)).to_numpy()
+    result['y_shuffle'] = repeated(X, shuffled)
+    binary = {column for column in columns if raw[column].nunique() == 2}
+    result['binary'] = binary
+    binarized = raw.ge(raw.median()).astype(int)
+    binarized = binarized.loc[:, binarized.nunique().gt(1)]
+    result['onehot'] = None if binary or binarized.empty else repeated(binarized.to_numpy(), y)
+    result['cluster'] = None if classification else repeated(X, y, cluster=True)
+    if classification:
+        plan = json.loads(saved.classification_validation)
+        fit, hold = plan['fit_positions'], plan['holdout_positions']
+        predicted = clone(estimator).fit(X[fit], y[fit]).predict(X[hold])
+        result['leverage'] = [accuracy_score(y[hold], predicted), f1_score(y[hold], predicted), matthews_corrcoef(y[hold], predicted)]
+        result['holdout_count'] = len(hold)
+        result['pool_size'] = len(y)
+    else:
+        # Reporting assesses boundary CV across all rows; optimization uses only CV rows.
+        ordered = pd.concat([pool, database.loc[database.Set.eq('Test')]])
+        order = np.argsort(ordered[saved.y].to_numpy(), kind='stable')
+        all_X = scaler.transform(ordered[columns])[order]
+        all_y = ordered[saved.y].to_numpy()[order]
+        values = []
+        for fit, hold in KFold(n_splits=int(saved.kfold), shuffle=False).split(all_X):
+            predicted = clone(estimator).fit(all_X[fit], all_y[fit]).predict(all_X[hold])
+            values.append([r2_score(all_y[hold], predicted), mean_absolute_error(all_y[hold], predicted), root_mean_squared_error(all_y[hold], predicted)])
+        result['sorted'] = np.array(values).T
+    return result
+
+
+def _assert_verification(lines, reference, classification):
+    metric = 'MCC' if classification else 'RMSE'
+    score = reference['cv']
+    low, high = ((score-.15*abs(score), score-.30*abs(score)) if classification
+                 else (score*1.15, score*1.30))
+    assert f'Original {metric} (10x 5-fold CV) {score:.2}' in lines[0]
+    assert f'threshold = {low:.2} & {high:.2}' in lines[0]
+    for line, label in zip(lines[1:5], ('y_mean', 'y_shuffle', 'onehot', 'cluster')):
+        value = reference[label]
+        if value is None:
+            assert f'{label}: N/A' in line
+            if label == 'onehot':
+                if reference['binary']:
+                    reported = set(line.rsplit('(', 1)[1].rstrip(')\n').split(', '))
+                    assert reported == reference['binary']
+                else:
+                    assert 'all descriptors collapse to a constant' in line
+            else:
+                assert 'not defined for classification' in line
+            continue
+        status = ('FAILED' if value >= low else 'UNCLEAR' if value >= high else 'PASSED') if classification else (
+            'FAILED' if value <= low else 'UNCLEAR' if value <= high else 'PASSED')
+        assert f'{label}: {status}, {metric} = {value:.2},' in line, (label, value, status, line)
+    if classification:
+        acc, f1, mcc = reference['leverage']
+        assert (f'Leverage validation : Accuracy = {acc:.4g}, F1 score = {f1:.4g}, MCC = {mcc:.4g}; '
+                f"{reference['holdout_count']}/{reference['pool_size']} training-pool rows held out") in lines[5]
+    else:
+        assert 'Sorted 5-fold CV' in lines[5]
+        values = re.findall(r'(?:R2|MAE|RMSE) = (\[[^\]]+\])', lines[5])
+        assert len(values) == 3
+        for actual, expected in zip(values, reference['sorted']):
+            assert ast.literal_eval(actual) == [float(f'{value:.2f}') for value in expected]
 
 
 # VERIFY tests
@@ -71,7 +189,7 @@ def test_VERIFY(test_job):
             "False",
         ]
 
-        subprocess.run(cmd_robert)
+        subprocess.run(cmd_robert, check=True)
 
     else:
         verify_kwargs = {"all_models": False}
@@ -94,63 +212,8 @@ def test_VERIFY(test_job):
             if ("Results of flawed models and sorted cross-validation:" in line
                     or (test_job == "clas" and "Results of flawed models and leverage validation:" in line)):
                 results_line = True
-                if test_job == "clas":
-                    assert (
-                        "Original MCC (10x 5-fold CV) 0.6 - 15% & 30% threshold = 0.51 & 0.42"
-                        in outlines[i + 1]
-                    )
-                    assert (
-                        "o y_mean: PASSED, MCC = 0.0, lower than thresholds"
-                        in outlines[i + 2]
-                    )
-                    assert (
-                        "o y_shuffle: PASSED, MCC = -0.2, lower than thresholds"
-                        in outlines[i + 3]
-                    )
-                    assert (
-                        "x onehot: FAILED, MCC = 0.58, higher than thresholds"
-                        in outlines[i + 4]
-                    )
-                    assert (
-                        "- cluster: N/A, not defined for classification"
-                        in outlines[i + 5]
-                    )
-                    assert (
-                        "- Leverage validation : Accuracy = 0.8333, F1 score = 0.8, MCC = 0.7071; 6/30 training-pool rows held out"
-                        in outlines[i + 6]
-                    )
-                elif test_job == "standard":
-                    threshold_match = re.search(
-                        r"Original RMSE \(10x 5-fold CV\) ([0-9.]+) \+ 15% & 30% "
-                        r"threshold = ([0-9.]+) & ([0-9.]+)",
-                        outlines[i + 1],
-                    )
-                    assert threshold_match is not None
-                    original_rmse, lower_threshold, upper_threshold = map(
-                        float, threshold_match.groups()
-                    )
-                    assert 0 < original_rmse < 1
-                    assert math.isclose(lower_threshold, original_rmse * 1.15, abs_tol=0.02)
-                    assert math.isclose(upper_threshold, original_rmse * 1.30, abs_tol=0.02)
-                    # the one-hot encoded categorical descriptors from CURATE (Csub-H, Csub-Csub)
-                    # only have 2 values, so the onehot test is disabled (N/A) - binarizing can't
-                    # remove information from them (see onehot_test() in verify.py)
-                    onehot = outlines[i + 4]
-                    assert "- onehot: N/A, descriptor(s) with only 2 values (" in onehot
-                    binary_names = set(onehot.rsplit('(', 1)[1].rstrip(')\n').split(', '))
-                    assert {'Csub-H', 'Csub-Csub'} <= binary_names
-                    for offset, label in zip((2, 3, 5), ("y_mean", "y_shuffle", "cluster")):
-                        line = outlines[i + offset]
-                        assert f"{label}: PASSED, RMSE = " in line
-                        flawed_rmse = re.search(r"RMSE = ([0-9.]+)", line)
-                        assert flawed_rmse is not None
-                        assert float(flawed_rmse.group(1)) > lower_threshold
-                    sorted_metrics = re.findall(
-                        r"(?:R2|MAE|RMSE) = (\[[^\]]+\])", outlines[i + 6]
-                    )
-                    assert "Sorted 5-fold CV" in outlines[i + 6]
-                    assert len(sorted_metrics) == 3
-                    assert all(len(ast.literal_eval(metric)) == 5 for metric in sorted_metrics)
+                reference = _independent_verification(Path(path_main) / 'GENERATE/Best_model/PFI')
+                _assert_verification(outlines[i+1:i+7], reference, test_job == 'clas')
                 break
     assert results_line
 

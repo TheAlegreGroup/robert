@@ -9,6 +9,8 @@ import pytest
 from robert._api_preprocessing import InputEncoder, PredictionInputError
 from robert.argument_parser import set_options
 from robert.utils import categorical_transform, load_database
+from robert._curate_partition import partition, prepare_columns
+from sklearn.impute import KNNImputer
 
 
 def _owner(**options):
@@ -44,7 +46,8 @@ def test_training_imputation_excludes_numeric_metadata_and_target(tmp_path):
     original = pd.DataFrame({'Name': [f'r{i}' for i in range(12)],
                              'x': [np.nan] + list(np.arange(11.)),
                              'z': np.arange(12.), 'metadata': np.arange(12.),
-                             'discarded': np.arange(12.), 'target': np.arange(12.)})
+                             'discarded': np.arange(12.), 'target': np.arange(12.),
+                             'Set': ['Training']*10 + ['Test']*2})
     results = []
     for changed in (False, True):
         frame = original.copy()
@@ -56,10 +59,17 @@ def test_training_imputation_excludes_numeric_metadata_and_target(tmp_path):
         frame.to_csv(path, index=False)
         owner = _owner(discard=['discarded'])
         loaded, _, _ = load_database(owner, path, 'curate', print_info=False)
-        assert owner._curate_imputer_columns == ['x', 'z']
-        categorical_transform(owner, loaded, 'curate')
+        # Loading now defers fitted preprocessing until the holdout is reserved.
+        assert loaded.x.isna().sum() == 1
+        loaded = prepare_columns(owner, partition(owner, loaded))
+        owner._curate_training_mask = loaded.Set.eq('Training')
+        transformed = categorical_transform(owner, loaded, 'curate')
+        assert owner.input_encoder_.numeric_columns_ == ['x', 'z']
+        pool = loaded.loc[loaded.Set.eq('Training'), ['x', 'z']]
+        expected = KNNImputer(n_neighbors=5, keep_empty_features=True).fit(pool).transform(loaded[['x', 'z']])
+        np.testing.assert_allclose(transformed[['x', 'z']], expected)
         encoded = owner.input_encoder_.transform(pd.DataFrame({'x': [np.nan], 'z': [0.]}))
-        results.append((loaded.x.to_numpy(), encoded.to_numpy()))
+        results.append((transformed.x.to_numpy(), encoded.to_numpy()))
     for left, right in zip(results[0], results[1]):
         np.testing.assert_allclose(left, right)
 

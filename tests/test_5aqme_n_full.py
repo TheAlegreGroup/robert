@@ -59,12 +59,9 @@ def _section_b_scores(report_text):
 def _regenerate_report_and_check(test_job, path_main):
     """
     Deletes the PDF/debug report artifacts the subprocess run above already left behind and
-    regenerates them by calling report() directly, in-process - a subprocess isn't visible to
-    coverage tools, so this is what actually exercises report.py/report_utils.py for coverage,
-    while reusing the CURATE/GENERATE/VERIFY/PREDICT folders the subprocess run already built
-    (no need to rebuild the whole pipeline a second time just to test report() - this replaces
-    the old, separate test_8report.py, which did exactly that from scratch for the same two
-    datasets/configs already covered here by full_workflow/full_clas)
+    regenerates them by calling report() directly, in-process, to retain the standalone
+    Python REPORT protocol alongside CLI execution. Reuse the actual scientific artifacts
+    produced by the workflow (the former test_8report.py assessed the same two datasets).
     """
     from robert.report import report
 
@@ -456,22 +453,22 @@ def test_AQME(test_job, aqme_workspace):
             # that used to be checked as a [0]/[1] pair (one per model) now appears exactly
             # once. The only field that legitimately has 2 entries is robert_score, since each
             # single-suffix report still shows 2 columns (Interpolation/Boundary robustness)
-            # 1.8 since R2 is the coefficient of determination (not the squared Pearson
-            # correlation): this RF compresses its test predictions, so its test R2 drops from
-            # 0.94 (Pearson) to 0.47 and item 3 loses its points (see item 3 below)
-            assert score_interpolation[0] == "1.8"
-            assert image_interpolation[0] == "2"
+            # CV-only curation and the adopted RF objective select five descriptors.
+            # Independent saved-model sklearn fits reproduce every VERIFY diagnostic;
+            # unchanged CheckML scoring now gives -5.6 + 0 + 0 + 2 + 2 + 2 = 0.4.
+            assert score_interpolation[0] == "0.4"
+            assert image_interpolation[0] == "0"
             assert score_boundary[0] == "0.0"
             assert image_boundary[0] == "0"
             assert ml_model_count == 1
             assert partition_count == 1
             assert points_desc[0] == "30"
-            assert points_desc[1] == "11"
+            assert points_desc[1] == "5"
             assert predict_graphs
             assert metrics_train_count == 1
             assert metrics_test_count == 1
             # advanced analysis, flawed models section 1
-            assert "-4.2 / 0" in flawed_models[0]
+            assert "-5.6 / 0" in flawed_models[0]
             assert flawed_image
             # advanced analysis, predictive ability section 2
             assert "0.0 / 2" in pred_ability[0]
@@ -517,28 +514,33 @@ def test_AQME(test_job, aqme_workspace):
             # rather than stretched. Classification's B.2/B.3a/B.3b/B.3c/B.3d are now
             # homogenized to the same 0-2-point structure as regression (see score.rst) -
             # items 2/3 used to go up to 3 points with different MCC thresholds)
-            assert score_interpolation[0] == "5.2"
+            # Two optimization trials can choose a weak classifier. Preserve the
+            # exact assessment and its weak-prediction warnings: do not require
+            # high predictive accuracy from this small search budget.
+            assert score_interpolation[0] == "5.3"
             assert len(score_interpolation) == 1
             assert image_interpolation[0] == "5"
             assert ml_model_count == 1
             assert points_desc[0] == "30"
             assert points_desc[1] == "6"
             # advanced analysis, flawed models section 1
-            assert "-2.0 / 0" in flawed_models[0]
+            assert "0.0 / 0" in flawed_models[0]
             assert flawed_image
             # advanced analysis, predictive ability section 2
-            assert "1.5 / 2" in pred_ability[0]
-            assert "report/score_w_2_2.jpg" in pred_ability[0]
+            assert "0.0 / 2" in pred_ability[0]
+            assert "report/score_w_2_0.jpg" in pred_ability[0]
             # advanced analysis, predictive ability of external test set, item 3
-            assert "2.0 / 2" in pred_test_ability[0]
-            assert "report/score_w_2_2.jpg" in pred_test_ability[0]
+            assert "0.0 / 2" in pred_test_ability[0]
+            assert "report/score_w_2_0.jpg" in pred_test_ability[0]
             # advanced analysis, train vs validation gap, item 4 (new for classification -
             # homogenizes with regression, which already had this item)
-            assert "0.6 / 2" in train_val_gap_models[0]
-            assert "report/score_w_2_1.jpg" in train_val_gap_models[0]
+            assert "2.0 / 2" in train_val_gap_models[0]
+            assert "report/score_w_2_2.jpg" in train_val_gap_models[0]
             # advanced analysis, CV vs test consistency, item 5
-            assert "1.1 / 2" in cv_vs_test_models[0]
-            assert "report/score_w_2_1.jpg" in cv_vs_test_models[0]
+            assert "2.0 / 2" in cv_vs_test_models[0]
+            assert "report/score_w_2_2.jpg" in cv_vs_test_models[0]
+            assert "1.3 / 2" in cv_sd_models[0]
+            assert "report/score_w_2_1.jpg" in cv_sd_models[0]
             # no boundary robustness sub-items for classification (no sub-item 1 to check)
             assert not score_boundary
             assert "1a. Predictions" not in section_b
@@ -546,8 +548,10 @@ def test_AQME(test_job, aqme_workspace):
             assert y_distrib_image
             assert pearson_pred_image
             # warnings
-            assert find_severe_red
+            assert not find_severe_red
             assert find_moder_correl
+            assert 'Weak CV predictions (Section B.2)' in ''.join(outlines)
+            assert 'Weak test-set predictions (Section B.3)' in ''.join(outlines)
 
             _regenerate_report_and_check(test_job, path_main)
 

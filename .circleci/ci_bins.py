@@ -11,9 +11,11 @@ GUI_BINS = 2
 TOTAL_BINS = CORE_BINS + GUI_BINS
 PIPELINE = tuple(f'tests/test_{index}{name}.py' for index, name in (
     (1, 'curate'), (2, 'generate'), (3, 'verify'), (4, 'predict')))
-EASYROB = {'tests/test_easyrob.py', 'tests/test_images_web.py', 'tests/test_web_shell.py'}
+EASYROB = {'tests/test_easyrob.py', 'tests/test_easyrob_protocols.py',
+           'tests/test_images_web.py', 'tests/test_web_shell.py'}
 BOT = {'tests/test_bot_compact_core.py', 'tests/test_bot_compact_gui.py'}
-WEBENGINE = {'tests/test_images_webengine.py', 'tests/test_web_dashboard_webengine.py'}
+WEBENGINE = {'tests/test_images_webengine.py', 'tests/test_web_dashboard_webengine.py',
+             'tests/test_desktop_bootstrap.py', 'tests/test_molssi_browser_downloads.py'}
 GUI_FILES = {
     'tests/test_all_models_completion.py', 'tests/test_all_models_results.py',
     'tests/test_checkml_cli.py', 'tests/test_checkml_tab_refresh.py',

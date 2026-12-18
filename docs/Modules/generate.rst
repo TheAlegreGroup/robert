@@ -14,6 +14,36 @@ Overview of the GENERATE module
 BO hyperoptimization
 +++++++++++++++++++++
 
+RF uses W055 objective weights ``(0.6, 0.2, 0.2, 0)`` for ordinary CV,
+boundary/leverage validation, train-validation gap, and prediction consistency.
+This applies to regression RMSE and classification MCC, including PFI candidate
+selection. The gap uses in-fold predictions from the same ordinary CV fits,
+without test or external rows or additional fits. Regression penalizes the
+in-fold/CV RMSE gap relative to the training target range; classification uses
+the positive in-fold minus CV MCC gap. The component definitions match the
+reviewed RF weight benchmark. W055 was selected for its interpolation gains
+in both tasks; its overall mean was second in that screening cohort.
+Other RF metrics retain the existing 50/50 objective. If leverage validation
+is unavailable, RF uses the existing ordinary-CV-only fallback; a constant
+regression target also retains the existing objective.
+
+NN uses objective weights ``(0.6, 0.2, 0, 0.2)`` for ordinary CV,
+boundary/leverage validation, train-validation gap, and prediction consistency.
+This applies to regression RMSE and classification MCC; other metrics retain
+the existing 50/50 objective. Consistency combines variation between CV repeats
+with variation in each row's repeated out-of-fold predictions. It reuses the
+same CV fits and does not use test predictions. Other algorithms retain their
+current objective. If classification leverage validation is unavailable, NN
+uses the existing ordinary-CV-only fallback.
+
+``nn_control=True`` also evaluates one regularized single-layer NN after the
+adaptive search, unless it is already the winner. Its width and iteration
+budget are the midpoints of the NN search bounds, with the upper regularization
+bound. It replaces the BO winner only when the same training-only objective is
+better. This covers a simple topology that a short adaptive search can miss;
+it adds at most one candidate to the default 10+10 search. ``nn_control=False``
+disables this additional candidate. Selection never uses CheckML test scores.
+
 .. |bo_fig| image:: images/BO.jpg
    :width: 600
 
@@ -23,6 +53,122 @@ Input required
 ++++++++++++++
 
 This module uses a curated CSV (preferrably coming from a CURATE job).
+
+If the CSV contains ``Set`` labels (``Training``/``CV`` and ``Test``), GENERATE
+preserves that partition for every model and PFI variant. ``split``, ``seed``
+and ``test_set`` do not replace saved membership. Without ``Set``, GENERATE
+selects its test set using the requested splitting options. Ordinary ROBERT
+training and prediction fit scaling on the CV pool. The calibrated standalone
+CheckML evaluation protocol is unchanged.
+
+MVL descriptor search
++++++++++++++++++++++
+
+MVL searches descriptor subsets before its optional PFI pass. With at most eight
+descriptors, all nonempty subsets are screened if they fit within the budget.
+For larger pools, Lasso/Elastic Net paths propose supports and bounded forward
+and backward searches explore alternatives. Every support is refitted with
+ordinary least squares; regularized coefficients are never used as the final
+MVL model. The initial greedy neighborhood is limited to 24 descriptors ranked
+within the CV pool. A reserved quarter of the screening budget refines up to
+three promising subsets through interleaved additions, deletions and swaps.
+Residual correlations prioritize additions from the entire available pool,
+including descriptors outside the initial 24. Up to four local rounds can undo
+earlier choices. This is an approximate search for large descriptor pools.
+
+The defaults screen at most 256 distinct subsets, reuse the repeated/sorted CV
+memberships, and evaluate at most eight finalists with the full ROBERT objective.
+The all-descriptor model is a finalist control. Test rows do not participate in
+proposal generation or selection. The smallest evaluated subset within 1% of
+the best MAE/RMSE is selected; for R2, the tolerance is an absolute score gap.
+PFI subsequently operates only on the chosen subset. For MVL, the default
+``mvl_pfi_mode="validate"`` compares the proposed pruned model with the unpruned
+one using the same CV objective and simplicity tolerance. The PFI variant can
+therefore retain the original subset. ``mvl_pfi_mode="legacy"`` always accepts
+pruning. An explicit ``pfi_max`` constrains eligible subsets.
+
+For RF, GB, NN, AdaBoost, GP, Ridge and Logistic, ``pfi_mode="validate"``
+compares the unpruned model, the PFI-pruned model with its original parameters,
+and up to three locally retuned pruned models. ``pfi_retune=3`` bounds the extra
+full-objective evaluations; zero disables retuning. Proposals stay inside the
+original BO bounds and preserve integer grids. The original hyperparameters
+remain a candidate, so retuning cannot discard that control. A smaller subset
+is preferred within ``pfi_tolerance=0.01`` of the best CV objective (relative for
+RMSE/MAE, absolute for classification scores). The PFI output may retain all
+descriptors. ``pfi_mode="legacy"`` always accepts the pruned model and skips
+retuning. Both No_PFI and PFI artifacts are retained.
+
+``pfi_importance="cv"`` calculates selection importances on the validation rows
+of one shuffled k-fold pass within the development pool, stratified for
+classification. Each ranking estimator and scaler fit only its fitting fold.
+This replaces training-data permutation rankings without multiplying work by
+the number of CV repeats. ``pfi_importance="train"`` restores training-data
+rankings. Existing PREDICT explanation plots retain their reporting behavior.
+The saved test set is excluded from ranking, retuning and subset selection.
+These CV objectives are tuning scores; unbiased CV assessment of the complete
+selection pipeline requires an outer validation loop. Each model's
+``Raw_data/PFI/<MODEL>_pfi_selection.json`` records all candidate subsets,
+parameters, objectives and the selection reason.
+
+Defaults are ``pfi_mode="auto", pfi_retune=0, pfi_importance="auto"``.
+The reviewed feature-selection benchmark sets the following automatic policies:
+
+.. list-table:: PFI defaults by task and algorithm
+   :header-rows: 1
+   :widths: 20 30 25 25
+
+   * - Task
+     - Algorithms
+     - Importance
+     - Pruning acceptance
+   * - Regression
+     - RF, GB, AdaBoost, GP, Ridge
+     - Validation folds
+     - CV guard (may keep all descriptors)
+   * - Regression
+     - NN
+     - Training observations
+     - Unconditional (previous protocol)
+   * - Classification
+     - RF, GP
+     - Validation folds
+     - Unconditional
+   * - Classification
+     - GB, NN, AdaBoost, Logistic
+     - Training observations
+     - Unconditional (previous protocol)
+   * - Regression
+     - MVL
+     - Validation folds
+     - Existing ``mvl_pfi_mode="validate"``
+
+Other model/task combinations retain training-ranked, unconditional pruning.
+No additional retuning trials are enabled by default. These policies improved
+mean CheckML comparisons in both original and fresh synthetic cohorts for the
+promoted combinations; they do not guarantee improvement on every dataset.
+AdaBoost classification retains its previous policy because the small mean
+gain of the complete new protocol accompanied more losses than wins.
+
+Explicit ``pfi_mode`` and ``pfi_importance`` settings override their respective
+automatic choices, independently, for every selected algorithm. Use
+``pfi_mode="legacy", pfi_importance="train", pfi_retune=0`` to restore previous
+non-MVL behavior. The full experimental combination remains available with
+``pfi_mode="validate", pfi_importance="cv", pfi_retune=3``.
+MVL keeps its existing search and ``mvl_pfi_mode`` settings.
+
+Options are ``mvl_search=True``, ``mvl_max_subsets=256``,
+``mvl_exhaustive_max=8``, ``mvl_finalists=8``, ``mvl_tolerance=0.01`` and
+``mvl_refine=True``. Eight descriptors require 255 nonempty subsets.
+A lower-cost alternative uses ``mvl_exhaustive_max=7, mvl_max_subsets=128``
+for complete enumeration of seven descriptors. ``mvl_refine=False`` disables
+local refinement.
+Use ``mvl_search=False`` for one-fit MVL behavior, or set tolerance
+to zero to choose the best evaluated objective with descriptor count breaking
+ties. ``GENERATE/Raw_data/No_PFI/MVL_search.json`` records every screened subset,
+the full-objective finalists and the selected columns, including parallel runs.
+``Raw_data/PFI/MVL_pfi_selection.json`` records the proposed pruning, both CV
+losses, and the final choice. The legacy one-fit-plus-pruning combination uses
+``mvl_search=False, mvl_pfi_mode="legacy"``.
 
 The default ``--ml_workers 4`` optimizes independent model families in parallel,
 automatically reducing the budget to usable CPUs or an administrator's cap.
@@ -103,8 +249,8 @@ Optional group, scaffold and time test sets
       Use the independent held-out test results to assess group/scaffold/time
       generalization; this is not grouped or forward-chaining CV, nor a guarantee
       that hyperparameter tuning is free of related-compound leakage.
-      Curation and scaling also retain their existing data scope; selecting a
-      chronological test set does not create a fully isolated prospective pipeline.
+      CURATE fits transformations and descriptor selection on the remaining CV
+      pool; subsequent ordinary CV still permits related observations in its folds.
       CheckML scores are unavailable for these nonstandard test protocols.
 
       GROUP orders group identifiers using the saved seed, checks both sides of

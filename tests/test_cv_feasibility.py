@@ -15,6 +15,7 @@ from sklearn.model_selection import RepeatedKFold, RepeatedStratifiedKFold
 from robert import utils
 from robert._cv import make_cv, validate_cv
 from robert._errors import RobertError
+from robert.argument_parser import set_options
 
 
 @pytest.mark.parametrize('kind,y,folds', [('reg', range(4), 5), ('clas', [0]*3+[1]*3, 5)])
@@ -32,7 +33,7 @@ def test_feasibility_is_checked_after_the_internal_test_split():
     X = pd.DataFrame({'x': range(10)})
     y = pd.Series([0]*5+[1]*5, name='y')
     frame = X.assign(y=y, names=[f'row-{i}' for i in range(10)])
-    owner = SimpleNamespace(args=SimpleNamespace(type='clas', kfold=5, repeat_kfolds=1))
+    owner = SimpleNamespace(args=set_options(dict(type='clas', kfold=5, repeat_kfolds=1)))
     # Full data satisfy k=5, but removing two rows of each class leaves only three.
     validate_cv(y, 'clas', 5)
     with pytest.raises(RobertError, match='Training pool after the test split.*counts are'):

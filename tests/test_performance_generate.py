@@ -43,7 +43,8 @@ def test_workers_limit_threads_and_reuse_pool():
 
 
 @pytest.mark.parametrize('classes', [None, 2, 3])
-def test_generate_matches_serial_and_repeated_parallel(tmp_path, monkeypatch, classes):
+@pytest.mark.parametrize('pfi_policy', ['explicit', 'auto'])
+def test_generate_matches_serial_and_repeated_parallel(tmp_path, monkeypatch, classes, pfi_policy):
     monkeypatch.chdir(tmp_path)
     rng = np.random.default_rng(815)
     X = pd.DataFrame(rng.normal(size=(45, 4)), columns=list('abcd'))
@@ -55,6 +56,8 @@ def test_generate_matches_serial_and_repeated_parallel(tmp_path, monkeypatch, cl
         type='clas' if classes else 'reg', auto_type=False,
         model=['RF', 'LOGISTIC' if classes else 'MVL'], kfold=3, repeat_kfolds=2,
         init_points=2, n_iter=1, seed=17, pfi_epochs=2, pfi_filter=True)
+    if pfi_policy == 'explicit':
+        options.update(pfi_mode='validate',pfi_importance='cv',pfi_retune=2)
     snapshots = []
     for index, workers in enumerate([1, 2, 2]):
         output = tmp_path / f'result-{index}'
@@ -62,6 +65,20 @@ def test_generate_matches_serial_and_repeated_parallel(tmp_path, monkeypatch, cl
         snapshots.append({str(p.relative_to(output)): p.read_bytes() for p in output.rglob('*.csv')})
         assert not list(output.glob('.model-jobs-*'))
     assert snapshots[0] == snapshots[1] == snapshots[2]
+    if pfi_policy == 'auto':
+        import json
+        for index in range(3):
+            folder = tmp_path / f'result-{index}/Raw_data/PFI'
+            rf = json.loads((folder/'RF_pfi_selection.json').read_text())
+            assert (rf['importance'], rf['mode'], rf['retune_budget']) == (
+                'cv', 'legacy' if classes else 'validate', 0)
+            if classes:
+                linear = json.loads((folder/'LOGISTIC_pfi_selection.json').read_text())
+                assert (linear['importance'], linear['mode'], linear['retune_budget']) == ('train','legacy',0)
+    if not classes:
+        traces = [(tmp_path / f'result-{i}/Raw_data/No_PFI/MVL_search.json').read_bytes()
+                  for i in range(3)]
+        assert traces[0] == traces[1] == traces[2]
     log = (tmp_path / 'result-2/GENERATE_data.dat').read_text(encoding='utf-8')
     assert 'Hyperoptimization in progress for RF' in log
     assert log.index('Results for RF') < log.index('Results for LOGISTIC' if classes else 'Results for MVL')

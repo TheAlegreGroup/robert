@@ -54,6 +54,16 @@ def BO_workflow(self, Xy_data, csv_df, ML_model):
                 'time_column': self.args.time_column,
                 'X_descriptors': Xy_data['X_descriptors']}
 
+    from robert._nn_objective import enabled, NN_WEIGHTS, PROTOCOL
+    if enabled(bo_data):
+        bo_data['objective_weights'] = list(NN_WEIGHTS)
+        bo_data['optimization_protocol'] = PROTOCOL
+
+    from robert._rf_objective import enabled as rf_enabled, RF_WEIGHTS, PROTOCOL as RF_PROTOCOL
+    if rf_enabled(bo_data):
+        bo_data['objective_weights'] = list(RF_WEIGHTS)
+        bo_data['optimization_protocol'] = RF_PROTOCOL
+
     if ML_model.upper() != 'MVL':
         bo_data['params'], bo_data[f"combined_{bo_data['error_type']}"] = BO_optimizer(self,bo_data,Xy_data)
         bo_data['params'] = model_adjust_params(self, bo_data['model'], bo_data['params'])
@@ -62,7 +72,11 @@ def BO_workflow(self, Xy_data, csv_df, ML_model):
 
     else:
         bo_data['params'] = {}
-        bo_data = BO_metrics(self, bo_data, Xy_data)
+        if getattr(self.args, 'mvl_search', True):
+            from robert._mvl_search import search
+            bo_data, Xy_data = search(self, bo_data, Xy_data)
+        else:
+            bo_data = BO_metrics(self, bo_data, Xy_data)
         metric_combined = bo_data[f"combined_{bo_data['error_type']}"]
         self.args.log.write(f"   o Combined {bo_data['error_type'].upper()} for {bo_data['model']} (no BO needed) (no PFI filter): {metric_combined:.2}")
 
@@ -110,6 +124,12 @@ def PFI_workflow(self, csv_df, ML_model, Xy_data):
     name_csv_hyperopt = f"Raw_data/No_PFI/{ML_model}"
     path_csv = self.args.destination.joinpath(f'{name_csv_hyperopt}.csv')
     PFI_dict = load_params(self,path_csv)
+    unpruned = PFI_dict.copy()
+    # MVL may already have selected a subset. PFI must not reintroduce columns.
+    from robert._mvl_search import subset_data
+    Xy_data = subset_data(Xy_data, PFI_dict['X_descriptors'])
+    if f"combined_{PFI_dict['error_type']}" not in unpruned:
+        unpruned = BO_metrics(self, unpruned, Xy_data)
 
     PFI_discard_cols,descp_cols_pfi = PFI_filter(self, Xy_data, PFI_dict)
 
@@ -139,6 +159,8 @@ def PFI_workflow(self, csv_df, ML_model, Xy_data):
     # updates the model's error and descriptors used from the corresponding No_PFI CSV file 
     # (the other parameters remain the same)
     PFI_dict = BO_metrics(self, PFI_dict, Xy_data_PFI)
+    from robert._pfi_search import select_candidate
+    PFI_dict, Xy_data_PFI = select_candidate(self, unpruned, PFI_dict, Xy_data, Xy_data_PFI)
     metric_combined = PFI_dict[f"combined_{PFI_dict['error_type']}"]
     self.args.log.write(f"   o Combined {PFI_dict['error_type'].upper()} for {PFI_dict['model']} (with PFI filter): {metric_combined:.2}")
 

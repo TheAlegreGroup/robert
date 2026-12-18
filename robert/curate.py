@@ -91,6 +91,8 @@ class curate:
 
         # load default and user-specified variables
         self.args = load_variables(kwargs, "curate")
+        if self.args.mvl_curation not in ('standard', 'light'):
+            raise ValueError('mvl_curation must be standard or light.')
 
         # load database, discard user-defined descriptors and perform data checks
         csv_df,_,_ = load_database(self,self.args.csv_name,"curate")
@@ -99,15 +101,21 @@ class curate:
         self = check_clas_problem(self,csv_df)
 
         if not self.args.checkml:
+            from robert._curate_partition import partition, prepare_columns
+            # Resolve replicates and freeze membership before fitted transforms.
+            if 'Set' not in self.args.ignore:
+                self.args.ignore.append('Set')
+            csv_df = self.dup_filter(csv_df)
+            csv_df = prepare_columns(self, partition(self, csv_df))
+            self._curate_training_mask = csv_df['Set'].eq('Training')
             # transform categorical descriptors
             csv_df = categorical_transform(self,csv_df,'curate')
-
-            # apply duplicate filters (i.e., duplication of datapoints or descriptors)
-            csv_df = self.dup_filter(csv_df)
+            full_frame = csv_df.copy()
+            cv_frame = csv_df.loc[csv_df.Set.eq('Training')].copy()
 
             # apply the correlation and/or RFECV/PFI filters
             if self.args.corr_filter_x or self.args.corr_filter_y or self.args.rfecv_filter:
-                csv_df_result = correlation_filter(self,csv_df)
+                csv_df_result = correlation_filter(self,cv_frame)
                 # Check if result is a tuple (model-specific CSVs) or single dataframe
                 if isinstance(csv_df_result, tuple):
                     csv_df, csv_df_per_model = csv_df_result
@@ -116,6 +124,13 @@ class curate:
                     csv_df_per_model = None
             else:
                 csv_df_per_model = None
+                csv_df = cv_frame
+
+            # Select columns using CV rows; apply the same mask to held-out rows.
+            csv_df = full_frame.loc[:, csv_df.columns].copy()
+            if csv_df_per_model is not None:
+                csv_df_per_model = {model: full_frame.loc[:, frame.columns].copy()
+                                    for model, frame in csv_df_per_model.items()}
             
             # save the curated CSVs (one per model if RFECV is applied)
             if csv_df_per_model is not None:
@@ -124,7 +139,9 @@ class curate:
                 _ = self.save_curate(csv_df)
 
         # create Pearson heatmap (use the general filtered dataframe)
-        _ = pearson_map(self,csv_df,'curate')
+        pearson_frame = (csv_df.loc[csv_df.Set.eq('Training')]
+                         if 'Set' in csv_df and not self.args.checkml else csv_df)
+        _ = pearson_map(self,pearson_frame,'curate')
 
         # finish the printing of the CURATE info file
         _ = finish_print(self,start_time,'CURATE')
@@ -194,7 +211,7 @@ class curate:
         options_df['ignore'] = [self.args.ignore]
         options_df['names'] = [self.args.names]
         options_df['csv_name'] = [csv_curate_name_general]
-        for key in ('group_column', 'smiles_column', 'time_column', 'split'):
+        for key in ('group_column', 'smiles_column', 'time_column', 'split', 'test_set'):
             options_df[key] = [getattr(self.args, key)]
         
         # Save class label mapping if it exists (for classification with string labels)

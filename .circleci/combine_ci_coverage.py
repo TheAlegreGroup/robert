@@ -51,6 +51,9 @@ def combine(data_dir, report):
     coverage = Coverage(config_file=False, data_file=str(report.parent / '.coverage'), branch=True)
     coverage.config.relative_files = True
     coverage.config.source = ['robert']
+    # CLI children record absolute paths in each disposable checkout, while
+    # pytest records relative paths. Merge both into the same source files.
+    coverage.config.paths = {'source': ['robert', '*/robert-ci-*/robert']}
     coverage.config.report_omit = ['*/test_*.py']
     coverage.combine(data_paths=paths, strict=True, keep=True)
     coverage.save()

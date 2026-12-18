@@ -77,6 +77,7 @@ def test_CURATE(test_job):
             {
                 "csv_name": f"tests/{csv_name}",
                 "type": "clas",
+                "kfold": 3,
             }
         )
 
@@ -103,17 +104,11 @@ def test_CURATE(test_job):
             model_dict = {
                 "RF": {
                     "accepted_vars": [
-                        "Csub-Csub",
-                        "Csub-H",
-                        "H-O",
                         "x10",
-                        "x11",
                         "x2",
                         "x5",
                         "x7",
-                        "x8",
                         "x9",
-                        "ynoise",
                     ],
                     "discarded_vars": ["x4", "xtest"],
                 },
@@ -128,7 +123,6 @@ def test_CURATE(test_job):
                         "x5",
                         "x7",
                         "x8",
-                        "x9",
                         "ynoise",
                     ],
                     "discarded_vars": ["x4", "xtest"],
@@ -136,7 +130,6 @@ def test_CURATE(test_job):
                 "NN": {
                     "accepted_vars": [
                         "Csub-Csub",
-                        "Csub-H",
                         "H-O",
                         "x10",
                         "x11",
@@ -180,19 +173,24 @@ def test_CURATE(test_job):
                 assert "Target_values" in db_model.columns
                 # 4. Discarded variables are removed
                 assert "xtest" not in db_model.columns
-                # 5. The rest of the variables are kept
-                for var in model_dict[model]["accepted_vars"]:
-                    assert var in db_model.columns
-                assert (
-                    len(db_model.columns) == len(model_dict[model]["accepted_vars"]) + 2
-                )
+                # Frozen seed-0 selections for the reserved-test protocol;
+                # retain the former exact descriptor checks, including MVL.
+                selected = set(db_model) - {'Name', 'Target_values', 'Set'}
+                assert selected == set(model_dict[model]["accepted_vars"])
+                assert 'Set' in db_model
+                assert db_model.Set.isin(['Training', 'Test']).all()
+                assert db_model.Set.value_counts().to_dict() == {'Training': 30, 'Test': 7}
 
                 # Check if the descriptors were reduced correctly (less than 1/3 of the data points)
                 n_descps = (
-                    len(db_model.columns) - 2
-                )  # subtracting 'Name' and 'Target_values'
-                datapoints = len(db_model)
-                assert n_descps < (datapoints / 3)
+                    len(db_model.columns) - 3
+                )
+                datapoints = db_model.Set.eq('Training').sum()
+                if model == 'MVL':
+                    # Light MVL curation keeps the post-correlation pool for GENERATE.
+                    assert n_descps == len(model_dict[model]['accepted_vars'])
+                else:
+                    assert 1 <= n_descps <= round(datapoints / 3)
 
             # check that categorical variables are converted with one-hot encoding
             db_final = pd.read_csv(f"{path_curate}/Robert_example_CURATE.csv")
@@ -206,7 +204,7 @@ def test_CURATE(test_job):
             # check that the CURATE options are stored
             db_save = pd.read_csv(f"{path_curate}/CURATE_options.csv")
             assert db_save["y"][0] == "Target_values"
-            assert db_save["ignore"][0] == "['Name']"
+            assert db_save["ignore"][0] == "['Name', 'Set']"
             assert "Robert_example_CURATE.csv" in db_save["csv_name"][0]
 
             # check that the Pearson heatplot is created
@@ -266,8 +264,10 @@ def test_CURATE(test_job):
         # 1. Check if values are added with the KNN imputer  with <90% descriptors are discarded
         assert isinstance(db_final["x2"][4], (int, float))
         assert isinstance(db_final["x2"][0], (int, float))
-        # 2. Check if columns with <90% descriptors are discarded
-        assert "x10" not in db_final.columns
+        # x10 now passes the missingness threshold in the CV pool; held-out
+        # missing values must not cause a training descriptor to be removed.
+        assert "x10" in db_final.columns
+        assert db_final.x10.notna().all()
         # 3. Check if rows with <50% descriptors are discarded and whether the imputer worked on cols with int
         assert int(db_final["x2"].notna().sum()) == 36
         assert int(db_final["x7"].notna().sum()) == 36
@@ -280,12 +280,18 @@ def test_CURATE(test_job):
             "discard": ["xtest"],
             "auto_fill": False,
         }
-        _ = curate(**auto_fill_kwargs)
-
-        # check that columns with missing values were removed
+        # Some descriptors are complete in CV but missing in the holdout.
+        # auto_fill=False cannot transform those rows; do not silently learn
+        # an exclusion from the held-out data or enable imputation instead.
+        with pytest.raises(ValueError, match='auto_fill=False'):
+            curate(**auto_fill_kwargs)
+        # Preserve the old successful no-imputation protocol as well. With an
+        # explicit zero holdout, exclusions are learned from the whole CV pool.
+        curate(**auto_fill_kwargs, test_set=0, auto_test=False)
         db_final = pd.read_csv(f"{path_curate}/auto_fill_CURATE.csv")
-        assert "x2" in db_final.columns
-        assert len(db_final.columns) == 3
+        assert set(db_final) == {'x2', 'Name', 'Target_values', 'Set'}
+        assert db_final.Set.eq('Training').all()
+        assert db_final.x2.notna().all()
 
     elif test_job == "corr_filter_x":
         corr_filter_x_kwargs = {
@@ -445,11 +451,11 @@ def test_CURATE(test_job):
         db_final = pd.read_csv(
             f"{path_curate}/{csv_name.split('.csv')[0]}_CURATE_NN.csv"
         )
-        assert "E_HOMO" not in db_final.columns
-
-        accepted_vars = ["V_Bur", "dist", "rando1", "rando2", "rando3", "rando4"]
-        for var in accepted_vars:
-            assert var in db_final.columns
+        selected = set(db_final) - {'Name', 'Target_values', 'Set'}
+        # Independently reproduced with sklearn MLPRegressor(4,4), fitted on
+        # the 14 CV rows, followed by five permutation-importance repeats.
+        assert selected == {'E_HOMO', 'V_Bur', 'dist', 'rando1', 'rando4'}
+        assert 2 <= len(selected) <= round(db_final.Set.eq('Training').sum()/3)
 
 
 # tests that CURATE stops (instead of failing later or silently dropping rows) if the y column has
@@ -544,7 +550,7 @@ def test_CURATE_PFI_zero_positive_importance_floor():
         assert len(nn_csv) == 1
         nn_df = pd.read_csv(nn_csv[0])
         # at least the same floor RFECV uses for the other models (min_features_to_select=2)
-        assert len(nn_df.columns) - 2 >= 2  # minus Name and y
+        assert len(nn_df.columns) - 3 >= 2  # minus Name, y and Set
     finally:
         os.chdir(path_original)
         shutil.rmtree(path_scratch, ignore_errors=True)
@@ -578,8 +584,8 @@ def test_CURATE_rfecv_runs_without_correlation_filters(tmp_path):
         rf_csv = tmp_path / "CURATE" / "data_CURATE_RF.csv"
         assert rf_csv.exists()
         rf_df = pd.read_csv(rf_csv)
-        assert 2 <= len(rf_df.columns) - 2 <= round(n / 3)
+        assert 2 <= len(rf_df.columns) - 3 <= round(rf_df.Set.eq('Training').sum() / 3)
         general_df = pd.read_csv(tmp_path / "CURATE" / "data_CURATE.csv")
-        assert len(general_df.columns) - 2 == p
+        assert len(general_df.columns) - 3 == p
     finally:
         os.chdir(path_original)

@@ -1,6 +1,7 @@
 """Automatic geometry holdouts, signed objectives and persisted classification plans."""
 
 import copy
+import ast
 import json
 from types import SimpleNamespace
 
@@ -9,10 +10,14 @@ import pandas as pd
 import pytest
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import matthews_corrcoef
+from sklearn.model_selection import StratifiedKFold
+from sklearn.preprocessing import StandardScaler
 
 from robert import RobertModel, utils
 from robert._classification_validation import make_leverage_plan, read_plan
+from robert.reproducibility import reproducible
 
 
 def _pool(n=60, classes=2):
@@ -160,6 +165,38 @@ def test_only_the_boundary_component_changes_the_fixed_candidate_objective(monke
         (result['leverage_score']-previous['mcc_up_bottom'])/2)
 
 
+def _saved_rf_objective(database, saved, plan):
+    """Independent sklearn fits for the persisted RF CV/stress/gap contract."""
+    columns = ast.literal_eval(saved.X_descriptors)
+    try:
+        params = json.loads(saved.params)
+    except json.JSONDecodeError:
+        params = ast.literal_eval(saved.params)
+    training = database.Set.eq('Training').to_numpy()
+    X = StandardScaler().fit_transform(database.loc[training, columns])
+    y = database.loc[training, saved.y].to_numpy()
+    oof = np.empty((len(y), int(saved.repeat_kfolds)))
+    infold = [[] for _ in y]
+    for repeat in range(int(saved.repeat_kfolds)):
+        folds = StratifiedKFold(int(saved.kfold), shuffle=True, random_state=repeat)
+        for fit, valid in folds.split(X, y):
+            estimator = RandomForestClassifier(**params).fit(X[fit], y[fit])
+            oof[valid, repeat] = estimator.predict(X[valid])
+            for position, prediction in zip(fit, estimator.predict(X[fit])):
+                infold[position].append(prediction)
+    def vote(values):
+        labels, counts = np.unique(values, return_counts=True)
+        return labels[np.argmax(counts)]
+    cv = matthews_corrcoef(np.repeat(y, oof.shape[1]), oof.ravel())
+    train = matthews_corrcoef(y, [vote(values) for values in infold])
+    fit, held = plan['fit_positions'], plan['holdout_positions']
+    stress_model = RandomForestClassifier(**params).fit(X[fit], y[fit])
+    stress = matthews_corrcoef(y[held], stress_model.predict(X[held]))
+    gap = np.exp(-max(0., train-cv)/.3)
+    return cv, stress, .6*cv + .2*stress + .2*(2*gap-1)
+
+
+@reproducible
 def test_real_api_model_screen_reuses_plan_across_models_and_pfi(tmp_path):
     X, y = _pool()
     frame = pd.DataFrame(X, columns=[f'x{i}' for i in range(X.shape[1])])
@@ -178,7 +215,17 @@ def test_real_api_model_screen_reuses_plan_across_models_and_pfi(tmp_path):
         plan = json.loads(params.classification_validation)
         plans.append(plan)
         assert plan['pool_size'] == 48
-        assert params.combined_mcc == pytest.approx((params.ordinary_cv_score+params.leverage_score)/2)
+        if params.model == 'RF':
+            from robert._rf_objective import RF_WEIGHTS, PROTOCOL
+            assert params.optimization_protocol == PROTOCOL
+            assert json.loads(params.objective_weights) == list(RF_WEIGHTS)
+            database = pd.read_csv(path.with_name(path.stem + '_db.csv'))
+            cv, stress, objective = _saved_rf_objective(database, params, plan)
+            assert params.ordinary_cv_score == pytest.approx(cv, abs=1e-12)
+            assert params.leverage_score == pytest.approx(stress, abs=1e-12)
+            assert params.combined_mcc == pytest.approx(objective, abs=1e-12)
+        else:
+            assert params.combined_mcc == pytest.approx((params.ordinary_cv_score+params.leverage_score)/2)
     assert len(plans) == 4
     assert all(plan == plans[0] for plan in plans)
     logs = '\n'.join(path.read_text(encoding='utf-8') for path in (tmp_path / 'VERIFY').glob('*data.dat'))

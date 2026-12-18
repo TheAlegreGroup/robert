@@ -32,6 +32,7 @@ def test_pfi_scores_predictions_and_matrices_survive_reload(tmp_path, monkeypatc
     external['Name'] = [f'new-{i}' for i in range(len(external))]
     options = set_options(dict(type=task, y='target', names='Name', ignore=['Name'],
                                seed=17, kfold=3, repeat_kfolds=2, pfi_max=3,
+                               pfi_mode='validate',pfi_importance='cv',pfi_retune=2,
                                error_type='rmse' if task == 'reg' else 'mcc'))
     options.destination = tmp_path / 'GENERATE'
     options.csv_test = str(tmp_path / 'external.csv')

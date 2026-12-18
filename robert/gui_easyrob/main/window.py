@@ -3873,12 +3873,19 @@ class EasyROB(QMainWindow):
         smarts = None
         pattern_atoms = None
         mapping = []
+        reading_smarts = False
 
         for line in lines:
 
             # SMARTS line
             if line.startswith("SMARTS pattern"):
+                reading_smarts = True
                 continue  # skip header line
+
+            if reading_smarts and not line.startswith("-"):
+                smarts = line
+                reading_smarts = False
+                continue
 
             if smarts is None and not line.startswith("-") and "Pattern atoms" not in line and "Pattern atom" not in line:
                 # First non-header SMARTS candidate 
