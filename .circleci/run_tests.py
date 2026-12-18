@@ -70,7 +70,9 @@ def validate_result(returncode, report, expected_count, *, gui=False):
 
 def failure_diagnostics(workspace, artifacts):
     for path in workspace.rglob('*'):
-        if path.is_file() and path.suffix in ('.log', '.dat'):
+        if path.is_file() and (path.suffix in ('.log', '.dat')
+                               or path.name == 'MVL_search.json'
+                               or path.name.endswith('_pfi_selection.json')):
             target = artifacts / 'failure-logs' / path.relative_to(workspace)
             target.parent.mkdir(parents=True, exist_ok=True)
             with path.open('rb') as handle:
@@ -133,10 +135,12 @@ def run_bin(index, artifacts, pytest_args=(), project_root=None):
             report = artifacts / 'test-results' / f'{suite}.xml'
             report.parent.mkdir(exist_ok=True)
             report.unlink(missing_ok=True)
+            # Retain pytest's native-crash handler without a periodic background
+            # stack dump interrupting long Matplotlib/WeasyPrint calls.
             command = [sys.executable, '-m', 'pytest', '--cov=robert', '--cov-branch',
                        '--cov-append', '--cov-report=', f'--junitxml={report}',
                        '--basetemp', str(workspace / f'pytest-{suite}'),
-                       '-o', 'faulthandler_timeout=120', *pytest_args, '@' + str(arguments)]
+                       *pytest_args, '@' + str(arguments)]
             suite_environment = environment.copy()
             if suite == 'webengine':
                 suite_environment['EASYROB_WEBENGINE_TEST'] = '1'

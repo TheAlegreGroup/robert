@@ -15,7 +15,12 @@ import pytest
 import shutil
 import subprocess
 import pandas as pd
+import numpy as np
 from pathlib import Path
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import root_mean_squared_error
+from sklearn.model_selection import KFold
+from sklearn.preprocessing import StandardScaler
 from robert.generate import generate
 from robert.curate import curate
 
@@ -55,7 +60,6 @@ EXPECTED_PFI_DESCRIPTORS = {
     "standard": {
         "RF": ["x10"], "GB": ["x10"],
         "NN": ["Csub-Csub", "x10", "x5", "x7", "x9", "ynoise"],
-        "MVL": ["x10", "x11", "ynoise"],
     },
 }
 
@@ -85,6 +89,36 @@ def _assert_logged_metric(log, prefix, expected):
     assert len(matches) == 1, prefix
     # BO uses two significant digits; PFI uses two decimal places.
     assert math.isclose(float(matches[0]), expected, rel_tol=0.05, abs_tol=0.02)
+
+
+def _assert_mvl_candidates(database, candidates, tolerance, kfold, repeats):
+    """Independently refit every finalist, then apply the documented size rule.
+
+    BLAS/LAPACK differences can change the bounded search's proposal path for
+    correlated descriptors. Require the exact winner of its verified candidates,
+    rather than a descriptor list observed on only one operating system.
+    """
+    pool = database.loc[database.Set.ne('Test')]
+    y = pool.Target_values.to_numpy()
+    for candidate in candidates:
+        X = StandardScaler().fit_transform(pool[candidate['columns']])
+        predictions = np.empty((len(y), repeats))
+        for repeat in range(repeats):
+            for fit, hold in KFold(kfold, shuffle=True, random_state=repeat).split(X):
+                predictions[hold, repeat] = LinearRegression().fit(X[fit], y[fit]).predict(X[hold])
+        ordinary = root_mean_squared_error(np.repeat(y, repeats), predictions.ravel())
+        order = np.argsort(y, kind='stable')
+        folds = list(KFold(kfold, shuffle=False).split(X))
+        boundary = []
+        for fit, hold in (folds[0], folds[-1]):
+            fit, hold = order[fit], order[hold]
+            predicted = LinearRegression().fit(X[fit], y[fit]).predict(X[hold])
+            boundary.append(root_mean_squared_error(y[hold], predicted))
+        assert candidate['loss'] == pytest.approx((ordinary + max(boundary))/2, rel=1e-10, abs=1e-12)
+    best_loss = min(candidate['loss'] for candidate in candidates)
+    eligible = [row for row in candidates if row['loss'] <= best_loss * (1 + tolerance)]
+    winner = sorted(eligible, key=lambda row: (len(row['columns']), row['loss'], row['columns']))[0]
+    return winner['columns']
 
 
 # GENERATE tests
@@ -283,13 +317,18 @@ def test_GENERATE(test_job):
                     assert descriptors == sorted(set(model_source) - metadata)
                     prefix = f"o Best combined {metric.upper()} (target) found in BO for {model} (no PFI filter):"
             else:
-                assert descriptors == EXPECTED_PFI_DESCRIPTORS[test_job][model]
+                audit = json.loads((folder / f"{model}_pfi_selection.json").read_text())
+                if model == 'MVL':
+                    assert audit['mode'] == 'validate'
+                    assert descriptors == _assert_mvl_candidates(
+                        database, audit['candidates'], audit['tolerance'], kfold, repeats)
+                else:
+                    assert descriptors == EXPECTED_PFI_DESCRIPTORS[test_job][model]
                 assert set(descriptors) <= set(selections[model])
                 assert descriptors == [column for column in selections[model] if column in descriptors]
                 assert model_params == fitted_params[model]
                 if test_job == "reduced_PFImax":
                     assert len(descriptors) == 1
-                audit = json.loads((folder / f"{model}_pfi_selection.json").read_text())
                 assert audit["selected_columns"] == descriptors
                 assert audit["base_columns"] == selections[model]
                 assert audit["retune_budget"] == 0
@@ -314,5 +353,8 @@ def test_GENERATE(test_job):
         assert 1 <= len(trace["screened"]) <= 256
         assert 1 <= len(trace["evaluated"]) <= 8
         assert trace["selected"] == selections["MVL"]
+        mvl_database = pd.read_csv(output / 'Raw_data/No_PFI/MVL_db.csv')
+        assert trace['selected'] == _assert_mvl_candidates(
+            mvl_database, trace['evaluated'], trace['tolerance'], kfold, repeats)
     if test_job == "reduced_clas":
         output.rename(Path(path_main) / "GENERATE_clas")

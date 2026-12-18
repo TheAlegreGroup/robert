@@ -119,3 +119,23 @@ Native molecular runs use a temporary test environment built from installed
 ROBERT and cheminf environments, including AQME, xTB and Open Babel. Existing
 conda environments are not modified. Dependency versions and environment setup
 are recorded in the machine-readable audit.
+
+CircleCI portability follow-up
++++++++++++++++++++++++++++++
+
+The subsequent Linux run exposed direct-script import shadowing in the support
+CLI: ROBERT's ``_csv.py`` could mask Python's native ``_csv`` extension. The CLI
+now imports through the package after removing the script directory from the
+search path. Both direct-script and ``python -m`` invocation are exercised.
+
+The MVL search can explore different descriptor subsets with different numerical
+libraries. Its integration test now independently refits every shortlisted and
+PFI candidate with sklearn, reproduces the repeated-CV/boundary objective, and
+checks the exact winner under the configured tolerance and descriptor-count
+rule. Fixed objective references, partition checks and the exact descriptor
+checks for the other model families remain in place.
+
+CI retains pytest's native-crash handler without forcing a background traceback
+dump every two minutes during native plotting and PDF rendering. Native core
+crashes still fail the job. Failed runs also retain MVL and PFI selection traces
+alongside the existing logs for numerical diagnosis.

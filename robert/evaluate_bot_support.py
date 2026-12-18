@@ -6,18 +6,27 @@ requires GROQ_API_KEY (or --saved-key), and can incur provider charges.
 
 from __future__ import annotations
 
+from pathlib import Path
+import sys
+
+# Direct execution puts robert/ ahead of the standard library. On Linux its
+# _csv.py shadows Python's _csv extension before pandas can finish importing.
+if __name__ == "__main__" and not __package__:
+    package_dir = Path(__file__).resolve().parent
+    sys.path = [entry for entry in sys.path if Path(entry).resolve() != package_dir]
+    sys.path.insert(0, str(package_dir.parent))
+
 import argparse
 import getpass
 from dataclasses import asdict
 from html import escape
 import json
 import os
-from pathlib import Path
 import time
 
-from gui_easyrob.bot.bot_context import GuiSnapshot
-from gui_easyrob.bot.bot_engine import BotEngine
-from gui_easyrob.bot.bot_panel import _render_markdown
+from robert.gui_easyrob.bot.bot_context import GuiSnapshot
+from robert.gui_easyrob.bot.bot_engine import BotEngine
+from robert.gui_easyrob.bot.bot_panel import _render_markdown
 
 
 def main() -> None:
