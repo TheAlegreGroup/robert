@@ -500,7 +500,6 @@ def get_col_score(score_info,data_score,suffix,col,spacing):
     or Boundary robustness (right) column
     """
 
-    ML_line_format = f'<p style="text-align: justify; margin-top: -10px; margin-bottom: 0px;">{spacing}'
     part_line_format = f'<p style="text-align: justify; margin-top: 1px; margin-bottom: 0px;">{spacing}'
 
     score_key = 'interp_score' if col == 'interpolation' else 'extrap_score'
@@ -515,9 +514,10 @@ def get_col_score(score_info,data_score,suffix,col,spacing):
     if col == 'interpolation':
         caption = f'{spacing}Interpolation{score_title}'
         partitions_ratio = data_score['proportion_ratio_print'].split()[-1]
+        model_line = _score_model_line(data_score['ML_model'], partitions_ratio, spacing)
 
         column = f"""<p style="margin-top:-18px;"><span style="font-weight:bold;">{caption}</span></p>
-        {ML_line_format}Model = {data_score['ML_model']}&nbsp;&nbsp;·&nbsp;&nbsp;Proportion CV:test = {partitions_ratio}</p>
+        {model_line}
         {part_line_format}Points = {data_score[f'total_points_{suffix}']} (CV: {data_score[f'cv_points_{suffix}']}, test: {data_score[f'test_points_{suffix}']})&nbsp;&nbsp;·&nbsp;&nbsp;Descript. = {data_score[f'points_descp_ratio_{suffix}'].split(':')[-1]}</p>
         <p style="margin-top: 4px;">{score_info}
         <p style="margin-bottom: 18px;"></p>
@@ -554,6 +554,28 @@ def get_col_score(score_info,data_score,suffix,col,spacing):
         """
 
     return column
+
+
+def _score_model_line(model_name, partitions_ratio, spacing):
+    """Keep the first-page model summary in its existing 18px-high row."""
+    from html import escape, unescape
+    from weasyprint.css.properties import INITIAL_VALUES
+    from weasyprint.text.line_break import Layout, line_size
+
+    text = f'Model = {model_name}\u00a0\u00a0\u00b7\u00a0\u00a0CV:test = {partitions_ratio}'
+    # Match css_content's fonts and measure with the PDF renderer's own Pango
+    # layout. Character counts or another font's metrics miss fallback glyphs.
+    style = INITIAL_VALUES.copy()
+    style.update(font_family=('Helvetica', 'Arial', 'sans-serif'), font_size=12)
+    layout = Layout(None, style)
+    layout.set_text(unescape(spacing) + text)
+    width, _ = line_size(layout.get_first_line()[0], style)
+    # Half of the A4 content width (also used by the Section A score bars).
+    available = 313.2
+    font_size = 12 if width <= available else int(12 * (available - 2) / width * 10) / 10
+    return (f'<p style="text-align:left; margin-top:-10px; margin-bottom:0px; '
+            f'font-size:{font_size:g}px; line-height:18px; white-space:nowrap;">'
+            f'{spacing}{escape(text)}</p>')
 
 
 def score_badge_2(self,data_score,suffix,score_val):

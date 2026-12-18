@@ -382,7 +382,7 @@ def test_AQME(test_job, aqme_workspace):
                 score_boundary.append(line.split("Boundary robustness&")[1].split()[1][0:3])
             if "Model = RF" in line:
                 ml_model_count += 1
-            if "Proportion CV:test = 81:19" in line:
+            if "CV:test = 81:19" in line:
                 partition_count += 1
             # "Points = 37 (CV: 30, test: 7)&nbsp;&nbsp;·&nbsp;&nbsp;Descript. = 11" - appends the
             # CV (train+validation) points and the number of descriptors
