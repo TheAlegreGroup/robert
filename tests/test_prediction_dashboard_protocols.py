@@ -11,7 +11,7 @@ from gui_easyrob.utils import predictions_utils as predictions
 
 @pytest.mark.parametrize('score,state', [(0, 'FAILED'), (3, 'FAILED'), (5, 'WEAK'), (7, 'DECENT'), (9, 'STRONG')])
 def test_native_pdf_summary_to_prediction_dashboard(tmp_path, qtbot, score, state):
-    pdf = tmp_path / 'ROBERT_report_No_PFI.pdf'
+    pdf = tmp_path / 'CheckML_report_No_PFI.pdf'
     with fitz.open() as document:
         page = document.new_page(width=600, height=800)
         page.insert_text((25, 50), f'Interpolation . Score {score}', fontsize=12)

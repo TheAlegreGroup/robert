@@ -20,7 +20,8 @@ def stage_workspace(project_root, workspace):
         if source.is_dir():
             shutil.copytree(source, workspace / folder, ignore=shutil.ignore_patterns(
                 '__pycache__', '.pytest_cache', '_build', 'aqme-workflow-*', 'test-easyrob-*'))
-    for name in ('conftest.py', 'pytest.ini', 'setup.cfg', 'setup.py', '.coveragerc', 'README.md'):
+    for name in ('conftest.py', 'pytest.ini', 'setup.cfg', 'setup.py', '.coveragerc', 'README.md',
+                 'compare_robert_versions.py'):
         source = project_root / name
         if source.is_file():
             shutil.copy2(source, workspace / name)
@@ -101,7 +102,8 @@ def run_bin(index, artifacts, pytest_args=(), project_root=None):
                            MPLBACKEND='Agg', QT_QPA_PLATFORM='offscreen', QT_OPENGL='software',
                            QT_RHI='software', QTWEBENGINE_DISABLE_SANDBOX='1',
                            QTWEBENGINE_CHROMIUM_FLAGS='--no-sandbox --disable-gpu',
-                           COVERAGE_FILE=str(coverage_file))
+                           COVERAGE_FILE=str(coverage_file),
+                           ROBERT_CI_SCORE_ARTIFACTS=str(artifacts / 'checkml-score-comparison'))
         # Set these before collection imports NumPy/SciPy, just as CircleCI
         # does. Limiting already initialized libraries can be too late.
         for name in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS',

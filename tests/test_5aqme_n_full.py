@@ -66,8 +66,8 @@ def _regenerate_report_and_check(test_job, path_main):
     from robert.report import report
 
     for report_file in [
-        "ROBERT_report_No_PFI.pdf",
-        "ROBERT_report_PFI.pdf",
+        "CheckML_report_No_PFI.pdf",
+        "CheckML_report_PFI.pdf",
         "report_debug_No_PFI.txt",
         "report_debug_PFI.txt",
     ]:
@@ -80,8 +80,8 @@ def _regenerate_report_and_check(test_job, path_main):
     # match or REPORT would look for per-model VERIFY_{model}_data.dat files that don't exist
     report(debug_report=True, all_models=False)
 
-    assert os.path.exists(os.path.join(path_main, "ROBERT_report_No_PFI.pdf"))
-    assert os.path.exists(os.path.join(path_main, "ROBERT_report_PFI.pdf"))
+    assert os.path.exists(os.path.join(path_main, "CheckML_report_No_PFI.pdf"))
+    assert os.path.exists(os.path.join(path_main, "CheckML_report_PFI.pdf"))
 
     with open(os.path.join(path_main, "report_debug_No_PFI.txt"), "r", encoding="utf-8") as f:
         debug_lines = f.readlines()
@@ -91,7 +91,7 @@ def _regenerate_report_and_check(test_job, path_main):
 
     # score images ("report/score_N.jpg") are the Interpolation/Boundary robustness score bars
     # in Section A - classification only ever gets one (Interpolation), since Boundary
-    # robustness isn't defined for it (see docs/Report/score.rst); the right-hand column shows
+    # robustness isn't defined for it (see docs/CheckML/score.rst); the right-hand column shows
     # a short "disabled" note instead (see print_score() in report.py) rather than being left
     # empty or stretching Interpolation to full width
     score_imgs = [line for line in debug_lines if "report/score_" in line and "report/score_w" not in line]
@@ -168,8 +168,8 @@ def test_AQME(test_job, aqme_workspace):
         "--debug_report",
         "True",
         # all_models defaults to True now (see the design discussion in generate.py) - these
-        # tests assert against the generic ROBERT_report_No_PFI.pdf/PFI.pdf filenames, not the
-        # per-model ones all_models produces (ROBERT_report_RF_No_PFI.pdf, ...), so it's
+        # tests assert against the generic CheckML_report_No_PFI.pdf/PFI.pdf filenames, not the
+        # per-model ones all_models produces (CheckML_report_RF_No_PFI.pdf, ...), so it's
         # pinned to the old single-best-model behavior
         "--all_models",
         "False",
@@ -216,9 +216,9 @@ def test_AQME(test_job, aqme_workspace):
     )
 
     # check that all the plots, CSV and DAT files are created
-    # find ROBERT_report_No_PFI.pdf and ROBERT_report_PFI.pdf
-    assert os.path.exists(f"{path_main}/ROBERT_report_No_PFI.pdf")
-    assert os.path.exists(f"{path_main}/ROBERT_report_PFI.pdf")
+    # find CheckML_report_No_PFI.pdf and CheckML_report_PFI.pdf
+    assert os.path.exists(f"{path_main}/CheckML_report_No_PFI.pdf")
+    assert os.path.exists(f"{path_main}/CheckML_report_PFI.pdf")
 
     # CURATE folder
     if (
@@ -314,7 +314,7 @@ def test_AQME(test_job, aqme_workspace):
         for descp in descps_2smiles:
             assert descp in db_aqme.columns
 
-    # find important parts in ROBERT_report
+    # find important parts in CheckML_report
     outfile = open(f"{path_main}/report_debug_No_PFI.txt", "r")
     outlines = outfile.readlines()
     outfile.close()
@@ -509,7 +509,7 @@ def test_AQME(test_job, aqme_workspace):
             # (see the NOTE above the full_workflow block: report_debug_{suffix}.txt now
             # holds a single model/suffix's report, so every field below appears once.
             # Unlike full_workflow, robert_score here has only 1 entry: classification
-            # has no Boundary robustness score - see docs/Report/score.rst - so Section A
+            # has no Boundary robustness score - see docs/CheckML/score.rst - so Section A
             # only ever renders the Interpolation column, with the right column left empty
             # rather than stretched. Classification's B.2/B.3a/B.3b/B.3c/B.3d are now
             # homogenized to the same 0-2-point structure as regression (see score.rst) -
@@ -726,7 +726,7 @@ def test_REPORT_classification_single_repeat_kfold():
         predict(all_models=False)
         report(debug_report=True, all_models=False)  # must not raise
 
-        assert os.path.exists(os.path.join(path_scratch, "ROBERT_report_No_PFI.pdf"))
+        assert os.path.exists(os.path.join(path_scratch, "CheckML_report_No_PFI.pdf"))
         with open(os.path.join(path_scratch, "report_debug_No_PFI.txt"), encoding="utf-8") as f:
             debug_content = f.read()
         assert "Traceback (most recent call last)" not in debug_content
@@ -734,7 +734,7 @@ def test_REPORT_classification_single_repeat_kfold():
         import pymupdf
 
         for suffix in ("No_PFI", "PFI"):
-            with pymupdf.open(os.path.join(path_scratch, f"ROBERT_report_{suffix}.pdf")) as pdf:
+            with pymupdf.open(os.path.join(path_scratch, f"CheckML_report_{suffix}.pdf")) as pdf:
                 first_page = pdf[0].get_text()
                 for text in ("Model metrics", "1x 5-fold CV : Accur.", "Test : Accur.",
                              "Score breakdown (see Section B, left)", "CV-Test Split Diagnostic",
@@ -786,8 +786,8 @@ def test_REPORT_pfi_filter_false_does_not_crash():
         # is supposed to catch
         report(debug_report=True, pfi_filter=False, all_models=False)  # must not raise
 
-        assert os.path.exists(os.path.join(path_scratch, "ROBERT_report_No_PFI.pdf"))
-        assert not os.path.exists(os.path.join(path_scratch, "ROBERT_report_PFI.pdf"))
+        assert os.path.exists(os.path.join(path_scratch, "CheckML_report_No_PFI.pdf"))
+        assert not os.path.exists(os.path.join(path_scratch, "CheckML_report_PFI.pdf"))
         with open(os.path.join(path_scratch, "report_debug_No_PFI.txt"), encoding="utf-8") as f:
             debug_content = f.read()
         assert "Traceback (most recent call last)" not in debug_content

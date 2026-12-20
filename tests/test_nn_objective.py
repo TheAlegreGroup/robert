@@ -11,8 +11,8 @@ from sklearn.metrics import matthews_corrcoef, mean_squared_error
 @pytest.mark.parametrize('kind,classes', [('reg',0),('clas',2),('clas',3)])
 def test_nn_default_matches_reference_without_extra_fits_or_test_predictions(monkeypatch,kind,classes):
     import robert.utils as u
-    from robert.argument_parser import set_options
-    from robert._nn_objective import NN_WEIGHTS
+    from robert._internal.argument_parser import set_options
+    from robert._internal._nn_objective import NN_WEIGHTS
     rng=np.random.default_rng(16)
     X=pd.DataFrame(rng.normal(size=(30,3)),columns=['a','b','c'])
     y=pd.Series(X.a*3-X.b+rng.normal(size=30)*.3)
@@ -63,7 +63,7 @@ def test_nn_default_matches_reference_without_extra_fits_or_test_predictions(mon
 
 
 def test_nn_objective_scope_and_unavailable_leverage():
-    from robert._nn_objective import enabled,target,legacy_objective
+    from robert._internal._nn_objective import enabled,target,legacy_objective
     assert enabled(dict(model='NN',type='reg',error_type='rmse'))
     assert not enabled(dict(model='RF',type='reg',error_type='rmse'))
     assert not enabled(dict(model='NN',type='reg',error_type='mae'))
@@ -77,7 +77,7 @@ def test_nn_objective_scope_and_unavailable_leverage():
 def test_single_layer_control_uses_only_training_data_and_cannot_worsen_objective(
         monkeypatch,tmp_path,trial_score,selected):
     import robert.utils as u
-    from robert._nn_objective import single_layer_control
+    from robert._internal._nn_objective import single_layer_control
     class HeldOut:
         def __deepcopy__(self,memo):raise AssertionError('Held-out values reached selection')
     owner=SimpleNamespace(args=SimpleNamespace(nn_control=True,seed=0,type='reg',
@@ -104,7 +104,7 @@ def test_single_layer_control_uses_only_training_data_and_cannot_worsen_objectiv
 
 def test_single_layer_control_can_be_disabled_and_skips_an_identical_winner(monkeypatch,tmp_path):
     import robert.utils as u
-    from robert._nn_objective import single_layer_control
+    from robert._internal._nn_objective import single_layer_control
     owner=SimpleNamespace(args=SimpleNamespace(nn_control=False,seed=0,type='reg',destination=tmp_path))
     model=dict(model='NN',type='reg',error_type='rmse')
     params=dict(hidden_layer_1=5,hidden_layer_2=0,max_iter=350,alpha=.1)

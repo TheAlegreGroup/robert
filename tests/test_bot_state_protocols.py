@@ -25,7 +25,7 @@ def _snapshot(**changes):
     ({'disabled_tabs': ['AQME'], 'aqme_workflow_enabled': True, 'main_csv_path': ''}, 'Why is the AQME tab disabled?', 'without a main CSV', 'Load the main CSV'),
     ({'disabled_tabs': ['AQME'], 'aqme_workflow_enabled': True}, 'Why is the AQME tab disabled?', 'still unavailable', 'structure information'),
     ({'disabled_tabs': ['Results']}, 'Why is Results disabled?', 'no report, prediction, or image', 'refresh'),
-    ({'disabled_tabs': ['Reports']}, 'Why is Reports disabled?', 'no report output', 'ROBERT_report_'),
+    ({'disabled_tabs': ['Reports']}, 'Why is Reports disabled?', 'no report output', 'CheckML_report_'),
     ({'disabled_tabs': ['Images']}, 'Why is Images disabled?', 'no image outputs', 'figures'),
     ({'disabled_tabs': ['Predictions']}, 'Why is Predictions disabled?', 'no prediction outputs', 'test dataset'),
     ({'result_disabled_views': ('Report',)}, 'Why is the Report view disabled?', 'unavailable for the selected model', 'selected model'),
@@ -41,7 +41,7 @@ def test_missing_inputs_busy_processes_and_result_gating(changes, question, summ
 
 
 @pytest.mark.parametrize('console,expected', [
-    ('FileNotFoundError: ROBERT_report_No_PFI.pdf not found', 'ROBERT_report_No_PFI.pdf'),
+    ('FileNotFoundError: CheckML_report_No_PFI.pdf not found', 'CheckML_report_No_PFI.pdf'),
     ('Column missing: yield', 'yield'),
     ('Target column must be numeric', 'numeric'),
     ('Target column is empty', 'empty'),

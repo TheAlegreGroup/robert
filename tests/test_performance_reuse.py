@@ -8,7 +8,7 @@ import pytest
 from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
 
 from robert import utils
-from robert._evaluation import evaluation_scope, _cache
+from robert._internal._evaluation import evaluation_scope, _cache
 
 
 @pytest.mark.parametrize('classes', [None, 2, 3])
@@ -56,7 +56,7 @@ def test_original_verify_predictions_reused_without_refitting(monkeypatch, class
 
 
 def test_unseeded_or_stateful_estimators_bypass_cache():
-    from robert._evaluation import repeatable
+    from robert._internal._evaluation import repeatable
     assert not repeatable(RandomForestRegressor(random_state=None))
     assert not repeatable(RandomForestRegressor(random_state=17, warm_start=True))
     assert repeatable(RandomForestRegressor(random_state=17))

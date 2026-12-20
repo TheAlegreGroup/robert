@@ -9,7 +9,7 @@ import pytest
 
 from robert.curate import curate
 from robert.generate import generate
-from robert._curate_partition import saved_test_points
+from robert._internal._curate_partition import saved_test_points
 
 
 @pytest.mark.parametrize('model,mode', [('MVL', 'standard'), ('RF', 'standard'), ('MVL', 'light')])

@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from evaluate_bot_retrieval import evaluate_cases
+from robert.tools.evaluate_bot_retrieval import evaluate_cases
 from gui_easyrob.bot.bot_engine import BotEngine
 from gui_easyrob.bot.bot_rag import KnowledgeChunk, SearchResult
 
@@ -55,7 +55,7 @@ def test_cli_writes_reviewable_results_without_provider_configuration(tmp_path, 
     cases = root / "tests" / "fixtures" / "bot_retrieval_cases.json"
     output = tmp_path / "retrieval.json"
 
-    command = ["-m", "robert.evaluate_bot_retrieval"] if as_module else [str(root / "evaluate_bot_retrieval.py")]
+    command = ["-m", "robert.tools.evaluate_bot_retrieval"] if as_module else [str(root / "tools/evaluate_bot_retrieval.py")]
     env = os.environ.copy()
     env["PYTHONPATH"] = str(root.parent) + os.pathsep + env.get("PYTHONPATH", "")
     completed = subprocess.run(

@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from robert.generate import generate
-from robert._parallel import ordered_map, execution_scope
+from robert._internal._parallel import ordered_map, execution_scope
 
 
 def worker_state(_):
@@ -19,7 +19,7 @@ def worker_state(_):
 
 def trace_search(job):
     from robert import utils
-    from robert._generate_execution import search_model
+    from robert._internal._generate_execution import search_model
     original = utils.BO_iteration
     trace = []
     def evaluate(*args, **params):
@@ -103,7 +103,7 @@ def test_parallel_failure_preserves_previous_outputs(tmp_path, monkeypatch):
 def test_parallel_search_preserves_every_bo_proposal_and_target(tmp_path, kind):
     from types import SimpleNamespace
     from robert import utils
-    from robert.argument_parser import set_options
+    from robert._internal.argument_parser import set_options
     rng = np.random.default_rng(815)
     X = pd.DataFrame(rng.normal(size=(36, 3)), columns=list('abc'))
     y = X.a + X.b**2

@@ -201,7 +201,7 @@
         "when_to_use": ["Use CheckML when the model or its hyperparameters are already chosen and you want ROBERT's validation and report workflow."],
         "prerequisites": ["Select a training CSV, target column, name column, prediction type, and optional external test CSV."],
         "steps": ["Choose the model source, run CHECKML, then inspect its No PFI PDF in Results > Report and any external prediction table in Results > Predictions."],
-        "result": "CHECKML runs validation and reporting for the supplied model and creates ROBERT_report_No_PFI.pdf; it does not generate a PFI variant.",
+        "result": "CHECKML runs validation and reporting for the supplied model and creates CheckML_report_No_PFI.pdf; it does not generate a PFI variant.",
         "next_steps": ["Judge Interpolation and, for regression, Boundary robustness using the validation evidence in the report."],
         "common_issues": ["Predictions is available only when compatible external prediction CSV files were produced."]
       }

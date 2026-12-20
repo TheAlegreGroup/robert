@@ -61,10 +61,10 @@ Results
 +++++++
 
 .. |pdf_report_test| image:: ../images/pdf_icon.jpg
-   :target: ../../_static/ROBERT_report.pdf
+   :target: ../../_static/CheckML_report.pdf
    :width: 30
 
-A PDF file called **ROBERT_report.pdf** should be created in the folder where ROBERT was executed. The PDF file can be visualized here: |pdf_report_test|
+A PDF file called **CheckML_report.pdf** should be created in the folder where ROBERT was executed. The PDF file can be visualized here: |pdf_report_test|
 
 The PDF report contains all the results of the workflow. In this case, two Neural Network (NN) models were the optimal model found from: 
 

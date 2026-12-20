@@ -9,9 +9,9 @@ import pandas as pd
 import pytest
 
 from robert import generate_utils, utils
-from robert._classification_validation import make_leverage_plan
-from robert.argument_parser import set_options
-from robert.reproducibility import reproducible
+from robert._internal._classification_validation import make_leverage_plan
+from robert._internal.argument_parser import set_options
+from robert._internal.reproducibility import reproducible
 
 
 @pytest.mark.parametrize('task,classes', [('reg', None), ('clas', 2), ('clas', 3)])

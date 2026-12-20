@@ -39,7 +39,7 @@ def run_case(release, case_id):
     case = next(case for case in manifest['cases'] if case['id'] == case_id)
     checkml(csv_name=str(HERE / case['csv']), model_params=str(HERE / case['params']),
             type=case['type'], **manifest['options'])
-    assert list(Path('.').glob('ROBERT_report*.pdf')), 'Reference must use the full PDF workflow'
+    assert list(Path('.').glob('*_report*.pdf')), 'Reference must use the full PDF workflow'
 
 
 def regenerate(case_ids=None):
@@ -87,6 +87,11 @@ def regenerate(case_ids=None):
                 raise RuntimeError((folder / 'run.log').read_text(encoding='utf-8')[-12000:])
             reference[case['id']] = json.loads(
                 (folder / 'CHECKML/checkml_results.json').read_text(encoding='utf-8'))
+            # Filenames are presentation metadata, not part of the frozen scores.
+            # Normalize only that field to the current CheckML naming convention.
+            for value in reference[case['id']].values():
+                if isinstance(value, dict) and value.get('pdf'):
+                    value['pdf'] = 'CheckML_' + value['pdf'].split('_', 1)[1]
             result = reference[case['id']]['No PFI']
             print(f"  interpolation={result['score_interpolation']}, "
                   f"boundary={result['score_boundary']}", flush=True)

@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from robert._output import _publish, preserve_outputs, staged_output
+from robert._internal._output import _publish, preserve_outputs, staged_output
 from robert.curate import curate
 from robert.generate import generate
 from robert.predict import predict
@@ -47,7 +47,7 @@ def test_actual_invalid_cli_keeps_previous_results(tmp_path, arguments):
         path.parent.mkdir()
         path.write_bytes(b'valuable prior results\x00\xff')
         previous[path] = path.read_bytes()
-    pdf = tmp_path / 'ROBERT_report_No_PFI.pdf'
+    pdf = tmp_path / 'CheckML_report_No_PFI.pdf'
     pdf.write_bytes(b'previous report')
     previous[pdf] = pdf.read_bytes()
     env = os.environ.copy()
@@ -111,7 +111,7 @@ def test_whole_workflow_rolls_back_downstream_failure(tmp_path):
     for name in ('GENERATE', 'CHECKML', 'PREDICT'):
         (tmp_path / name).mkdir()
         (tmp_path / name / 'old.txt').write_bytes(name.encode())
-    report = tmp_path / 'ROBERT_report_No_PFI.pdf'
+    report = tmp_path / 'CheckML_report_No_PFI.pdf'
     report.write_bytes(b'old PDF')
     with pytest.raises(RuntimeError):
         with preserve_outputs(tmp_path):
@@ -160,7 +160,7 @@ def test_cli_help_still_succeeds(tmp_path):
 def test_report_render_failure_leaves_previous_pdf_intact(tmp_path, monkeypatch):
     from robert import report_utils
     monkeypatch.chdir(tmp_path)
-    previous = tmp_path / 'ROBERT_report.pdf'
+    previous = tmp_path / 'CheckML_report.pdf'
     previous.write_bytes(b'old PDF')
     def fail(*args):
         assert previous.read_bytes() == b'old PDF'
@@ -174,7 +174,7 @@ def test_report_render_failure_leaves_previous_pdf_intact(tmp_path, monkeypatch)
 def test_report_publication_replaces_pdf_only_after_rendering(tmp_path, monkeypatch):
     from robert import report_utils
     monkeypatch.chdir(tmp_path)
-    previous = tmp_path / 'ROBERT_report.pdf'
+    previous = tmp_path / 'CheckML_report.pdf'
     previous.write_bytes(b'old PDF')
     def render(*args):
         assert previous.read_bytes() == b'old PDF'

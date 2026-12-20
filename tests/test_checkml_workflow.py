@@ -11,10 +11,10 @@ import pytest
 @pytest.fixture
 def workflow(monkeypatch):
     """Load the real entry points with lightweight calculation stand-ins."""
-    import robert.reproducibility
+    import robert._internal.reproducibility
 
     # Runtime controls have their own real-library tests; this fixture isolates dispatch.
-    monkeypatch.setattr(robert.reproducibility, "reproducible", lambda function: function)
+    monkeypatch.setattr(robert._internal.reproducibility, "reproducible", lambda function: function)
     calls = []
     root = Path(__file__).resolve().parents[1]
 

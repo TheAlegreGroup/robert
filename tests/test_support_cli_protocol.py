@@ -17,8 +17,8 @@ def test_offline_support_cli_exports_complete_ordered_conversations(tmp_path, in
     output = tmp_path/'review'
     environment = dict(os.environ, PYTHONPATH=str(ROOT),
         GROQ_API_KEY='offline-must-not-be-exported', QT_QPA_PLATFORM='offscreen')
-    command = ([str(ROOT/'robert/evaluate_bot_support.py')] if invocation == 'script'
-               else ['-m', 'robert.evaluate_bot_support'])
+    command = ([str(ROOT/'robert/tools/evaluate_bot_support.py')] if invocation == 'script'
+               else ['-m', 'robert.tools.evaluate_bot_support'])
     result = subprocess.run([sys.executable, '-B', *command,
         '--cases', str(CASES), '--output', str(output)], cwd=tmp_path,
         env=environment, capture_output=True, text=True, encoding='utf-8', timeout=60)
@@ -45,8 +45,8 @@ def test_live_support_cli_requires_an_explicit_key_before_creating_outputs(tmp_p
     environment = dict(os.environ, PYTHONPATH=str(ROOT), QT_QPA_PLATFORM='offscreen')
     environment.pop('GROQ_API_KEY', None)
     output = tmp_path/'review'
-    command = ([str(ROOT/'robert/evaluate_bot_support.py')] if invocation == 'script'
-               else ['-m', 'robert.evaluate_bot_support'])
+    command = ([str(ROOT/'robert/tools/evaluate_bot_support.py')] if invocation == 'script'
+               else ['-m', 'robert.tools.evaluate_bot_support'])
     result = subprocess.run([sys.executable, '-B', *command,
         '--live', '--cases', str(CASES), '--output', str(output)], cwd=tmp_path,
         env=environment, capture_output=True, text=True, encoding='utf-8', timeout=30)

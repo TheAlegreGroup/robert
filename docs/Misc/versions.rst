@@ -4,6 +4,32 @@
 Versions
 ========
 
+Version 2.3.0 (changes since 2.2.3)
+
+- Accelerated workflows with bounded parallel workers (up to four by default),
+  cached CV evaluations, faster RFECV, and reused PDF-rendering resources.
+- Improved GENERATE with benchmark-informed RF/NN objectives, MVL descriptor
+  subset search, and validated PFI selection. Additional regression candidates
+  remain available while retaining at most one No_PFI and one PFI PDF per algorithm.
+- Strengthened data handling: preserved test partitions, fitted preprocessing
+  and descriptor order, prediction rows, and AQME molecule alignment. Added
+  spreadsheet-style CSV parsing, replicate policies, and optional metadata holdouts.
+- Corrected classification optimization and validation, including signed MCC,
+  stratified feature selection, leverage validation, and zero-MCC penalties.
+- Fixed VERIFY metrics and conformal interval handling. Undefined metrics now
+  mark only the affected sub-scores and parent scores as N/A; report selection
+  can still use the remaining valid scores.
+- Fixed PDF pagination for long algorithm names, standardized the CheckML logo,
+  unified report filenames under ``CheckML_report``, and preserved completed
+  outputs when a workflow fails.
+- Improved Python API/workflow consistency and saved-model compatibility;
+  introduced typed JSON parameters and explicit opt-in for embedded pickle payloads.
+- Reorganized CheckML documentation, expanded warning explanations, privacy and
+  model-improvement guides, and added a resumable version-comparison script.
+  Expanded ROBERT/easyROB regression coverage and fixed Linux CI compatibility.
+- Moved implementation helpers into ``robert/_internal`` and developer utilities
+  into ``robert/tools``, retaining compatibility with older imports and saved models.
+
 Version 2.2.2 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.2.2>`__]
 
 - Added complete CheckML evaluations from Python/Jupyter with ``checkml(...)`` and
@@ -222,7 +248,7 @@ revised for ROBERT's typical (small) dataset sizes.*
   VERIFY/PREDICT/REPORT only ever ran on the single best one. With ``--all_models`` (the
   default - set to ``False`` for the old, faster single-best-model behavior), every model
   GENERATE screened gets its own full VERIFY -> PREDICT -> REPORT pass and its
-  own PDF (e.g. ``ROBERT_report_RF_No_PFI.pdf``, ``ROBERT_report_NN_PFI.pdf``, ...), so the
+  own PDF (e.g. ``CheckML_report_RF_No_PFI.pdf``, ``CheckML_report_NN_PFI.pdf``, ...), so the
   user can compare and pick a model manually instead of only ever seeing the
   auto-selected best one. Only this VERIFY/PREDICT/REPORT tail runs once per model - the
   expensive BO search in GENERATE is unaffected, since it already computes all 4 models
@@ -474,8 +500,8 @@ Version 1.0.4 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.0.4
 
 - Fixing outlier bug for negative t-values
 - csv_test is treated separately from the test set from GENERATE
-- Table of score thresholds in ROBERT_report.pdf
-- Showing predictions at the end of the PREDICT section of ROBERT_report.pdf
+- Table of score thresholds in CheckML_report.pdf
+- Showing predictions at the end of the PREDICT section of CheckML_report.pdf
 - Adding --csv_test to AQME workflows
 - Adding the --crest option to AQME workflows
 - Auto adjusting the convergence criteria and xTB accuracy of QDESCP based on number 
@@ -490,7 +516,7 @@ Version 1.0.3 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.0.3
 - Droping 90% and 80% training sizes for small databases (less than 50 and 30 datapoints)
 - Better print for command lines (more reproducible commands)
 - Adding more information in the --help option
-- Introducing SCORE and REPRODUBILITY to ROBERT_report.pdf
+- Introducing SCORE and REPRODUBILITY to CheckML_report.pdf
 - Added the auto_test option
 - Fixed empty spaces in heatmaps from GENERATE
 - Mantain the ordering of GENERATE heatmaps across No_PFI and PFI 

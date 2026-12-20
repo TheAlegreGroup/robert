@@ -87,6 +87,60 @@ one using the same CV objective and simplicity tolerance. The PFI variant can
 therefore retain the original subset. ``mvl_pfi_mode="legacy"`` always accepts
 pruning. An explicit ``pfi_max`` constrains eligible subsets.
 
+Bounded screening controls
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``screening_controls=True`` retains a few additional regression candidates
+during GENERATE. The existing MVL alternatives also remain available for
+numerical CheckML assessment. The publication limit applies only to the final
+PDFs: **one No_PFI and one PFI PDF per algorithm** in ``REPORT_models``.
+The single overall-best PDF is also copied to the working directory.
+
+CURATE preserves its processed numeric descriptors before correlation pruning
+in ``screening_pool.csv`` with ``screening_pool.json``. Row filtering,
+preprocessing and the saved ``Set`` partition remain shared across models.
+This export is limited to 128 descriptors; constants/missing columns and all
+supervised proposals are judged using development rows only.
+
+The controls are:
+
+* A full-pool MVL candidate for No_PFI with at most eight descriptors,
+  provided every CV training fold has enough observations.
+  Already evaluated full supports are reused. ``mvl_candidates=False`` or
+  ``mvl_search=False`` disables this control.
+* A small NN on the existing PFI support: one hidden layer with at most ten
+  units, ``alpha=0.0001`` and ``max_iter=200``.
+  ``nn_control=False`` also disables this PFI candidate.
+* A compact RF control using the top three development-fold PFI descriptors
+  from the saved full pool, with ``max_features=0.7`` and ``max_samples=0.5``.
+  All other parameters come from the normal RF search. An explicit ``pfi_max``
+  limits its support. Explicit legacy/training-importance overrides retain
+  their requested behavior.
+
+A PFI control can recover a descriptor excluded from the primary No_PFI pool.
+Its saved database includes those columns, and the original test membership is
+preserved. These three proposals and their development objectives are saved in
+``GENERATE/Raw_data/No_PFI/control_candidates.json``; their databases are in
+``GENERATE/Raw_data/Controls``. Existing MVL alternatives are recorded in
+``GENERATE/Raw_data/No_PFI/MVL_candidates.json``. Duplicate models are assessed
+once per algorithm/variant.
+
+GENERATE's CV-selected recommendations and the ordinary PFI guard remain
+unchanged. REPORT numerically assesses the alternatives and uses its existing
+CheckML ranking rule to select the final PDF for each algorithm/variant.
+Scores for unpublished candidates remain in
+``PREDICT/evaluation_results.json``. A winning alternative's predictions and
+parameters are exported alongside its PDF, with provenance identifying the
+original CV-selected recommendation. CheckML-based report selection includes
+held-out assessment, so these scores should not be treated as an unbiased
+estimate of the complete model-selection procedure.
+
+``screening_controls=False`` disables these additional comparisons and the
+CURATE pool export. Existing MVL alternatives, NN BO controls and ordinary PFI
+behavior retain their separate options. Classification and other algorithms
+keep their current screening protocols. Candidate generation and the native
+CV recommendation use development rows only.
+
 For RF, GB, NN, AdaBoost, GP, Ridge and Logistic, ``pfi_mode="validate"``
 compares the unpruned model, the PFI-pruned model with its original parameters,
 and up to three locally retuned pruned models. ``pfi_retune=3`` bounds the extra

@@ -37,7 +37,7 @@ def test_scores_and_full_evaluations_match(tmp_path, monkeypatch, classes):
     full_dir.mkdir()
     monkeypatch.chdir(full_dir)
     full = checkml(**options)
-    assert list(full_dir.glob('ROBERT_report*.pdf'))
+    assert list(full_dir.glob('CheckML_report*.pdf'))
     expected = {p.name: p.read_bytes() for p in (full_dir / 'PREDICT').glob('*.csv')}
     scores_dir = tmp_path / 'scores'
     scores_dir.mkdir()
@@ -56,7 +56,7 @@ def test_scores_and_full_evaluations_match(tmp_path, monkeypatch, classes):
     assert comparable(scores.results['No PFI']) == comparable(full.results['No PFI'])
     assert {p.name: p.read_bytes() for p in (scores_dir / 'PREDICT').glob('*.csv')} == expected
     assert not list(scores_dir.rglob('*.png'))
-    assert not list(scores_dir.glob('ROBERT_report*.pdf'))
+    assert not list(scores_dir.glob('CheckML_report*.pdf'))
     structured = json.loads((scores_dir / 'PREDICT/evaluation_results.json').read_text())
     assert structured['models']['best']['No PFI']['pdf'] is None
     assert scores.results['No PFI'].raw['explanations_assessed'] is True

@@ -48,7 +48,7 @@ _METRIC_RE = re.compile(
 _DURATION_RE = re.compile(r"Time\s+([A-Za-z0-9_-]+)\s*:\s*([0-9.]+)\s*seconds?", re.IGNORECASE)
 _AQME_OUTPUT_RE = re.compile(r"^AQME-ROBERT_(denovo|interpret|full)_(.+)\.csv$", re.IGNORECASE)
 _ACTIVE_REPORT_RE = re.compile(
-    r"^ROBERT_report(?:_(?:No_PFI|PFI|[A-Za-z][A-Za-z0-9-]*_(?:No_PFI|PFI)))?\.pdf$",
+    r"^CheckML_report(?:_(?:No_PFI|PFI|[A-Za-z][A-Za-z0-9-]*_(?:No_PFI|PFI)))?\.pdf$",
     re.IGNORECASE,
 )
 _PERFORMANCE_LINE_RE = re.compile(
@@ -218,12 +218,12 @@ def _evidence_files(root: Path) -> tuple[Path, ...]:
         found.update(path for path in (root / stage).glob(f"{stage}_*_data.dat") if path.is_file())
     try:
         found.update(
-            path for path in root.glob("ROBERT_report*.pdf")
+            path for path in root.glob("CheckML_report*.pdf")
             if path.is_file() and _ACTIVE_REPORT_RE.match(path.name)
         )
     except OSError:
         pass
-    found.update(path for path in (root / "REPORT_models").glob("ROBERT_report_*.pdf") if path.is_file())
+    found.update(path for path in (root / "REPORT_models").glob("CheckML_report_*.pdf") if path.is_file())
     for pattern in (
         "AQME-ROBERT_*.csv",
         "CSEARCH_data.dat",
@@ -426,11 +426,13 @@ def _report_assessments_for_pair(model: str, predict_path: Path, verify_path: Pa
     for variant in variants:
         try:
             data = calc_score(dat_files, variant, pred_type, data)
-            score_available = bool(data.get(f"score_available_{variant}", True))
-            interpolation_score = float(data[f"interp_score_{variant}"]) if score_available else None
+            from robert._internal._metrics import finite_metric, score_protocol_available
+            calibrated = score_protocol_available(data, variant)
+            interp_value, boundary_value = data.get(f"interp_score_{variant}"), data.get(f"extrap_score_{variant}")
+            interpolation_score = float(interp_value) if calibrated and finite_metric(interp_value) else None
             boundary_score = (
-                float(data[f"extrap_score_{variant}"])
-                if score_available and pred_type == "reg" else None
+                float(boundary_value)
+                if calibrated and pred_type == "reg" and finite_metric(boundary_value) else None
             )
         except Exception:
             # REPORT scoring is optional evidence; a malformed or old DAT must not block file selection.
@@ -569,7 +571,7 @@ def _build_snapshot(
                     break
             if _is_aqme_descriptor_output(path, root):
                 has_aqme = True
-        elif path.name.startswith("ROBERT_report") and path.suffix.casefold() == ".pdf":
+        elif path.name.startswith("CheckML_report") and path.suffix.casefold() == ".pdf":
             has_robert = True
             artifacts.append(WorkflowArtifact(_relative(path, root), "pdf"))
             report_paths.append(_relative(path, root))
@@ -732,21 +734,21 @@ def scope_workflow_result_snapshot(
             if not stem.endswith(f"_{variant}"):
                 continue
             prefix = stem[:-len(variant) - 1]
-            if prefix.startswith("ROBERT_report_"):
-                prefix = prefix.removeprefix("ROBERT_report_")
+            if prefix.startswith("CheckML_report_"):
+                prefix = prefix.removeprefix("CheckML_report_")
             for model in available_models:
                 if prefix == model or prefix.endswith(f"_{model}"):
                     return variant, model
         return None
 
     archive_pairs = {artifact_pair(item.path) for item in snapshot.artifacts if item.path.startswith("REPORT_models/")}
-    root_pairs = {artifact_pair(item.path) for item in snapshot.artifacts if item.path.startswith("ROBERT_report_")}
+    root_pairs = {artifact_pair(item.path) for item in snapshot.artifacts if item.path.startswith("CheckML_report_")}
 
     def include_artifact(artifact: WorkflowArtifact) -> bool:
         pair = artifact_pair(artifact.path)
         if pair is not None and pair not in pairs:
             return False
-        if artifact.path.startswith("ROBERT_report_") and pair in archive_pairs and not prefer_root_report:
+        if artifact.path.startswith("CheckML_report_") and pair in archive_pairs and not prefer_root_report:
             return False
         if artifact.path.startswith("REPORT_models/") and pair in root_pairs and prefer_root_report:
             return False
@@ -854,6 +856,8 @@ def _insight_subject(insight: ResultInsight) -> str:
 
 
 def _score_unavailable_description(reason: str) -> str:
+    if reason == "nonfinite_metrics":
+        return "required metrics for the affected scores are nonfinite or undefined; other scores remain usable"
     if reason == "incomplete_log":
         return "the historical DAT log omits values required by the current scoring method"
     if reason == "scoring_error":
@@ -1188,7 +1192,7 @@ def _render_many_models_answer(snapshot: WorkflowResultSnapshot) -> str:
         score = "N/A" if assessment.interpolation_score is None else f"{assessment.interpolation_score:.1f}/10"
         reason = " (non-standard CV settings)" if assessment.score_unavailable_reason == "cv" else ""
         metrics = ", ".join(f"{name} {value}" for name, value in values.items())
-        pdf = f"REPORT_models/ROBERT_report_{assessment.model}_{variant}.pdf"
+        pdf = f"REPORT_models/CheckML_report_{assessment.model}_{variant}.pdf"
         pdf_note = f" PDF: `{pdf}`." if pdf in report_paths else ""
         lines.append(f"- **{assessment.model} {assessment.variant}:** Interpolation {score}{reason}; Test {metrics or 'metrics unavailable'}.{pdf_note}")
     failed = sum(check[1] == "FAILED" for stage in snapshot.stages if stage.name == "VERIFY" for check in stage.checks)

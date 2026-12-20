@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from robert import checkml_results as CR
+from robert._internal import checkml_results as CR
 from robert.checkml import checkml
 
 path_main = os.getcwd()

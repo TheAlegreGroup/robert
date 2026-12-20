@@ -24,7 +24,7 @@ copyright = '2023, Juan V. Alegre Requena, David Dalmau Ginesta'
 author = '2023, Juan V. Alegre Requena, David Dalmau Ginesta'
 
 # The full version, including alpha/beta/rc tags
-release = 'v2.2'
+release = 'v2.3.0'
 
 
 # -- General configuration ---------------------------------------------------
@@ -39,8 +39,13 @@ extensions = ['sphinx.ext.autodoc',
 # Pages that moved keep their old URLs working (links in papers, the CheckML
 # web app and earlier easyROB versions point to them).
 redirects = {
-    'Tutorials/checkml_database': '../Report/checkml_database.html',
-    'Tutorials/checkml_evaluation': '../Report/checkml_evaluation.html',
+    'Tutorials/checkml_database': '../CheckML/checkml_database.html',
+    'Tutorials/checkml_evaluation': '../CheckML/checkml_evaluation.html',
+    **{f'Report/{page}': f'../CheckML/{page}.html' for page in (
+        'score', 'checkml_database', 'checkml_evaluation', 'checkml_privacy',
+        'repro', 'checkml_command_line', 'checkml_desktop', 'checkml_python',
+        'checkml_web',
+    )},
 }
 # Generate the redirects with Sphinx's built-in HTML templates, without an extra extension.
 html_additional_pages = {page: 'redirect.html' for page in redirects}

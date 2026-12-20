@@ -25,7 +25,7 @@ from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.neural_network import MLPRegressor
 from sklearn.preprocessing import StandardScaler
 from robert.verify import verify
-from robert.reproducibility import reproducible
+from robert._internal.reproducibility import reproducible
 
 # saves the working directory
 path_main = os.getcwd()

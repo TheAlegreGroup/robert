@@ -5,8 +5,8 @@ import pytest
 from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
 from sklearn.linear_model import LinearRegression, Ridge, LogisticRegression
 
-from robert._shap import explain
-from robert.reproducibility import reproducible
+from robert._internal._shap import explain
+from robert._internal.reproducibility import reproducible
 
 
 @pytest.mark.parametrize('cls', [RandomForestRegressor, GradientBoostingRegressor,

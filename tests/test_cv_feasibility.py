@@ -13,9 +13,9 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import RepeatedKFold, RepeatedStratifiedKFold
 
 from robert import utils
-from robert._cv import make_cv, validate_cv
-from robert._errors import RobertError
-from robert.argument_parser import set_options
+from robert._internal._cv import make_cv, validate_cv
+from robert._internal._errors import RobertError
+from robert._internal.argument_parser import set_options
 
 
 @pytest.mark.parametrize('kind,y,folds', [('reg', range(4), 5), ('clas', [0]*3+[1]*3, 5)])

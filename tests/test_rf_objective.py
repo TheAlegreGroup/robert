@@ -12,8 +12,8 @@ from sklearn.metrics import matthews_corrcoef, mean_squared_error
 @pytest.mark.parametrize('kind,classes', [('reg', 0), ('clas', 2), ('clas', 3)])
 def test_rf_default_matches_w055_without_extra_fits_or_test_predictions(monkeypatch, kind, classes):
     import robert.utils as u
-    from robert.argument_parser import set_options
-    from robert._rf_objective import RF_WEIGHTS
+    from robert._internal.argument_parser import set_options
+    from robert._internal._rf_objective import RF_WEIGHTS
 
     rng = np.random.default_rng(16)
     X = pd.DataFrame(rng.normal(size=(30, 3)), columns=['a', 'b', 'c'])
@@ -72,7 +72,7 @@ def test_rf_default_matches_w055_without_extra_fits_or_test_predictions(monkeypa
 
 
 def test_rf_scope_and_fallbacks():
-    from robert._rf_objective import enabled, target, legacy_objective
+    from robert._internal._rf_objective import enabled, target, legacy_objective
     assert enabled(dict(model='rf', type='reg', error_type='rmse'))
     assert enabled(dict(model='RF', type='clas', error_type='mcc'))
     for model, kind, metric in [('NN', 'reg', 'rmse'), ('GB', 'clas', 'mcc'),
@@ -92,8 +92,8 @@ def test_rf_scope_and_fallbacks():
 @pytest.mark.parametrize('kind', ['reg', 'clas'])
 def test_rf_verify_and_predict_keep_their_evaluation_path(monkeypatch, kind):
     import robert.utils as u
-    import robert._rf_objective as objective
-    from robert.argument_parser import set_options
+    import robert._internal._rf_objective as objective
+    from robert._internal.argument_parser import set_options
     rng = np.random.default_rng(16)
     X = pd.DataFrame(rng.normal(size=(30, 3)))
     y = pd.Series(X[0]*2-X[1])
@@ -119,7 +119,7 @@ def test_rf_verify_and_predict_keep_their_evaluation_path(monkeypatch, kind):
 
 def test_rf_unavailable_leverage_uses_cv_and_logs_once(monkeypatch):
     import robert.utils as u
-    from robert.argument_parser import set_options
+    from robert._internal.argument_parser import set_options
     X = pd.DataFrame(dict(x=np.arange(20, dtype=float)))
     y = pd.Series([0, 1]*10)
     logs = []
@@ -144,7 +144,7 @@ def test_rf_unavailable_leverage_uses_cv_and_logs_once(monkeypatch):
 @pytest.mark.parametrize('kind', ['reg', 'clas'])
 def test_rf_parallel_and_serial_objectives_match(kind):
     import robert.utils as u
-    from robert.argument_parser import set_options
+    from robert._internal.argument_parser import set_options
     rng = np.random.default_rng(7)
     X = pd.DataFrame(rng.normal(size=(30, 3)))
     y = pd.Series(X[0]*2-X[1])
@@ -164,7 +164,7 @@ def test_rf_parallel_and_serial_objectives_match(kind):
 @pytest.mark.parametrize('kind', ['reg', 'clas'])
 def test_rf_workflow_saves_weights_and_protocol_for_both_pfi_variants(tmp_path, kind):
     from robert.generate import generate
-    from robert._rf_objective import PROTOCOL
+    from robert._internal._rf_objective import PROTOCOL
     rng = np.random.default_rng(16)
     X = pd.DataFrame(rng.normal(size=(30, 3)), columns=['a', 'b', 'c'])
     y = X.a*3-X.b+rng.normal(size=30)*.3

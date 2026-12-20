@@ -7,8 +7,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from robert._api_preprocessing import InputEncoder
-from robert._csv import csv_header, read_csv
+from robert._internal._api_preprocessing import InputEncoder
+from robert._internal._csv import csv_header, read_csv
 from robert.curate import curate
 from robert.utils import external_input_encoder, load_database
 

@@ -6,11 +6,11 @@ from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
 from sklearn.feature_selection import RFECV
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from robert._curation_execution import fit_rfecv
-from robert._cv import make_cv
-from robert.reproducibility import reproducible
+from robert._internal._curation_execution import fit_rfecv
+from robert._internal._cv import make_cv
+from robert._internal.reproducibility import reproducible
 from robert import utils
-from robert.argument_parser import set_options
+from robert._internal.argument_parser import set_options
 from types import SimpleNamespace
 
 

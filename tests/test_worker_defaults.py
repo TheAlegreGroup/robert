@@ -7,9 +7,9 @@ import pandas as pd
 import pytest
 
 from robert import _parallel, _resources
-from robert.argument_parser import set_options
+from robert._internal.argument_parser import set_options
 from robert.generate import generate
-from robert.reproducibility import reproducible
+from robert._internal.reproducibility import reproducible
 
 
 @pytest.mark.parametrize('cpus,expected', [(1, 1), (2, 2), (3, 3), (4, 4), (32, 4)])
@@ -79,7 +79,7 @@ def test_invalid_deployment_caps_are_rejected(monkeypatch, cap):
 
 @pytest.mark.parametrize('requested', [1, 4, 64])
 def test_cli_dispatch_keeps_requested_budget_without_runtime_options(monkeypatch, requested):
-    from robert.argument_parser import var_dict
+    from robert._internal.argument_parser import var_dict
     from robert.utils import command_line_args
 
     monkeypatch.setenv('ROBERT_MAX_ML_WORKERS', '1')

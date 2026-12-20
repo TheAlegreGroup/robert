@@ -16,8 +16,8 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.preprocessing import StandardScaler
 
 from robert import RobertModel, utils
-from robert._classification_validation import make_leverage_plan, read_plan
-from robert.reproducibility import reproducible
+from robert._internal._classification_validation import make_leverage_plan, read_plan
+from robert._internal.reproducibility import reproducible
 
 
 def _pool(n=60, classes=2):
@@ -216,7 +216,7 @@ def test_real_api_model_screen_reuses_plan_across_models_and_pfi(tmp_path):
         plans.append(plan)
         assert plan['pool_size'] == 48
         if params.model == 'RF':
-            from robert._rf_objective import RF_WEIGHTS, PROTOCOL
+            from robert._internal._rf_objective import RF_WEIGHTS, PROTOCOL
             assert params.optimization_protocol == PROTOCOL
             assert json.loads(params.objective_weights) == list(RF_WEIGHTS)
             database = pd.read_csv(path.with_name(path.stem + '_db.csv'))

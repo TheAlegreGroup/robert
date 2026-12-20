@@ -27,8 +27,8 @@ import subprocess
 import time
 import shutil
 import sys
-from robert._errors import RobertError
-from robert._output import protected_workflow
+from robert._internal._errors import RobertError
+from robert._internal._output import protected_workflow
 from pathlib import Path
 import pandas as pd
 from robert.utils import (load_variables,

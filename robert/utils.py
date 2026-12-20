@@ -55,17 +55,17 @@ from sklearn.linear_model import LinearRegression, Ridge, LogisticRegression
 from sklearn.impute import KNNImputer
 from sklearn.base import clone
 from sklearn.model_selection import train_test_split, cross_val_score, StratifiedShuffleSplit
-from robert._cv import make_cv, validate_cv
-from robert._csv import read_csv, csv_header, csv_delimiter
-from robert._metrics import finite_metric
-from robert._presentation import figures_enabled, validate_presentation
-from robert._data_policy import HOLDOUTS, metadata_columns, metadata_holdout, validate_policy
+from robert._internal._cv import make_cv, validate_cv
+from robert._internal._csv import read_csv, csv_header, csv_delimiter
+from robert._internal._metrics import finite_metric
+from robert._internal._presentation import figures_enabled, validate_presentation
+from robert._internal._data_policy import HOLDOUTS, metadata_columns, metadata_holdout, validate_policy
 from sklearn.cluster import KMeans
 from sklearn.inspection import permutation_importance
 from sklearn.exceptions import ConvergenceWarning
-from robert.argument_parser import set_options, var_dict
+from robert._internal.argument_parser import set_options, var_dict
 from robert._version import ROBERT_VERSION
-from robert._errors import RobertError, last_diagnostic
+from robert._internal._errors import RobertError, last_diagnostic
 from bayes_opt import BayesianOptimization
 import warnings # this avoids warnings from sklearn
 warnings.filterwarnings("ignore")
@@ -182,7 +182,7 @@ class Logger:
     # Class Logger to writargs.input.split('.')[0] output to a file
     def __init__(self, filein, append, suffix="dat"):
         self.log = open(f"{filein}_{append}.{suffix}", "w", encoding="utf-8")
-        from robert._output import register_log
+        from robert._internal._output import register_log
         register_log(self)
 
     def write(self, message):
@@ -194,7 +194,7 @@ class Logger:
         message : str
            Text to be written in the log file.
         """
-        from robert._output import public_text
+        from robert._internal._output import public_text
         message = public_text(message)
         last_diagnostic.set(message.strip())
         self.log.write(f"{message}\n")
@@ -361,6 +361,7 @@ o Other common options:
   --type "reg" or "clas" (default="reg") : regression or classification models
   --pfi_max INT (default=0) : number of features to keep in the PFI models
   --nn_control BOOL (default=True) : compare one regularized single-layer NN with the BO winner
+  --screening_controls BOOL (default=True) : retain bounded regression alternatives; publish one PDF per algorithm/PFI variant
 
 * Affecting tests, VERIFY:
   --kfold INT (default=5) : number of folds for k-fold cross-validation
@@ -513,13 +514,17 @@ def load_variables(kwargs, robert_module):
     if self.varfile is not None:
         self, txt_yaml = load_from_yaml(self)
 
-    from robert._parallel import validate_workers, resolve_workers
+    from robert._internal._parallel import validate_workers, resolve_workers
     self.ml_workers_requested = validate_workers(self.ml_workers)
     self.ml_workers = resolve_workers(self.ml_workers_requested)
     validate_presentation(self)
 
     if not isinstance(self.nn_control, bool):
         raise RobertError('nn_control must be True or False.')
+    if not isinstance(self.screening_controls, bool):
+        raise RobertError('screening_controls must be True or False.')
+    if not isinstance(self.mvl_candidates, bool):
+        raise RobertError('mvl_candidates must be True or False.')
 
     # CHECKML always scores exactly one, user-provided model - GENERATE never runs for it, so
     # it never stages a GENERATE/All_models folder (see stage_all_models() in
@@ -586,7 +591,7 @@ def load_variables(kwargs, robert_module):
             self.log = Logger(self.destination / logger_1, logger_2)
             self.log.write(f"ROBERT v {robert_version} {time_run} \nHow to cite: {robert_ref} {checkml_ref}\n")
 
-            from robert.reproducibility import write_runtime_manifest
+            from robert._internal.reproducibility import write_runtime_manifest
             write_runtime_manifest(self, robert_module)
 
             if self.command_line:
@@ -740,7 +745,8 @@ def load_variables(kwargs, robert_module):
                 else:
                     params_dirs = [self.params_dir]
                 self.args = self
-                _,_,_,model_data,csv_name = load_dfs(self,params_dirs[0],'predict',sanity_check=True)
+                first_folder = next((folder for folder in params_dirs if Path(folder).is_dir()), params_dirs[0])
+                _,_,_,model_data,csv_name = load_dfs(self,first_folder,'predict',sanity_check=True)
 
                 self.names = model_data["names"]
                 self.y = model_data["y"]
@@ -783,14 +789,14 @@ def load_variables(kwargs, robert_module):
         if robert_module.upper() != 'REPORT':
             _ = sanity_checks(self, 'initial', robert_module, None)
 
-        from robert._output import validate_input_locations
+        from robert._internal._output import validate_input_locations
         validate_input_locations(self)
 
     return self
 
 
 def destination_folder(self,dest_module):
-    from robert._output import output_path
+    from robert._internal._output import output_path
     stage = output_path()
     if stage is not None:
         self.destination = stage
@@ -1070,7 +1076,7 @@ def correlation_filter(self, csv_df):
                 # Linear models use coefficients; tree models use feature importances.
                 # Set step=1 for most stable/deterministic feature elimination
                 selector = RFECV(estimator, scoring=scoring, min_features_to_select=2, cv=cv_model, step=1, n_jobs=1)
-                from robert._curation_execution import fit_rfecv
+                from robert._internal._curation_execution import fit_rfecv
                 fit_rfecv(selector, X_scaled_df, y_df, getattr(self.args, 'ml_workers', 1))
                 
                 # Get selected features
@@ -1705,7 +1711,7 @@ def categorical_transform(self,csv_df,module):
     if module.lower() == 'curate':
         txt_categor = f'\no  Analyzing categorical variables'
 
-    from robert._api_preprocessing import InputEncoder
+    from robert._internal._api_preprocessing import InputEncoder
     descriptors = [col for col in csv_df if col not in self.args.ignore and col != self.args.y]
     metadata = [col for col in csv_df if col not in descriptors]
     encoder = InputEncoder(self.args.categorical.lower(), self.args.auto_fill,
@@ -2092,7 +2098,7 @@ def BO_optimizer(self,bo_data,Xy_data):
                 next_point[name] = round_int_param(next_point[name], bounds)
             optimizer.probe(params=next_point, lazy=False)
 
-    from robert._nn_objective import single_layer_control
+    from robert._internal._nn_objective import single_layer_control
     best_params, best_target = single_layer_control(
         self, bo_data, Xy_data, optimizer.max['params'], float(optimizer.max['target']))
     if bo_data['error_type'].upper() in ['RMSE','MAE']:
@@ -2203,13 +2209,13 @@ def BO_metrics(self, bo_data, Xy_data):
     bo_data[f"combined_{bo_data['error_type']}"] = metric_combined
     if bo_data['type'].lower() == 'clas':
         bo_data['classification_validation'] = json.dumps(Xy_data['classification_validation'], sort_keys=True)
-        from robert._nn_objective import enabled, PROTOCOL
+        from robert._internal._nn_objective import enabled, PROTOCOL
         bo_data['optimization_protocol'] = (PROTOCOL if enabled(bo_data)
                                             else 'ordinary_cv_plus_leverage_v1')
         bo_data['ordinary_cv_score'] = Xy_data[f"{bo_data['error_type']}_train"]
         bo_data['leverage_score'] = Xy_data[f"{bo_data['error_type']}_leverage"]
 
-    from robert._rf_objective import enabled as rf_enabled, RF_WEIGHTS, PROTOCOL as RF_PROTOCOL
+    from robert._internal._rf_objective import enabled as rf_enabled, RF_WEIGHTS, PROTOCOL as RF_PROTOCOL
     if rf_enabled(bo_data):
         bo_data['objective_weights'] = list(RF_WEIGHTS)
         bo_data['optimization_protocol'] = RF_PROTOCOL
@@ -2532,7 +2538,7 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False,ret
     # set the parameters for the ML model and load it
     loaded_model = load_model(self, model_data['model'], **model_data['params'])
 
-    from robert._evaluation import retention_id, repeatable
+    from robert._internal._evaluation import retention_id, repeatable
     options = getattr(self, 'args', None)
     if (verify_job or retain_models) and getattr(options, '_api_retain', []) and retention_id(model_data) in options._api_retain:
         Xy_data['_retain_models'] = True
@@ -2543,7 +2549,7 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False,ret
     # PREDICT. Cache its complete ordinary evaluation, independently of the
     # task-specific sorted/leverage diagnostic below. BO candidates stay lean.
     Xy_data['_reuse_evaluation'] = verify_job or not BO_opt
-    from robert._rf_objective import enabled as rf_objective_enabled, training_predictions, target as rf_target
+    from robert._internal._rf_objective import enabled as rf_objective_enabled, training_predictions, target as rf_target
     if BO_opt and not verify_job and rf_objective_enabled(model_data):
         Xy_data = training_predictions(model_data, loaded_model, Xy_data)
     else:
@@ -2608,7 +2614,7 @@ def load_n_predict(self, model_data, Xy_data, BO_opt=False, verify_job=False,ret
                 if options is not None:
                     options._rf_objective_fallback_logged = True
 
-        from robert._nn_objective import enabled as nn_objective_enabled, target as nn_target
+        from robert._internal._nn_objective import enabled as nn_objective_enabled, target as nn_target
         if nn_objective_enabled(model_data):
             target = nn_target(model_data, Xy_data)
             if target is not None:
@@ -2639,7 +2645,7 @@ def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt,reuse=True):
     Performs a repeated k-fold cross-validation on the Xy dataset
     '''
 
-    from robert._evaluation import prediction_key, get, put
+    from robert._internal._evaluation import prediction_key, get, put
     cache_key = (prediction_key(model_data, loaded_model, Xy_data, not BO_opt)
                  if reuse and Xy_data.get('_reuse_evaluation', True) else None)
     cached = get(cache_key)
@@ -2667,8 +2673,8 @@ def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt,reuse=True):
 
     # start the repeated CV
     retained_models = [] if Xy_data.get('_retain_models', False) else None
-    from robert._parallel import ordered_map, worker_budget
-    from robert._cv_execution import run_repeat, worthwhile
+    from robert._internal._parallel import ordered_map, worker_budget
+    from robert._internal._cv_execution import run_repeat, worthwhile
     workers = worker_budget(Xy_data.get('_ml_workers', 1))
     repeats = int(model_data['repeat_kfolds'])
     if workers > 1 and repeats > 1 and worthwhile(loaded_model):
@@ -2880,7 +2886,7 @@ def sort_n_load(Xy_data,include_test=False):
 
 def classification_leverage_validation(loaded_model, model_data, Xy_data):
     """Evaluate one fixed, class-covered descriptor-tail holdout; no test rows."""
-    from robert._classification_validation import make_leverage_plan, read_plan
+    from robert._internal._classification_validation import make_leverage_plan, read_plan
     y = np.asarray(Xy_data['y_train'])
     X = np.asarray(Xy_data['X_train_scaled'])
     names = Xy_data.get('names_train')
@@ -3431,10 +3437,10 @@ def PFI_filter(self, Xy_data, model_data):
     Performs the PFI calculation and returns a list of the descriptors that are not important
     '''
 
-    from robert._pfi_search import importance_mode
+    from robert._internal._pfi_search import importance_mode
     mode = importance_mode(self.args, model_data)
     if mode == 'cv':
-        from robert._pfi_search import validation_importance
+        from robert._internal._pfi_search import validation_importance
         return validation_importance(self, Xy_data, model_data)
     if mode != 'train':
         raise ValueError('pfi_importance must be auto, cv or train.')
@@ -3891,7 +3897,7 @@ def shap_analysis(self,Xy_data,model_data,path_n_suffix,loaded_model):
     shap_plot_file = f'{os.path.dirname(path_n_suffix)}/SHAP_{os.path.basename(path_n_suffix)}.png'
 
     import shap
-    from robert._shap import explain
+    from robert._internal._shap import explain
     shap_values = explain(loaded_model, Xy_data['X_train_scaled'], model_data['model'], model_data['seed'])
 
     if np.asarray(shap_values.values).ndim == 3:
@@ -3933,7 +3939,7 @@ def shap_analysis(self,Xy_data,model_data,path_n_suffix,loaded_model):
     if not figures_enabled(self):
         print_shap = print_shap.replace('SHAP plot saved in', 'SHAP analysis computed for')
     self.args.log.write(print_shap)
-    from robert._presentation import record_relevance
+    from robert._internal._presentation import record_relevance
     record_relevance(self, print_shap, shap=True)
 
     if figures_enabled(self):
@@ -3998,7 +4004,7 @@ def PFI_plot(self,Xy_data,model_data,path_n_suffix,loaded_model):
     if not figures_enabled(self):
         print_PFI = print_PFI.replace('PFI plot saved in', 'PFI analysis computed for')
     self.args.log.write(print_PFI)
-    from robert._presentation import record_relevance
+    from robert._internal._presentation import record_relevance
     record_relevance(self, print_PFI)
 
 
@@ -4069,7 +4075,7 @@ def outlier_plot(self,Xy_data,path_n_suffix,name_points,graph_style):
     if not figures_enabled(self):
         print_outliers = print_outliers.replace('Outliers plot saved in', 'Outliers analysis computed for')
     self.args.log.write(print_outliers)
-    from robert._presentation import record
+    from robert._internal._presentation import record
     outliers = list(outliers_data['outliers_train']) + list(outliers_data['outliers_test'])
     count = len(outliers_data['train_scaled']) + len(outliers_data['test_scaled'])
     record(self, 'max_sd', max([abs(float(f'{value:.2}')) for value in outliers], default=0.0))
@@ -4270,7 +4276,7 @@ def distribution_plot(self,Xy_data,path_n_suffix,params_dict):
     if not figures_enabled(self):
         print_distrib = print_distrib.replace('y-values distribution plot saved in', 'y-values distribution analysis computed for')
     self.args.log.write(print_distrib)
-    from robert._presentation import record
+    from robert._internal._presentation import record
     record(self, 'y_dist_info', print_distrib)
     record(self, 'bimodal_y', 'WARNING! Your data seems to have two separate y-value groups' in print_distrib)
 
@@ -4475,7 +4481,7 @@ def load_db_n_params(self,params_dir,suffix,suffix_title,module,print_load):
         if fitted_encoder is None:
             # Legacy or explicitly encoded inputs still use training neighbors,
             # restricted to the saved selected descriptors, never the new batch.
-            from robert._api_preprocessing import InputEncoder
+            from robert._internal._api_preprocessing import InputEncoder
             fitted_encoder = InputEncoder(auto_fill=self.args.auto_fill).fit(csv_X)
         csv_external_df,csv_X_external,csv_y_external = load_database(
             self,self.args.csv_test,'predict',external_test=True,fitted_encoder=fitted_encoder)
@@ -4523,7 +4529,7 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
     X_scaled_df,X_scaled_external_df = scale_df(csv_X,csv_X_external)
 
     # separate test set and save it in the Xy data
-    from robert._curate_partition import saved_test_points
+    from robert._internal._curate_partition import saved_test_points
     saved_points = saved_test_points(csv_df) if BO_opt and not self.args.checkml else None
     if saved_points is not None:
         test_points = saved_points
@@ -4599,7 +4605,7 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
     Xy_data['X_descriptors'] = csv_X.columns.tolist()
 
     if BO_opt and self.args.type.lower() == 'clas':
-        from robert._classification_validation import make_leverage_plan, pool_signature
+        from robert._internal._classification_validation import make_leverage_plan, pool_signature
         reference = getattr(self, '_classification_reference', csv_X)
         if (not reference.index.equals(csv_X.index) or
                 hasattr(self, '_classification_names') and
@@ -5026,7 +5032,7 @@ def serialize_model_params(params, *, allow_unsafe_pickle=False):
     require explicit allow_unsafe_pickle=True and remain trusted executable artifacts.
     '''
 
-    from robert._param_codec import serialize
+    from robert._internal._param_codec import serialize
     return serialize(params, allow_unsafe_pickle=allow_unsafe_pickle)
 
 
@@ -5060,7 +5066,7 @@ def deserialize_model_params(params, *, allow_unsafe_pickle=False):
     an artifact whose creator and contents you do not trust.
     '''
 
-    from robert._param_codec import deserialize
+    from robert._internal._param_codec import deserialize
     return deserialize(params, allow_unsafe_pickle=allow_unsafe_pickle)
 
 

@@ -8,7 +8,7 @@ from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.inspection import permutation_importance
 
 from robert import utils
-from robert.reproducibility import reproducible
+from robert._internal.reproducibility import reproducible
 
 
 @pytest.mark.parametrize('task', ['reg', 'clas'])

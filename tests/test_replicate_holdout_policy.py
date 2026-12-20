@@ -6,9 +6,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from robert._data_policy import curate_replicates, metadata_holdout, scaffold_groups
-from robert._errors import RobertError
-from robert.argument_parser import set_options
+from robert._internal._data_policy import curate_replicates, metadata_holdout, scaffold_groups
+from robert._internal._errors import RobertError
+from robert._internal.argument_parser import set_options
 from robert.curate import curate
 from robert.generate import generate
 

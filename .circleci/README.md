@@ -19,6 +19,16 @@ The active Linux workflow has two test jobs. `build-and-test-core` runs the scie
 
 `coverage-gate` waits for both test jobs, verifies that all six bins completed the entire collection without duplicates, combines their relative-path branch coverage files, and reports ROBERT's Python coverage without a minimum threshold. It also reports coverage for `robert/gui_easyrob` separately. JavaScript is exercised by Chromium smoke tests, but its lines are not included in Python coverage. The PyPI publish job still runs only on `master`, after both test jobs and the coverage job pass.
 
+## CheckML score regression artifacts
+
+The twenty frozen v2.2.3 examples still check every score, sub-score, warning and
+raw metric with the existing strict tolerances. Explicitly documented scoring
+policy corrections remain separate from the published baseline. Each core job
+retains `checkml-score-comparison/<case>.json` under its test artifacts, with
+published, expected and actual totals plus the complete assessments. JUnit
+properties also include the score summary, even if a comparison fails. CLI
+checks require the new `CheckML_` PDF naming convention.
+
 ## Codecov after the repository transfer
 
 The GitHub and Read the Docs landing pages use the same CircleCI and Codecov badges for `TheAlegreGroup/robert` on `master`. Read the Docs includes the badge definitions from `docs/README.rst` through `docs/index.rst`.

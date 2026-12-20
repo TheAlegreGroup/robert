@@ -17,27 +17,27 @@ Parameters
 #    used for generating the final PDF report       #
 #####################################################.
 
-from robert.reproducibility import reproducible
+from robert._internal.reproducibility import reproducible
 from robert.report_utils import pdf_batch
-from robert._output import protected_workflow
+from robert._internal._output import protected_workflow
 
 import os
 import shutil
 import re
 import sys
-from robert._errors import RobertError
+from robert._internal._errors import RobertError
 import glob
 import json
 import math
 import platform
 import pandas as pd
 from pathlib import Path
-from robert._metrics import finite_metric
+from robert._internal._metrics import finite_metric, score_protocol_available, sum_scores
 from robert.utils import (load_variables,
     pd_to_dict,
     create_score_heatmap,
 )
-from robert.checkml_score import round_checkml_score
+from robert._internal.checkml_score import round_checkml_score
 from robert.report_utils import (
     BOUNDARY_INDENT,
     get_csv_names,
@@ -67,7 +67,7 @@ from robert.report_utils import (
 )
 
 # suffixes -> output PDF filenames, one PDF per model
-PDF_NAMES = {'No PFI': 'ROBERT_report_No_PFI.pdf', 'PFI': 'ROBERT_report_PFI.pdf'}
+PDF_NAMES = {'No PFI': 'CheckML_report_No_PFI.pdf', 'PFI': 'CheckML_report_PFI.pdf'}
 
 # grey section separators always CLOSE a section (never open one), so the line can't end up
 # at the top of a page. Only Section A opens with one, below the header on page 1. Sections
@@ -217,7 +217,7 @@ class report:
     def __init__(self, **kwargs):
         self.args = load_variables(kwargs, 'report')
         if self.args.output_mode == 'scores':
-            from robert._assessment import collect, write_results
+            from robert._internal._assessment import collect, write_results
             self.results = collect(self)
             write_results(self.results)
             return
@@ -292,6 +292,12 @@ class report:
                 for f in glob.glob(f'{os.getcwd()}/VERIFY/VERIFY_*_data.dat')
                 if os.path.exists(f"{os.getcwd()}/PREDICT/PREDICT_{os.path.basename(f)[len('VERIFY_'):-len('_data.dat')]}_data.dat")
             )
+            native_root = Path(self.args.params_dir).with_name('All_models')
+            if native_root.is_dir():
+                # Exported winning alternatives have paired logs too. Reassess
+                # them through their manifests instead of treating them as native.
+                model_names = [name for name in model_names if any(
+                    (native_root / variant / name).is_dir() for variant in ('No_PFI', 'PFI'))]
             # A REPORT-only run can follow a workflow that was generated with
             # --all_models False. Those runs have shared VERIFY_data.dat and
             # PREDICT_data.dat logs rather than per-model logs. If no paired
@@ -315,7 +321,9 @@ class report:
         # (print_score()), so this duplicates a bit of parsing, but keeps the heatmap logic
         # independent of the (already long) main loop
         model_scores = {'No PFI': {}, 'PFI': {}}
+        self.model_scores = model_scores
         self.all_models_clas = False
+        candidate_entries = []
 
         if getattr(self.args, 'all_models', False) and model_names != [None]:
             for score_model_name in model_names:
@@ -335,7 +343,7 @@ class report:
                     rmse_low = data_score_pre.get(f'scaled_rmse_low_{suffix}')
                     rmse_high = data_score_pre.get(f'scaled_rmse_high_{suffix}')
                     rmse_bound = (rmse_low+rmse_high)/2 if rmse_low is not None and rmse_high is not None else None
-                    available = (data_score_pre.get(f'score_available_{suffix}', True) and
+                    available = (score_protocol_available(data_score_pre, suffix) and
                                  ('split' not in params_df_pre or str(params_df_pre['split'][0]).lower()
                                   not in ('group', 'scaffold', 'time')))
                     model_scores[suffix][score_model_name] = (
@@ -345,11 +353,17 @@ class report:
                         rmse_bound,
                     )
 
+            from robert._internal._mvl_candidates import assess, pdf_choices
+            candidate_entries = assess(self)
+            self.pdf_choices = pdf_choices(self, candidate_entries)
+
             for suffix in ['No PFI', 'PFI']:
                 if skip_pfi and suffix == 'PFI':
                     continue
                 if model_scores[suffix]:
-                    self.save_score_heatmap(model_scores[suffix], suffix)
+                    published_scores = {family: model_scores[suffix][name]
+                        for (family, variant), name in self.pdf_choices.items() if variant == suffix}
+                    self.save_score_heatmap(published_scores, suffix)
 
         # kept on self (not just local) so print_generate() can build the informative
         # "best model for Interpolation / Boundary robustness" line in Section F
@@ -358,6 +372,11 @@ class report:
         # each PDF's scores, sub-scores and warnings, for CHECKML's Python results
         # (see checkml_results.py): {model_name: {suffix: CheckMLResults}}
         self.results = {}
+        for entry in candidate_entries:
+            self.results.setdefault(entry['name'], {})[entry['suffix']] = entry['result']
+        if getattr(self.args, 'all_models', False):
+            from robert._internal._mvl_candidates import _clear_published
+            _clear_published(Path.cwd())
 
         for model_name in model_names:
             self.model_suffix = f'_{model_name}' if model_name is not None else ''
@@ -372,6 +391,9 @@ class report:
                     continue
 
                 suffix_title = '_'.join(suffix.split())
+                if (model_name is None and Path(self.args.params_dir).name == 'Best_model'
+                        and not (Path(self.args.params_dir) / suffix_title).is_dir()):
+                    continue
 
                 # Transparency section
                 transpa_dat, params_df = self.get_transparency(suffix)
@@ -426,7 +448,18 @@ class report:
                 with open("report.css", "w", encoding="utf-8") as cssfile:
                     cssfile.write(css_content(csv_name,robert_version,getattr(self,'eval_only',False)))
 
-                pdf_name = PDF_NAMES[suffix] if model_name is None else f'ROBERT_report_{model_name}_{suffix_title}.pdf'
+                pdf_name = PDF_NAMES[suffix] if model_name is None else f'CheckML_report_{model_name}_{suffix_title}.pdf'
+
+                # Alternatives remain available for numerical screening. Only the
+                # selected model in each algorithm/variant gets a published PDF.
+                if (model_name is not None and hasattr(self, 'pdf_choices') and
+                        self.pdf_choices[model_name, suffix] != model_name):
+                    os.remove('report.css')
+                    from robert._internal.checkml_results import build as build_results
+                    self.results.setdefault(model_name, {})[suffix] = build_results(
+                        data_score, warnings_dict, suffix, pred_type, self.report_model_name,
+                        None, str(robert_version))
+                    continue
 
                 # Suppress fontconfig warnings from WeasyPrint on Windows
                 # These warnings come from the C library level, so we need to redirect at OS level
@@ -452,7 +485,7 @@ class report:
 
                 print(f'\no  {pdf_name} was created successfully in the working directory!')
 
-                from robert.checkml_results import build as build_results
+                from robert._internal.checkml_results import build as build_results
                 self.results.setdefault(model_name, {})[suffix] = build_results(
                     data_score, warnings_dict, suffix, pred_type, self.report_model_name,
                     pdf_name, str(robert_version))
@@ -462,9 +495,11 @@ class report:
         # overall-best one (see _pick_best_overall()), so the working directory stays
         # uncluttered by default
         if getattr(self.args, 'all_models', False) and model_names != [None]:
+            from robert._internal._mvl_candidates import publish_pdfs
+            publish_pdfs(self, candidate_entries)
             self.organize_all_models_pdfs()
 
-        from robert._assessment import write_results
+        from robert._internal._assessment import write_results
         write_results(self.results)
 
 
@@ -504,18 +539,25 @@ class report:
         below OVERALL_FLOOR is disqualified first, regardless of how good its other axis is -
         a model that can't be trusted at all on one axis isn't a safe overall pick just
         because it excels at the other. Only if NO candidate clears that floor does the floor
-        get dropped entirely and every candidate is ranked by the normal Interpolation-primary
+        get dropped entirely and complete candidates are ranked by the normal Interpolation-primary
         cascade (_pick_best_model) - a model that's merely weak on both axes is still a more
         informative pick than refusing to choose. Classification has no Boundary robustness
         score at all, so the floor never applies there - callers route that case straight to
-        _pick_best_model() instead of calling this.
+        _pick_best_model() instead of calling this. If no complete regression assessment
+        exists, rank available Interpolation scores, then available Boundary scores.
         """
         eligible = [item for item in items if finite_metric(item[1]) and finite_metric(item[2])]
         survivors = [item for item in eligible
                      if round_checkml_score(item[1]) >= self.OVERALL_FLOOR
                      and round_checkml_score(item[2]) >= self.OVERALL_FLOOR]
         pool = survivors if survivors else eligible
-        return self._pick_best_model(pool,1,2,3)
+        if pool:
+            return self._pick_best_model(pool,1,2,3)
+        # A partial assessment can still identify a useful report. Prefer a
+        # complete assessment when one exists; otherwise use interpolation,
+        # or boundary robustness if no interpolation score is available.
+        return (self._pick_best_model(items,1,2,3) or
+                self._pick_best_model(items,2,1,4))
 
 
     def organize_all_models_pdfs(self):
@@ -532,7 +574,7 @@ class report:
             suffix_title = '_'.join(suffix.split())
             for model,vals in suffix_scores.items():
                 interp,bound,rmse_cv,rmse_bound = vals
-                pdf_name = f'ROBERT_report_{model}_{suffix_title}.pdf'
+                pdf_name = f'CheckML_report_{model}_{suffix_title}.pdf'
                 if os.path.exists(pdf_name):
                     candidates.append((pdf_name,interp,bound,rmse_cv,rmse_bound))
 
@@ -550,6 +592,10 @@ class report:
         dest_dir.mkdir(exist_ok=True)
         for pdf_name,*_ in candidates:
             shutil.move(pdf_name, str(dest_dir / pdf_name))
+        for variants in getattr(self, 'results', {}).values():
+            for result in variants.values():
+                if result.pdf:
+                    result.pdf = str(dest_dir / Path(result.pdf).name)
 
         print(f'\no  All {len(candidates)} model PDFs were moved to REPORT_models/')
         if best is None:
@@ -558,6 +604,9 @@ class report:
         best_pdf = best[0]
         shutil.copy(str(dest_dir / best_pdf), best_pdf)
         print(f'o  {best_pdf} (best overall model) was kept in the working directory')
+        if not (finite_metric(best[1]) and (self.all_models_clas or finite_metric(best[2]))):
+            axis = 'interpolation' if finite_metric(best[1]) else 'boundary robustness'
+            print(f'o  Selection used the available {axis} score; the other score is N/A.')
 
 
     def print_header(self,citation_dat):
@@ -565,18 +614,12 @@ class report:
         Retrieves the header for the HTML string
         """
 
-        # CHECKML scores a model the user already chose (not one ROBERT's own Bayesian search
-        # picked), so its reports use the CheckML logo instead of ROBERT's, to visually tell
-        # the two apart at a glance
-        if getattr(self,'eval_only',False):
-            logo_name = 'CheckML_logo.jpg'
-            logo_style = (f'width: auto; height: {self.CHECKML_LOGO_HEIGHT}px; '
-                          'max-width: 55.125%; object-fit: contain; margin-top: -15.5875px;')
-            header_bottom_margin = '8.4125px'
-        else:
-            logo_name = 'Robert_logo.jpg'
-            logo_style = 'width: 50%; margin-top: -12px;'
-            header_bottom_margin = '0.5em'
+        # Every report presents a CheckML assessment, including ROBERT workflows.
+        # Share the same logo geometry so branding cannot depend on the entry point.
+        logo_name = 'CheckML_logo.jpg'
+        logo_style = (f'width: auto; height: {self.CHECKML_LOGO_HEIGHT}px; '
+                      'max-width: 55.125%; object-fit: contain; margin-top: -15.5875px;')
+        header_bottom_margin = '8.4125px'
 
         # combines the top image with the other sections of the header
         header_lines = f"""
@@ -610,6 +653,7 @@ class report:
 
         if getattr(self, 'report_split', '') in ('group', 'scaffold', 'time'):
             data_score[f'score_available_{suffix}'] = False
+            data_score[f'score_protocol_available_{suffix}'] = False
             data_score[f'score_unavailable_reason_{suffix}'] = 'split'
 
         # a test set picked by the user (CHECKML's 'Set' column) is never the systematic split
@@ -619,16 +663,18 @@ class report:
         eval_txt = path_eval_log.read_text(encoding='utf-8') if path_eval_log.exists() else ''
         if "Using the 'Set' column" in eval_txt:
             data_score[f'score_available_{suffix}'] = False
+            data_score[f'score_protocol_available_{suffix}'] = False
             data_score[f'score_unavailable_reason_{suffix}'] = 'user_set'
         # same for a CheckML run with a non-standard --split (RND, KN, EXTRA_Q1/Q5, or STRATIFIED
         # in regression): the score is calibrated for the EVEN split (regression) or STRATIFIED
         # split (classification), even if the test set has the standard ~20% size. A test-size
         # or CV problem found by calc_score() keeps priority in the message
-        elif data_score.get(f'score_available_{suffix}', True):
+        elif score_protocol_available(data_score, suffix):
             split_line = re.search(r'Before (?:the CheckML evaluation|hyperoptimization), (.*)', eval_txt)
             standard_split = 'an even distribution' if pred_type == 'reg' else 'a stratified distribution'
             if split_line and standard_split not in split_line.group(1):
                 data_score[f'score_available_{suffix}'] = False
+                data_score[f'score_protocol_available_{suffix}'] = False
                 data_score[f'score_unavailable_reason_{suffix}'] = 'split'
 
         # the score's thresholds were calibrated assuming the standard test_set=0.2 split (see
@@ -664,19 +710,23 @@ class report:
         if not score_available:
             reason = data_score.get(f'score_unavailable_reason_{suffix}')
             if reason == 'nonfinite_metrics':
-                reason_txt = 'one or more required metrics are nonfinite or undefined; this model is excluded from score rankings'
+                unavailable = [label for key,label in (('interp_score','interpolation'), ('extrap_score','boundary robustness'))
+                               if (key != 'extrap_score' or pred_type == 'reg') and
+                               not finite_metric(data_score.get(f'{key}_{suffix}'))]
+                reason_txt = (f'required metrics are nonfinite or undefined for {" and ".join(unavailable)}; '
+                              'unaffected scores remain available')
             elif reason == 'cv':
                 cv_type = data_score.get(f'cv_type_{suffix}', '')
-                reason_txt = f"this model used {cv_type} instead of the standard 10x repeated 5-fold CV the CheckML score was calibrated for. If you want a score, use the default --kfold 5 --repeat_kfolds 10"
+                reason_txt = f"CV uses {cv_type}; scoring requires 10x repeated 5-fold CV (--kfold 5 --repeat_kfolds 10)"
             elif reason == 'user_set':
-                reason_txt = "the test set was chosen by the user (Set column) instead of CheckML's systematic ~20% split the CheckML score was calibrated for. If you want a score, remove the Set column from the CSV and run CheckML again"
+                reason_txt = "the Set column defines a user-selected test set; scoring requires CheckML's default systematic ~20% split"
             elif reason == 'split':
                 std_split = 'EVEN' if pred_type == 'reg' else 'STRATIFIED'
-                reason_txt = f"the test set was selected with a non-standard split method instead of the {std_split} split the CheckML score was calibrated for. If you want a score, use the default --split auto"
+                reason_txt = f"a non-standard test split was used; scoring requires {std_split} splitting (--split auto)"
             else:
                 n_test = data_score.get(f'n_test_{suffix}')
-                reason_txt = f"this model's test set has {n_test} point(s), not the standard ~20% split the CheckML score was calibrated for. If you want a score, use the default --test_set 0.2"
-            explain_override = f'<p style="margin-top:-7px;"><i style="text-align: justify;">Score not available: {reason_txt} (see <a href="https://robert.readthedocs.io/en/latest/Report/score.html">the CheckML score documentation</a>).</i>'
+                reason_txt = f"the test set has {n_test} point(s); scoring requires the default ~20% test split (--test_set 0.2)"
+            explain_override = f'<p style="margin-top:-7px; font-size:11px; line-height:1.3;"><i>Score not available: {reason_txt} (see <a href="https://robert.readthedocs.io/en/latest/CheckML/score.html">the CheckML score documentation</a>).</i>'
 
         score_dat = ''
         score_dat = self.module_lines('score',score_dat,pred_type=pred_type,explain_override=explain_override)
@@ -699,7 +749,8 @@ class report:
             # Only integer score_N.jpg icons exist. Use the same half-up integer tier for the
             # icon, assessment phrase, model-selection floor, and CheckML app display.
             score_icon = round_checkml_score(score_val) if finite_metric(score_val) else 0
-            icon_name = f'score_{score_icon}' if score_available else f'score_gray_{score_icon}'
+            available = score_protocol_available(data_score, suffix) and finite_metric(score_val)
+            icon_name = f'score_{score_icon}' if available else f'score_gray_{score_icon}'
             # The original half-page score image renders at 234.9pt = 313.2 CSS px.
             # Keep that fixed size while the right-column text wrapper has its 10px inset.
             score_image_width = '313.2px' if col == 'boundary' else '100%'
@@ -743,19 +794,9 @@ class report:
             interp_tag = interp_tag.replace(
                 'style="', 'style="position:relative; left:-2px; ', 1
             )
-        section_headings = combine_cols([
-            '<p style="margin:0; text-decoration:underline;">Model metrics</p>',
-            f'<p style="box-sizing:border-box; padding-left:{BOUNDARY_INDENT}; margin:0; text-decoration:underline;">'
-            'Score breakdown (see <a href="#section-b">Section B, right</a>)</p>',
-        ],right_offset=25)
-        metrics_dat = (
-            f'<div style="margin-bottom:12px;">{section_headings}</div>'
-            + self.print_img_row_indent(
-                interp_tag,boundary_sections,3,right_offset=25,left_width=285
-            )
-        )
-
-        # metrics text row beneath the images
+        # Each column must flow independently. Two shared flex rows reserve
+        # the taller column's height twice, pushing the metrics/radar/notes to
+        # another page when the introduction wraps (for example an N/A notice).
         module_file = f'{os.getcwd()}/PREDICT/PREDICT{self.model_suffix}_data.dat'
         interp_radar,_ = self.save_radar_plots(data_score,suffix,pred_type)
         interp_radar_tag = (
@@ -768,9 +809,16 @@ class report:
         {self.print_radar_subheadings()}
         <div style="width:270px; margin-top:2px;">{interp_radar_tag}</div>
         </div>'''
-        columns_summary = [left_summary]
-        columns_summary.append(self.section_a_callouts(data_score,suffix,pred_type,self.args.path_icons))
-        metrics_dat += combine_cols(columns_summary,right_offset=25)
+        notes = self.section_a_callouts(data_score,suffix,pred_type,self.args.path_icons)
+        metrics_dat = f'''<table style="width:100%; table-layout:fixed; border-collapse:collapse; page-break-inside:avoid;">
+<tr><td style="width:50%; padding:0; vertical-align:top;">
+<p style="margin:0; text-decoration:underline;">Model metrics</p>
+<div style="margin-top:12px;">{interp_tag}</div>
+{left_summary}</td>
+<td style="width:50%; padding:0 0 0 25px; vertical-align:top;">
+<p style="padding-left:{BOUNDARY_INDENT}; margin:0; text-decoration:underline;">Score breakdown (see <a href="#section-b">Section B, right</a>)</p>
+<div style="margin-top:12px;">{boundary_sections}</div>
+{notes}</td></tr></table>'''
 
         return score_dat,metrics_dat,data_score
 
@@ -814,23 +862,9 @@ class report:
     def boundary_score_sections(self,data_score,suffix):
         """Build the three summed boundary score rows for Section A."""
 
-        score_high = sum(
-            data_score.get(f'{key}_{suffix}',0) or 0
-            for key in (
-                'sorted_cv_high_score',
-                'spearman_score_high',
-                'degradation_score_high',
-            )
-        )
-        score_low = sum(
-            data_score.get(f'{key}_{suffix}',0) or 0
-            for key in (
-                'sorted_cv_low_score',
-                'spearman_score_low',
-                'degradation_score_low',
-            )
-        )
-        score_leverage = data_score.get(f'applicability_domain_score_{suffix}',0) or 0
+        score_high = sum_scores(data_score, suffix, ('sorted_cv_high_score', 'spearman_score_high', 'degradation_score_high'))
+        score_low = sum_scores(data_score, suffix, ('sorted_cv_low_score', 'spearman_score_low', 'degradation_score_low'))
+        score_leverage = data_score.get(f'applicability_domain_score_{suffix}',0)
 
         icon_dir = f'file:///{self._posix_uri(self.args.path_icons)}'
         icon_style = 'width:25px; height:25px; margin-right:13px; vertical-align:middle;'
@@ -845,25 +879,25 @@ class report:
         # same "N/A" + muted bar as the rest of the report when the score isn't calibrated for
         # this run (non-standard CV/test/split, see print_score()) - there are no gray versions
         # of the 0-4 bars, so the bars are faded instead
-        score_available = data_score.get(f'score_available_{suffix}', True)
-        fade = '' if score_available else ' opacity:0.35;'
+        calibrated = score_protocol_available(data_score, suffix)
 
         def score_label(value,max_score):
-            return f'{value:.1f} / {max_score}' if score_available else 'N/A'
+            return f'{value:.1f} / {max_score}' if calibrated and finite_metric(value) else 'N/A'
 
-        def score_image(max_score,badge):
+        def score_image(max_score,badge,value):
             # The packaged score_w_4_1 asset is uppercase .JPG; keep the URI portable to
             # case-sensitive filesystems as well as Windows.
             extension = 'JPG' if max_score == 4 and badge == 1 else 'jpg'
             image_width = 26 if max_score == 4 else 13
+            fade = '' if calibrated and finite_metric(value) else ' opacity:0.35;'
             return (
                 f'<img src="{icon_dir}/score_w_{max_score}_{badge}.{extension}" '
                 f'alt="CheckML score" style="width:{image_width}%; vertical-align:middle;{fade}">'
             )
 
-        image_high = score_image(4,score_high_badge)
-        image_low = score_image(4,score_low_badge)
-        image_leverage = score_image(2,score_leverage_badge)
+        image_high = score_image(4,score_high_badge,score_high)
+        image_low = score_image(4,score_low_badge,score_low)
+        image_leverage = score_image(2,score_leverage_badge,score_leverage)
         rows = (
             f'<span style="{first_row_style}"><img src="{icon_dir}/robust_y_high.png" alt="" style="{icon_style} margin-top:3px;">'
             f'<span style="{first_text_style}"><strong>1. Extrapolation to higher y values</strong>'
@@ -970,23 +1004,23 @@ class report:
             '<div style="margin-top:4px;"><strong>Unclear:</strong> potentially unreliable, use sub-score with caution.'
             '<br><strong>Warning:</strong> unreliable sub-score, do not use it.'
             '<br>In both cases, further assess that aspect of your model using your own analyses. More '
-            '<a href="https://robert.readthedocs.io/en/latest/Report/score.html#cv-test-split-diagnostic">'
+            '<a href="https://robert.readthedocs.io/en/latest/CheckML/score.html#cv-test-split-diagnostic">'
             'details here.</a></div>'
         )
         disclaimer = (
             '<u>Scores reflect your model, not an exact copy</u>'
             '<br>CheckML retrains your model with standardized (not user-defined) splits '
             'and CV, so scores closely reflect, but do not exactly match, its performance. More '
-            '<a href="https://robert.readthedocs.io/en/latest/Report/score.html#protocols-followed-by-checkml">details here</a>.'
+            '<a href="https://robert.readthedocs.io/en/latest/CheckML/score.html#protocols-followed-by-checkml">details here</a>.'
             '<br><u>Scores are indicative</u>'
             '<br>A low score does not make a model unusable: assess whether the limitation '
             'matters for its intended use. More '
-            '<a href="https://robert.readthedocs.io/en/latest/Report/score.html#overview-and-considerations">details here</a>.'
+            '<a href="https://robert.readthedocs.io/en/latest/CheckML/score.html#overview-and-considerations">details here</a>.'
         )
         # Regression's notes sit just below the boundary score rows. Classification
         # has no such rows, and its taller plot can push this block to a new page;
         # keep it in normal vertical flow so it clears the running page header.
-        top, margin_top = (-5, -42) if pred_type == 'reg' else (0, 0)
+        top, margin_top = (0, 0)
         # regression: continue Section A's central rule (same x and style, see
         # print_score_section()) down to the bottom of the boxes. It starts above this block,
         # overlapping the end of the upper rule so both read as a single line
@@ -1134,7 +1168,7 @@ class report:
                 ('3. Leverage', f'applicability_domain_score_{suffix}', 2),
             ]))
 
-        score_available = data_score.get(f'score_available_{suffix}', True)
+        calibrated = score_protocol_available(data_score, suffix)
         out_folder = Path(f'{os.getcwd()}/PREDICT')
         out_folder.mkdir(exist_ok=True)
         suffix_title = '_'.join(suffix.split())
@@ -1167,9 +1201,9 @@ class report:
             # calibrated for this run (non-standard CV/test, see print_score())
             # flawed tests are colored differently: red (<=-1.5), orange (-1.5 to -1), 
             # light blue (-1 to -0.5), blue (>-0.5)
-            from robert.checkml_score import checkml_tier_color
-            def bar_colour(value, is_flawed=False):
-                if not score_available:
+            from robert._internal.checkml_score import checkml_tier_color
+            def bar_colour(value, is_flawed=False, available=True):
+                if not calibrated or not available:
                     return '#9e9e9e'
                 if is_flawed:
                     tier = (
@@ -1208,7 +1242,7 @@ class report:
             ax.xaxis.grid(False)
             # Black outlines separate adjacent bars and end at each bar's tip.
             ax.bar(angles, values, width=slot*0.62,
-                   color=[bar_colour(colour_value, score_key == flawed_score_key)
+                    color=[bar_colour(colour_value, score_key == flawed_score_key, finite_metric(data_score.get(score_key, 0)))
                           for (_,score_key,_),colour_value in zip(components,colour_values)],
                    edgecolor='black', linewidth=0.5, zorder=2.5)
             # Radial dividers between sections: darker than the reference rings so each
@@ -1222,10 +1256,10 @@ class report:
             ax.spines['polar'].set_zorder(3)
             # Value badges use the same colored fill as their bars.
             for angle,value,display_value,colour_value,(_,score_key,_) in zip(angles,values,display_values,colour_values,components):
-                color = bar_colour(colour_value, score_key == flawed_score_key)
+                color = bar_colour(colour_value, score_key == flawed_score_key, finite_metric(data_score.get(score_key, 0)))
                 # minimum radius of 0.65 so the badges of small bars (e.g. several 0.0) don't
                 # pile up and overlap at the centre of the radar
-                value_label = f'{display_value:.1f}' if finite_metric(data_score.get(score_key, 0)) else 'N/A'
+                value_label = f'{display_value:.1f}' if calibrated and finite_metric(data_score.get(score_key, 0)) else 'N/A'
                 ax.text(angle, max(value - 0.18, 0.65), value_label, ha='center', va='center',
                         fontsize=value_font_size, color='#0f172a', zorder=6,
                         bbox=dict(boxstyle='round,pad=0.2', facecolor=color,
@@ -1264,7 +1298,9 @@ class report:
                 unclear_tests = int(data_score.get(f'unclear_tests_{suffix}',0) or 0)
                 # Plain text (no coloured box), with only the penalty highlighted in red
                 text_color, penalty_color = '#1e293b', '#c0392b'
-                if flawed_score >= 0:
+                if not finite_metric(flawed_score):
+                    parts = [('1. Flawed models: penalty N/A', text_color, 'normal')]
+                elif flawed_score >= 0:
                     parts = [('1. Flawed models: all tests passed, no penalty', text_color, 'normal')]
                 else:
                     # e.g. "1 failed, 2 unclear" - every test category that subtracts points
@@ -1336,7 +1372,7 @@ class report:
         Fill colour, text colour and rating of a 0-10 score - the same five tiers and colours
         as the score bars of Section A (see checkml_score.py)
         '''
-        from robert.checkml_score import checkml_score_tier, checkml_tier_color
+        from robert._internal.checkml_score import checkml_score_tier, checkml_tier_color
         if score is None:
             return '#9e9e9e','#666666','Not available'
         tier = checkml_score_tier(max(0,min(10,score)))
@@ -1449,7 +1485,7 @@ class report:
         extrap_score = data_score.get(f'extrap_score_{suffix}')
         # same as Section A: no number or tier when the score isn't calibrated for this run
         # (non-standard CV/test/split or user-defined test set, see print_score())
-        if not data_score.get(f'score_available_{suffix}', True):
+        if not score_protocol_available(data_score, suffix):
             interp_score = extrap_score = None
         cards = score_card('Interpolation',interp_score)
         cards += '<td style="width:12px; border:none;"></td>'
@@ -1532,7 +1568,7 @@ class report:
 <td style="width:12px; border:none;"></td>
 <td style="vertical-align:top; padding:2px 0; font-size:10px; line-height:1.3;">{diag_legend}
 <div style="color:{muted};">Effect of holding out 20% of the data as a test set. More
-<a href="https://robert.readthedocs.io/en/latest/Report/score.html#cv-test-split-diagnostic" style="color:{navy};">details here</a>.</div></td>
+<a href="https://robert.readthedocs.io/en/latest/CheckML/score.html#cv-test-split-diagnostic" style="color:{navy};">details here</a>.</div></td>
 </tr></table>'''
 
         # model hyperparameters, right after the evaluation setup they belong to
@@ -1578,7 +1614,7 @@ class report:
 </tr></table>
 <p style="margin:20px 0 0; font-size:10px; line-height:1.4; color:{muted};">
 For more information about the warnings and suggestions to fix them, please check the
-<a href="https://robert.readthedocs.io/en/latest/Report/score.html#list-of-warnings" style="color:{navy};">CheckML documentation</a>.
+<a href="https://robert.readthedocs.io/en/latest/CheckML/score.html#list-of-warnings" style="color:{navy};">CheckML documentation</a>.
 </p>
 {diag_html}
 </div>'''
@@ -2328,6 +2364,8 @@ For more information about the warnings and suggestions to fix them, please chec
         # starts with the icon of feature importances
         generate_dat = ''
         generate_dat = self.module_lines('generate',generate_dat,eval_only=eval_only)
+        from robert._internal._mvl_candidates import provenance_text
+        generate_dat += provenance_text()
 
         # add corresponding image - with --all_models, every model's PDF embeds the SAME pair
         # of score-based heatmaps (Interpolation per model on the left, Boundary robustness on
@@ -2443,8 +2481,10 @@ For more information about the warnings and suggestions to fix them, please chec
 
         best = self._pick_best_overall(items)
         if best is None:
-            return '<p>Best overall model unavailable: no model has finite available scores on both axes.</p>'
+            return '<p>Best overall model unavailable: no model has a finite available score.</p>'
         best_model,interp_val,bound_val,*_ = best
+        interp_val = interp_val if finite_metric(interp_val) else 'N/A'
+        bound_val = bound_val if finite_metric(bound_val) else 'N/A'
 
         return (f'<p style="margin-top: 10px; margin-bottom: 0px; font-size: 12.5px;"><i>'
                 f'Best overall model: <b>{best_model}</b> (Interpolation {interp_val}, Boundary robustness {bound_val})'

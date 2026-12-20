@@ -60,6 +60,14 @@ Parameters
         Expected improvement for Bayesian optimization
     pfi_filter : bool, default=True
         Activate the PFI filter of descriptors.
+    mvl_candidates : bool, default=True
+        Retain MVL alternatives for numerical CheckML assessment. REPORT
+        publishes one final No_PFI and one final PFI PDF per algorithm.
+    screening_controls : bool, default=True
+        Compare bounded regression controls within GENERATE: small full-pool MVL,
+        simple single-layer NN on the PFI support, and a compact bagged RF.
+        Keep these alongside the native CV recommendations and MVL alternatives;
+        only the final PDF publication is limited per algorithm/variant.
     pfi_epochs : int, default=5
         Sets the number of times a feature is randomly shuffled during the PFI analysis
         (standard from sklearn webpage: 5).
@@ -110,8 +118,8 @@ Parameters
 #             used in model generation              #
 #####################################################.
 
-from robert.reproducibility import reproducible
-from robert._output import staged_output
+from robert._internal.reproducibility import reproducible
+from robert._internal._output import staged_output
 
 import os
 from pathlib import Path
@@ -295,8 +303,8 @@ class generate:
             cycle += 1
 
         if parallel:
-            from robert._parallel import ordered_map
-            from robert._generate_execution import search_model
+            from robert._internal._parallel import ordered_map
+            from robert._internal._generate_execution import search_model
             models = [job[1] for job in jobs]
             self.args.log.write(f'   o Hyperoptimization in progress for {", ".join(models)} '
                                 f'(up to {min(self.args.ml_workers, len(jobs))} parallel jobs; one thread per job).')
@@ -308,7 +316,7 @@ class generate:
                 try:
                     logs = ordered_map(search_model, jobs, self.args.ml_workers, completed)
                 except Exception as error:
-                    from robert._errors import RobertError
+                    from robert._internal._errors import RobertError
                     raise RobertError(f'Parallel GENERATE failed; previous results are preserved: {error}') from error
                 for job, messages in zip(jobs, logs):
                     self.args.log.write(f'\n   o Results for {job[1]}:')
@@ -316,7 +324,16 @@ class generate:
                         self.args.log.write(message)
                     for path in sorted(job[0]['destination'].glob('Raw_data/*/*')):
                         if path.suffix in ('.csv', '.json'):
-                            shutil.copyfile(path, self.args.destination / path.relative_to(job[0]['destination']))
+                            destination = self.args.destination / path.relative_to(job[0]['destination'])
+                            destination.parent.mkdir(parents=True, exist_ok=True)
+                            if path.name == 'control_candidates.json' and destination.is_file():
+                                import json
+                                payload = json.loads(destination.read_text(encoding='utf-8'))
+                                incoming = json.loads(path.read_text(encoding='utf-8'))
+                                payload['candidates'].extend(incoming['candidates'])
+                                destination.write_text(json.dumps(payload, indent=2, allow_nan=False)+'\n', encoding='utf-8')
+                            else:
+                                shutil.copyfile(path, destination)
 
         # detects best combinations
         dir_csv = self.args.destination.joinpath(f"Raw_data")

@@ -15,7 +15,7 @@ from sklearn.model_selection import KFold, cross_val_score
 from sklearn.utils.validation import check_is_fitted
 
 from robert import RobertModel
-from robert._api_preprocessing import InputEncoder
+from robert._internal._api_preprocessing import InputEncoder
 
 
 @pytest.fixture(scope='module')

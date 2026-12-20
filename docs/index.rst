@@ -53,13 +53,14 @@ Special acknowledgments
 
 .. toctree:: 
    :maxdepth: 1
-   :caption: CheckML PDF report
+   :caption: CheckML
 
-   Report/score
-   Report/checkml_database
-   Report/checkml_evaluation
-   Report/checkml_privacy
-   Report/repro
+   CheckML/score
+   CheckML/checkml_database
+   CheckML/checkml_evaluation
+   CheckML/checkml_improve
+   CheckML/checkml_privacy
+   CheckML/repro
 
 .. toctree::
    :maxdepth: 2
@@ -98,6 +99,7 @@ Special acknowledgments
    Technical/tests
    Technical/development
    Technical/performance
+   Technical/version_comparison
 
 .. toctree:: 
    :caption: API Reference

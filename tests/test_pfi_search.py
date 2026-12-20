@@ -8,9 +8,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from robert.argument_parser import set_options
-from robert._pfi_search import importance_mode, selection_mode, validation_importance, select_candidate
-from robert._mvl_search import subset_data
+from robert._internal.argument_parser import set_options
+from robert._internal._pfi_search import importance_mode, selection_mode, validation_importance, select_candidate
+from robert._internal._mvl_search import subset_data
 from robert import utils
 
 
@@ -124,7 +124,7 @@ def test_pfi_folds_never_fit_importance_rows(monkeypatch):
         def fit(self,X,y):
             self.seen = X.copy()
             return self
-    import robert._pfi_search as search
+    import robert._internal._pfi_search as search
     monkeypatch.setattr(utils,'load_model',lambda *a,**kw:Estimator())
     monkeypatch.setattr(search,'get_scorer',lambda _:lambda *a:1.)
     calls = []
@@ -139,7 +139,7 @@ def test_pfi_folds_never_fit_importance_rows(monkeypatch):
 
 
 def test_fixed_gp_classifier_restart_trials_are_redundant():
-    from robert._pfi_search import local_parameters
+    from robert._internal._pfi_search import local_parameters
     owner = SimpleNamespace(args=SimpleNamespace(type='clas',seed=0))
     X = np.random.default_rng(42).normal(size=(24,2))
     y = (X[:,0] > 0).astype(int)

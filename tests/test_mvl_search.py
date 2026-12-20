@@ -5,9 +5,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from robert.argument_parser import set_options
+from robert._internal.argument_parser import set_options
 from robert.utils import prepare_sets
-from robert._mvl_search import search, choose_with_tolerance, floating_refine
+from robert._internal._mvl_search import search, choose_with_tolerance, floating_refine
 
 
 @pytest.mark.parametrize('p,budget,error', [(5, 128, 'rmse'), (30, 48, 'rmse'),

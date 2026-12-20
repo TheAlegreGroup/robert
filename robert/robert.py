@@ -25,11 +25,11 @@
 
 import os
 import sys
-from robert._errors import RobertError
+from robert._internal._errors import RobertError
 import shutil
 from pathlib import Path
 import pandas as pd
-from robert._csv import read_csv
+from robert._internal._csv import read_csv
 from robert.curate import curate
 from robert.generate import generate
 from robert.verify import verify
@@ -37,8 +37,8 @@ from robert.predict import predict
 from robert.report import report
 from robert.aqme import aqme
 from robert.checkml import checkml
-from robert.reproducibility import reproducible
-from robert._output import preserve_outputs
+from robert._internal.reproducibility import reproducible
+from robert._internal._output import preserve_outputs
 from robert.utils import (command_line_args,missing_inputs)
 
 

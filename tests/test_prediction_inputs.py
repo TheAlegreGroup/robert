@@ -6,10 +6,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from robert._api_preprocessing import InputEncoder, PredictionInputError
-from robert.argument_parser import set_options
+from robert._internal._api_preprocessing import InputEncoder, PredictionInputError
+from robert._internal.argument_parser import set_options
 from robert.utils import categorical_transform, load_database
-from robert._curate_partition import partition, prepare_columns
+from robert._internal._curate_partition import partition, prepare_columns
 from sklearn.impute import KNNImputer
 
 

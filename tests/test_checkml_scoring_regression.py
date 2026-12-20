@@ -68,12 +68,18 @@ def _legacy_assessment(payload, case_id):
         if variant == 'schema_version':
             continue
         raw = result['raw']
+        # New availability flags are derived only from the frozen pip values.
+        # This adds schema coverage without replacing any reference score.
+        result['score_interpolation_available'] = (
+            result['score_available'] and result['score_interpolation'] is not None)
+        result['score_boundary_available'] = (
+            result['score_available'] and result['model_type'] == 'reg' and result['score_boundary'] is not None)
         raw['flawed_metric'] = 'rmse' if result['model_type'] == 'reg' else 'mcc'
         if result['model_type'] == 'reg':
             # The old JSON stores four times this SD. No new-version value is
             # used to supply an expected metric, score, threshold or warning.
             raw['cv_sd_test'] = raw['cv_4sd'] / 4
-    # Keep the original pip output untouched. Audited diagnostic changes have
+    # Keep the original pip numerical output untouched. Audited diagnostic changes have
     # explicit before/after values and reasons, rather than broad exclusions.
     documented = _read_json(FIXTURES / 'diagnostic_changes.json').get(case_id, {})
     for change in documented.get('changes', []):
@@ -142,7 +148,7 @@ def python_assessment(request, tmp_path_factory):
     return case, folder, saved
 
 
-def test_scores_and_warnings_match_published_223(python_assessment):
+def test_scores_and_warnings_match_published_223(python_assessment, record_property):
     """All totals, 13 subscores, CV/Test diagnostics, warnings and raw metrics."""
     case, _, actual = python_assessment
     provenance = _read_json(FIXTURES / 'provenance.json')
@@ -154,7 +160,22 @@ def test_scores_and_warnings_match_published_223(python_assessment):
     expected = _read_json(FIXTURES / 'expected.json')[case['id']]
     assert expected['No PFI']['robert_version'] == '2.2.3'
     assert expected['No PFI']['score_available'] is True
-    _assert_same(_assessment(actual), _legacy_assessment(expected, case['id']), case['id'])
+    reference = _legacy_assessment(expected, case['id'])
+    summary = {
+        'case': case['id'], 'baseline_version': '2.2.3',
+        'current_version': actual['No PFI']['robert_version'],
+        'baseline': {key: expected['No PFI'][key] for key in ('score_interpolation', 'score_boundary')},
+        'expected': {key: reference['No PFI'][key] for key in ('score_interpolation', 'score_boundary')},
+        'actual': {key: actual['No PFI'][key] for key in ('score_interpolation', 'score_boundary')},
+    }
+    record_property('checkml_score_comparison', json.dumps(summary, allow_nan=False))
+    artifact_root = os.environ.get('ROBERT_CI_SCORE_ARTIFACTS')
+    if artifact_root:
+        artifact = Path(artifact_root) / f"{case['id']}.json"
+        artifact.parent.mkdir(parents=True, exist_ok=True)
+        artifact.write_text(json.dumps(dict(summary=summary, baseline=expected, expected=reference,
+                                           actual=actual), indent=2, allow_nan=False) + '\n', encoding='utf-8')
+    _assert_same(_assessment(actual), reference, case['id'])
 
 
 def test_python_json_matches_full_cli_workflow(python_assessment):
@@ -183,5 +204,7 @@ def test_python_json_matches_full_cli_workflow(python_assessment):
         'models': {'best': {key: value for key, value in cli_json.items() if key != 'schema_version'}}}
     pdf = cli_json['No PFI']['pdf']
     assert pdf and (cli_dir / pdf).read_bytes().startswith(b'%PDF-')
+    assert Path(pdf).name.startswith('CheckML_')
+    assert all(path.name.startswith('CheckML_') for path in cli_dir.glob('*.pdf'))
     assert cli_json['No PFI']['robert_version'] == python_json['No PFI']['robert_version']
     _assert_same(_assessment(python_json), _assessment(cli_json), case['id'])

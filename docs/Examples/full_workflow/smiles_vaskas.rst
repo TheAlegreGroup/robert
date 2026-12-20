@@ -170,10 +170,10 @@ file can be downloaded here: |csv_report_vaska|
 **Following ROBERT workflow**
 
 .. |pdf_report_vaska| image:: ../images/pdf_icon.jpg
-   :target: ../../_static/ROBERT_report_vaska.pdf
+   :target: ../../_static/CheckML_report_vaska.pdf
    :width: 30
 
-A PDF file called **ROBERT_report.pdf** should be created in the folder where ROBERT was executed. The PDF 
+A PDF file called **CheckML_report.pdf** should be created in the folder where ROBERT was executed. The PDF
 file can be visualized here: |pdf_report_vaska|
 
 The PDF report contains all the results of the workflow. In this case, a Random Forest (RF) model (No PFI) and a Neural Network (NN) model (PFI) were the optimal models found from:

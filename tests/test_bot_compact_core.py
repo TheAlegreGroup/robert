@@ -137,7 +137,7 @@ class TestBotEngine(unittest.TestCase):
 
             def generate_answer(self, *args, **kwargs):
                 raise RuntimeError('provider unavailable')
-        result = WorkflowResultSnapshot(kind='ROBERT', status='completed', root_name='run', summary_available=True, stages=(WorkflowStageResult('REPORT', 'completed', source='ROBERT_report.pdf'),), sources=('ROBERT_report.pdf',))
+        result = WorkflowResultSnapshot(kind='ROBERT', status='completed', root_name='run', summary_available=True, stages=(WorkflowStageResult('REPORT', 'completed', source='CheckML_report.pdf'),), sources=('CheckML_report.pdf',))
         snapshot = dataclasses.replace(self.snapshot, workflow_results=result)
         engine = BotEngine(knowledge_base=self.kb, provider_registry={'OpenAI': FailingProvider()})
         answer = engine.answer('Summarize this workflow', snapshot, 'Cloud AI', 'OpenAI', 'test-key', web_search_enabled=False)
@@ -199,7 +199,7 @@ import pytest
 SOURCE_GUIDANCE_DIR = Path(__file__).resolve().parents[1] / 'robert' / 'gui_easyrob' / 'bot' / 'knowledge_sources'
 
 def make_export_sources(tmp_path: Path):
-    from export_bot_docs_knowledge import ExportSources
+    from robert.tools.export_bot_docs_knowledge import ExportSources
     return ExportSources(robert_docs=tmp_path / 'robert-docs', aqme_docs=tmp_path / 'aqme-docs', robert_code=tmp_path / 'robert-code', easyrob_code=tmp_path / 'easyrob-code', aqme_code=tmp_path / 'aqme-code', tutorials=tmp_path / 'tutorials', user_guidance=tmp_path / 'knowledge-sources')
 
 def make_complete_fixture_sources(tmp_path: Path):
@@ -220,12 +220,12 @@ def make_complete_fixture_sources(tmp_path: Path):
 class TestExportBotDocsKnowledge(unittest.TestCase):
 
     def test_clean_text_removes_html_badges_roles_and_local_markers(self):
-        from export_bot_docs_knowledge import clean_text
+        from robert.tools.export_bot_docs_knowledge import clean_text
         raw = '\\n.. image:: badge.svg\\n   :target: https://example.invalid\\n<input type="checkbox">\\n:local:\\n:class: InternalThing\\nUseful user sentence with :doc:`the guide <https://docs.example.org/guide>`.\\n'
         self.assertEqual(clean_text(raw), 'Useful user sentence with the guide <https://docs.example.org/guide>.')
 
     def test_curated_overrides_include_core_result_concepts(self):
-        from export_bot_docs_knowledge import build_curated_overrides
+        from robert.tools.export_bot_docs_knowledge import build_curated_overrides
         chunks = build_curated_overrides()
         chunk_by_id = {str(chunk['id']): chunk for chunk in chunks}
         self.assertIn('robert-r2-overview', chunk_by_id)
@@ -235,7 +235,7 @@ class TestExportBotDocsKnowledge(unittest.TestCase):
 
 @pytest.mark.parametrize('failed_replacement', [2, 3])
 def test_replacement_failure_restores_all_final_and_legacy_files(tmp_path, monkeypatch, failed_replacement):
-    import export_bot_docs_knowledge as exporter
+    import robert.tools.export_bot_docs_knowledge as exporter
     output = tmp_path / 'knowledge'
     output.mkdir()
     original = {'robert_context.json': b'original-robert\\n', 'ui_context.json': b'original-ui\\n'}
@@ -681,14 +681,14 @@ def _complete_robert_tree(root: Path) -> Path:
     _write(root / 'VERIFY' / 'VERIFY_data.dat', 'o flawed: PASSED, RMSE = 0.44, higher than thresholds\\n- sorted: UNCLEAR, RMSE = 0.39, higher than original, but close to fail\\nTime VERIFY: 0.75 seconds\\n')
     _write(root / 'PREDICT' / 'PREDICT_data.dat', 'Summary of results\\n- 5-fold CV : R2 = 0.81, MAE = 0.22, RMSE = 0.30\\n- Test : R2 = 0.74, MAE = 0.28, RMSE = 0.38\\nWARNING! 1 outlier was detected: mol-2\\nTime PREDICT: 1.10 seconds\\n')
     _write(root / 'PREDICT' / 'predictions.csv', 'code_name,y,y_pred,y_pred_sd\\nmol-1,1.2,1.1,0.1\\nmol-2,2.5,2.2,0.3\\n')
-    _write(root / 'ROBERT_report.pdf', '%PDF-1.4 synthetic test file')
+    _write(root / 'CheckML_report.pdf', '%PDF-1.4 synthetic test file')
     return train
 
 def _report_score_tree(root: Path) -> Path:
     train = _write(root / 'train.csv', 'code_name,y,d1\\nmol-1,1.2,3\\n')
     _write(root / 'PREDICT' / 'PREDICT_data.dat', '------- Starting model with all variables (No PFI) -------\\n   -  Test : R2 = 0.96\\n')
     _write(root / 'VERIFY' / 'VERIFY_data.dat', 'VERIFY completed\\n')
-    _write(root / 'ROBERT_report.pdf', '%PDF-1.4')
+    _write(root / 'CheckML_report.pdf', '%PDF-1.4')
     return train
 
 def test_discovers_aqme_outputs_and_descriptor_counts(tmp_path: Path):

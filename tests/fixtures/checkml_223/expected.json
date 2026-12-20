@@ -51,7 +51,7 @@
           "Slightly uneven y distribution (Section C)"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -219,7 +219,7 @@
           "More than 5% of points are outliers, check and explain them (Section E)"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -386,7 +386,7 @@
           "Difficult to extrapolate new predictions in the lower zone (Section B.2)"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -553,7 +553,7 @@
           "Slightly uneven y distribution (Section C)"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -726,7 +726,7 @@
           "Slightly uneven y distribution (Section C)"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -873,7 +873,7 @@
         ],
         "moderate": []
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -971,7 +971,7 @@
           "A simpler logistic regression model performs better (Section B.1), consider trying LOGISTIC with the same descriptors"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -1082,7 +1082,7 @@
           "More than 5% of points are outliers, check and explain them (Section E)"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -1251,7 +1251,7 @@
           "Highly correlated features (Section D)"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -1422,7 +1422,7 @@
           "Response may have two separate groups, classification might fit better (Section C)"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -1590,7 +1590,7 @@
           "Uneven y distribution (Section C)"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -1758,7 +1758,7 @@
           "Potential \"faulty\" outliers (Section E)"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -1905,7 +1905,7 @@
         ],
         "moderate": []
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -2000,7 +2000,7 @@
           "A simpler logistic regression model performs similarly (Section B.1), consider trying LOGISTIC with the same descriptors"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -2093,7 +2093,7 @@
         "severe": [],
         "moderate": []
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -2188,7 +2188,7 @@
         ],
         "moderate": []
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -2283,7 +2283,7 @@
         ],
         "moderate": []
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -2381,7 +2381,7 @@
           "Weak test-set predictions (Section B.3)"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -2479,7 +2479,7 @@
           "A simpler logistic regression model performs better (Section B.1), consider trying LOGISTIC with the same descriptors"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,
@@ -2576,7 +2576,7 @@
           "A simpler logistic regression model performs better (Section B.1), consider trying LOGISTIC with the same descriptors"
         ]
       },
-      "pdf": "ROBERT_report_No_PFI.pdf",
+      "pdf": "CheckML_report_No_PFI.pdf",
       "robert_version": "2.2.3",
       "raw": {
         "rmse_score": 0,

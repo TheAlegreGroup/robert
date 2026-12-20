@@ -6,11 +6,11 @@ from gui_easyrob.main import window as window_module
 
 
 ALL_MODELS_OUTPUT = """\
-o ROBERT_report_GB_PFI.pdf was created successfully in the working directory!
-o ROBERT_report_MVL_No_PFI.pdf was created successfully in the working directory!
-o ROBERT_report_RF_PFI.pdf was created successfully in the working directory!
+o CheckML_report_GB_PFI.pdf was created successfully in the working directory!
+o CheckML_report_MVL_No_PFI.pdf was created successfully in the working directory!
+o CheckML_report_RF_PFI.pdf was created successfully in the working directory!
 o All 8 model PDFs were moved to REPORT_models/
-o ROBERT_report_RF_No_PFI.pdf (best for Interpolation) and ROBERT_report_GB_No_PFI.pdf (best for Boundary robustness) were kept in the working directory
+o CheckML_report_RF_No_PFI.pdf (best for Interpolation) and CheckML_report_GB_No_PFI.pdf (best for Boundary robustness) were kept in the working directory
 """
 
 
@@ -18,9 +18,9 @@ o ROBERT_report_RF_No_PFI.pdf (best for Interpolation) and ROBERT_report_GB_No_P
     ("output", "exit_code", "expected_success"),
     [
         (ALL_MODELS_OUTPUT, 0, True),
-        ("o ROBERT_report_No_PFI.pdf was created successfully in the working directory!", 0, True),
+        ("o CheckML_report_No_PFI.pdf was created successfully in the working directory!", 0, True),
         (ALL_MODELS_OUTPUT, 1, False),
-        ("o ROBERT_report_GB_PFI.pdf was created successfully in the working directory!", 0, False),
+        ("o CheckML_report_GB_PFI.pdf was created successfully in the working directory!", 0, False),
     ],
 )
 def test_report_completion_dialog_requires_finished_report_run(

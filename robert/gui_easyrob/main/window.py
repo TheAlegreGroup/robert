@@ -2332,7 +2332,7 @@ class EasyROB(QMainWindow):
         if catalog is not None and str(catalog.root) == run_dir:
             has_pdfs = bool(catalog.report_paths(self.results_workspace.current_model()))
         else:
-            pdf_pattern = os.path.join(run_dir, "ROBERT_report*.pdf")
+            pdf_pattern = os.path.join(run_dir, "CheckML_report*.pdf")
             has_pdfs = bool(glob.glob(pdf_pattern))
 
         self.results_workspace.set_available("Report", has_pdfs)
@@ -2391,7 +2391,7 @@ class EasyROB(QMainWindow):
             self._result_catalog.models if self._result_catalog.is_all_models else (),
             preferred,
         )
-        retained_reports = tuple(self._result_catalog.root.glob("ROBERT_report_*.pdf"))
+        retained_reports = tuple(self._result_catalog.root.glob("CheckML_report_*.pdf"))
         self.results_workspace.model_selector.setToolTip(
             "Best models shows the single overall-best report kept in the run folder. "
             "Choose a named model to inspect its archived variants."
@@ -3675,9 +3675,9 @@ class EasyROB(QMainWindow):
         # Rename pdf if full workflow or report selected
         wf_predict = self.workflow_selector.currentText()
         if wf_predict == "Full Workflow" or wf_predict == "REPORT":
-            self.rename_existing_pdf("ROBERT_report.pdf", run_dir)
-            self.rename_existing_pdf("ROBERT_report_No_PFI.pdf", run_dir)
-            self.rename_existing_pdf("ROBERT_report_PFI.pdf", run_dir)
+            self.rename_existing_pdf("CheckML_report.pdf", run_dir)
+            self.rename_existing_pdf("CheckML_report_No_PFI.pdf", run_dir)
+            self.rename_existing_pdf("CheckML_report_PFI.pdf", run_dir)
 
         # ==================================================
         # Cache mapped CSVs (TRAIN + TEST)
@@ -4771,7 +4771,7 @@ class EasyROB(QMainWindow):
 
         output_text = self.console_output.toPlainText()
         reports_created = (
-            "ROBERT_report_No_PFI.pdf was created successfully" in output_text
+            "CheckML_report_No_PFI.pdf was created successfully" in output_text
             or re.search(
                 r"\bAll\s+\d+\s+model PDFs were moved to REPORT_models/",
                 output_text,

@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from robert import RobertModel
-from robert._errors import RobertError
+from robert._internal._errors import RobertError
 
 
 @pytest.mark.parametrize('name', ['kfoldd', 'sampl_weight', 'unknown_option'])

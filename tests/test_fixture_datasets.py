@@ -21,8 +21,8 @@ def test_original_seven_reference_payloads_are_unchanged():
 
 
 def test_twenty_datasets_support_the_default_training_pool():
-    from robert._cv import validate_cv
-    from robert.argument_parser import set_options
+    from robert._internal._cv import validate_cv
+    from robert._internal.argument_parser import set_options
     from robert.utils import test_select
     metadata = json.loads((FIXTURES/'cases.json').read_text())['cases']
     assert len(metadata) == 20

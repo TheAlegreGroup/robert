@@ -35,10 +35,10 @@ Parameters
 #    used to analyze and generate ML predictors     #
 #####################################################.
 
-from robert.reproducibility import reproducible
+from robert._internal.reproducibility import reproducible
 import numpy as np
 import json
-from robert._output import staged_output
+from robert._internal._output import staged_output
 
 import os
 import time
@@ -159,7 +159,7 @@ class predict:
                 # each of them independently loading and refitting the same model on the same data
                 fitted_model = load_model(self, model_data['model'], **model_data['params'])
                 fitted_model.fit(Xy_data['X_train_scaled'], Xy_data['y_train'])
-                from robert._evaluation import retention_id, fitted_id
+                from robert._internal._evaluation import retention_id, fitted_id
                 if retention_id(model_data) in self.args._api_retain:
                     self.retained_models[fitted_id(model_data, Xy_data['X_train_scaled'], Xy_data['y_train'])] = {
                         'estimator': fitted_model, 'models': Xy_data.get('_cv_models'),

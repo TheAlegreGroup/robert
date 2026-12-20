@@ -59,17 +59,17 @@ Affect VERIFY and PREDICT
 #          used to evaluate existing models         #
 #####################################################.
 
-from robert.reproducibility import reproducible
-from robert._output import protected_workflow
+from robert._internal.reproducibility import reproducible
+from robert._internal._output import protected_workflow
 
 import os
 import sys
-from robert._errors import RobertError
+from robert._internal._errors import RobertError
 import json
 import shutil
 import time
 import pandas as pd
-from robert._csv import read_csv
+from robert._internal._csv import read_csv
 from pathlib import Path
 from robert.utils import (load_variables, finish_print, load_database, prepare_sets,
     check_clas_problem, resolve_sklearn_estimator, model_adjust_params, _csv_row_numbers_txt,
@@ -163,7 +163,7 @@ class checkml:
         _ = self.clean_eval()
 
         # no --ignore/--discard in CHECKML (see the CheckML publication and
-        # docs/Report/checkml_database.rst): the CSV must contain ONLY the names, target and
+        # docs/CheckML/checkml_database.rst): the CSV must contain ONLY the names, target and
         # descriptors used by the model, so the evaluation (and the CSV shared in the Supporting
         # Information) always matches the model. Only the names column (added by
         # load_variables()), 'Set' and SMILES are excluded, and ROBERT handles them itself
@@ -273,10 +273,11 @@ class checkml:
         attributes of this object and in CHECKML/checkml_results.json (see checkml_results.py)
         '''
 
-        from robert.checkml_results import write
+        from robert._internal.checkml_results import write
         self.results = next(iter(by_model.values()), {})
         main = self.results.get('No PFI') or next(iter(self.results.values()), None)
         for attribute in ('score_interpolation', 'score_boundary', 'score_available',
+                          'score_interpolation_available', 'score_boundary_available',
                           'subscores', 'cv_test', 'warnings', 'pdf'):
             setattr(self, attribute, getattr(main, attribute, None))
         if self.results:

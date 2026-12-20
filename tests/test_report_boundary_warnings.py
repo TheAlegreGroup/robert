@@ -50,7 +50,7 @@ def _summary_columns(renderer, scores, warnings, suffix, pred_type='reg'):
 
 
 def _warning_reference_tables():
-    document = (Path(__file__).resolve().parents[1] / 'docs/Report/score.rst').read_text(encoding='utf-8')
+    document = (Path(__file__).resolve().parents[1] / 'docs/CheckML/score.rst').read_text(encoding='utf-8')
     reference = document.split('   .. tab-item:: List of warnings\n', 1)[1].split('   .. tab-item:: ', 1)[0]
     return reference.split('      .. list-table::')[1:]
 

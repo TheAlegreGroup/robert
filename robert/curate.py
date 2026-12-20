@@ -63,8 +63,8 @@ Parameters
 #####################################################.
 
 import time
-from robert.reproducibility import reproducible
-from robert._output import staged_output
+from robert._internal.reproducibility import reproducible
+from robert._internal._output import staged_output
 
 import os
 import json
@@ -101,7 +101,7 @@ class curate:
         self = check_clas_problem(self,csv_df)
 
         if not self.args.checkml:
-            from robert._curate_partition import partition, prepare_columns
+            from robert._internal._curate_partition import partition, prepare_columns
             # Resolve replicates and freeze membership before fitted transforms.
             if 'Set' not in self.args.ignore:
                 self.args.ignore.append('Set')
@@ -111,6 +111,8 @@ class curate:
             # transform categorical descriptors
             csv_df = categorical_transform(self,csv_df,'curate')
             full_frame = csv_df.copy()
+            from robert._internal._screen_controls import save_pool
+            save_pool(self, full_frame)
             cv_frame = csv_df.loc[csv_df.Set.eq('Training')].copy()
 
             # apply the correlation and/or RFECV/PFI filters
@@ -154,7 +156,7 @@ class curate:
         corr_filter_x/corr_filter_y are enabled.
         '''
 
-        from robert._data_policy import curate_replicates
+        from robert._internal._data_policy import curate_replicates
         return curate_replicates(self, csv_df_dup)
 
 

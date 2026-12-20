@@ -17,8 +17,8 @@ import ast
 import json
 from decimal import Decimal, ROUND_HALF_UP
 from robert.utils import boundary_n_points, deserialize_model_params
-from robert._errors import RobertError
-from robert._metrics import finite_metric
+from robert._internal._errors import RobertError
+from robert._internal._metrics import finite_metric, score_protocol_available, sum_scores
 
 
 title_no_pfi = 'No PFI (standard descriptor filter):'
@@ -508,7 +508,7 @@ def get_col_score(score_info,data_score,suffix,col,spacing):
     # {suffix} in calc_score()) just like the bar/tier label below it (see score_gray_N.jpg in
     # print_score()) - shown as N/A instead of a real-looking number that could be misread as a
     # trustworthy score
-    score_display = score_val if data_score.get(f'score_available_{suffix}', True) else 'N/A'
+    score_display = score_val if score_protocol_available(data_score, suffix) and finite_metric(score_val) else 'N/A'
     score_title = f'''&nbsp;&nbsp;·&nbsp;&nbsp;Score  {score_display}'''
 
     if col == 'interpolation':
@@ -592,7 +592,7 @@ def score_badge_2(self,data_score,suffix,score_val):
     if not finite_metric(score_val):
         return 'N/A', f'{self._posix_uri(self.args.path_icons)}/score_w_2_gray_0.jpg'
     score_val_badge = int(float(Decimal(str(score_val)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)))
-    if not data_score.get(f'score_available_{suffix}', True):
+    if not score_protocol_available(data_score, suffix):
         return 'N/A',f'{self._posix_uri(self.args.path_icons)}/score_w_2_gray_{score_val_badge}.jpg'
     return f'{score_val:.1f} / 2',f'{self._posix_uri(self.args.path_icons)}/score_w_2_{score_val_badge}.jpg'
 
@@ -605,7 +605,7 @@ def score_badge_1(self, data_score, suffix, score_val):
     bar_value = score_val * 2
     bar_badge = int(float(Decimal(str(bar_value)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)))
     icon_dir = self._posix_uri(self.args.path_icons)
-    if not data_score.get(f'score_available_{suffix}', True):
+    if not score_protocol_available(data_score, suffix):
         return 'N/A', f'{icon_dir}/score_w_2_gray_{bar_badge}.jpg'
     return f'{score_val:.1f} / 1', f'{icon_dir}/score_w_2_{bar_badge}.jpg'
 
@@ -614,7 +614,7 @@ SCORE_INFO_SCHEME = 'checkml-info:'
 
 # Scoring criteria shown in the "i" icons of Section B. They must match the equations used to
 # calculate the scores (score_rmse_mcc(), calc_penalty_r2(), score_overfit(),
-# score_mcc_difference()...) and the tables of docs/Report/score.rst
+# score_mcc_difference()...) and the tables of docs/CheckML/score.rst
 SCALED_RMSE_INFO = 'Reward - scaled RMSE: +2 if ≤ 10%, +1 at 20%, 0 if ≥ 30% (linear).'
 R2_PENALTY_INFO = 'Penalty - {metric}: 0 if ≥ 0.8, -1 at 0.6, -2 if ≤ 0.4 (linear).'
 MCC_INFO = 'Reward - MCC: +2 if ≥ 0.6, +1 at 0.3, 0 if ≤ 0 (linear).'
@@ -625,8 +625,8 @@ NO_PENALTY_INFO = 'No additional penalty; the reward is the final score.'
 
 # CheckML score documentation. Every tab of the page has a direct link (#slug of the tab
 # label, see docs/_static/tab_links.js), used to send each report item to its own tab.
-# If a tab label changes in docs/Report/score.rst, its slug here has to change too.
-SCORE_DOCS_URL = 'https://robert.readthedocs.io/en/latest/Report/score.html'
+# If a tab label changes in docs/CheckML/score.rst, its slug here has to change too.
+SCORE_DOCS_URL = 'https://robert.readthedocs.io/en/latest/CheckML/score.html'
 SCORE_DOCS_TABS = {
     'warnings': 'list-of-warnings',
     'cv_test_split': 'cv-test-split-diagnostic',
@@ -725,7 +725,9 @@ def adv_flawed(suffix,data_score,spacing,pred_type):
 
     score_flawed = data_score.get(f'flawed_mod_score_{suffix}', 0)
 
-    if data_score.get(f'flawed_zero_mcc_{suffix}', False):
+    if not finite_metric(score_flawed):
+        flaw_result = 'Not available: a required flawed-model test metric is undefined.'
+    elif data_score.get(f'flawed_zero_mcc_{suffix}', False):
         flaw_result = ('CV MCC is 0: a -2 penalty is applied to every applicable flawed-model '
                        'test, regardless of its result.')
     elif score_flawed == 0:
@@ -748,8 +750,9 @@ def adv_flawed(suffix,data_score,spacing,pred_type):
                            '<br>0 if ≥ 45%, -1 at 30%, -2 if ≤ 15% (linear).'
                            '<br>Final score = sum of the applicable penalties; no rewards.'
                            '<br>N/A tests are omitted.' + zero_rule)
+    score_label = f'{score_flawed:.1f} / 0' if finite_metric(score_flawed) and score_protocol_available(data_score, suffix) else 'N/A'
     column = f"""
-    <p style="text-align: justify; margin-top: 0px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('1. Model vs "flawed" models','flawed')}</span> &nbsp;({score_flawed:.1f} / 0) {info}</p>
+    <p style="text-align: justify; margin-top: 0px; margin-bottom: 0px;">{spacing}<span style="font-weight:bold;">{docs_heading('1. Model vs "flawed" models','flawed')}</span> &nbsp;({score_label}) {info}</p>
     {score_adv_flawed}{flaw_result}</p>
     """
 
@@ -1356,14 +1359,25 @@ def calc_score(dat_files,suffix,pred_type,data_score):
         data_score[f'interp_score_{suffix}'] = interp_score
         data_score[f'extrap_score_{suffix}'] = extrap_score
 
+    protocol_available = data_score.get(f'score_available_{suffix}', True)
+    data_score[f'score_protocol_available_{suffix}'] = protocol_available
     invalid = _unavailable_metrics(data_score, suffix)
     if invalid:
-        data_score[f'score_unavailable_reason_{suffix}'] = (
-            data_score.get(f'score_unavailable_reason_{suffix}') or 'nonfinite_metrics')
-        data_score[f'score_available_{suffix}'] = False
         data_score[f'unavailable_metrics_{suffix}'] = invalid
-        data_score[f'interp_score_{suffix}'] = None
-        data_score[f'extrap_score_{suffix}'] = None
+    # Arithmetic already propagates undefined components to their own totals.
+    # Do not let an unrelated diagnostic or another score's NaN erase siblings.
+    for key in ('interp_score', 'extrap_score'):
+        if not finite_metric(data_score.get(f'{key}_{suffix}')):
+            data_score[f'{key}_{suffix}'] = None
+    if pred_type == 'reg':
+        for side in ('high', 'low'):
+            data_score[f'boundary_{side}_score_{suffix}'] = sum_scores(data_score, suffix, (
+                f'sorted_cv_{side}_score', f'spearman_score_{side}', f'degradation_score_{side}'))
+    complete = (finite_metric(data_score[f'interp_score_{suffix}']) and
+                (pred_type != 'reg' or finite_metric(data_score[f'extrap_score_{suffix}'])))
+    data_score[f'score_available_{suffix}'] = protocol_available and complete
+    if protocol_available and not complete:
+        data_score[f'score_unavailable_reason_{suffix}'] = 'nonfinite_metrics'
     return data_score
     
 
@@ -2255,7 +2269,7 @@ def repro_info(modules,model_suffix=''):
     return version_n_date, citation_main, citation_second, command_line, python_version, total_time, dat_files
 
 
-def make_report(report_html, HTML, pdf_name='ROBERT_report.pdf'):
+def make_report(report_html, HTML, pdf_name='CheckML_report.pdf'):
     """
     Generate a css file that will be used to make the PDF file
     """
@@ -2306,8 +2320,8 @@ def css_content(csv_name,robert_version,eval_only=False):
     """
     Obtain ROBERT version and CSV name to use it on top of the PDF report. eval_only=True
     (CHECKML reports, scoring a model the user already chose) shows "CheckML Report" in the
-    top-left running header instead of "ROBERT Report", matching the CheckML logo used in
-    print_header() for the same reports.
+    top-left running header instead of "ROBERT Report" to identify the evaluation route.
+    Both routes use the CheckML logo in print_header().
     """
 
     report_title = 'CheckML Report' if eval_only else 'ROBERT Report'

@@ -401,7 +401,7 @@ def easyrob_window(qtbot, qapp, monkeypatch):
     monkeypatch.setattr(window, "check_aqme_workflow", lambda *args, **kwargs: None)
 
     # all_models is checked by default (matches the CLI default), but these tests assert
-    # against the generic ROBERT_report_No_PFI.pdf/PFI.pdf filenames, not the per-model ones
+    # against the generic CheckML_report_No_PFI.pdf/PFI.pdf filenames, not the per-model ones
     # all_models produces - unchecked here so existing scenarios keep testing what they tested
     window.all_models_toggle.setChecked(False)
 
@@ -844,7 +844,7 @@ def test_check_for_pdfs_and_images_runs_with_existing_outputs(easyrob_window, tm
     csv_path = tmp_path / "input.csv"
     csv_path.write_text("a,b\n1,2\n", encoding="utf-8")
 
-    monkeypatch_glob_path = str(tmp_path / "ROBERT_report.pdf")
+    monkeypatch_glob_path = str(tmp_path / "CheckML_report.pdf")
     original_image_folders = easyrob_window.image_folders
     easyrob_window.image_folders = ["PREDICT"]
     (tmp_path / "PREDICT").mkdir()
@@ -1201,17 +1201,17 @@ def test_predictions_dashboard_releases_splitter_space_on_every_collapse(monkeyp
 
 def test_rename_existing_pdf_preserves_report_variant(tmp_path):
     """Existing PFI and No PFI reports get independent numbered archives."""
-    for name in ("ROBERT_report.pdf", "ROBERT_report_No_PFI.pdf", "ROBERT_report_PFI.pdf"):
+    for name in ("CheckML_report.pdf", "CheckML_report_No_PFI.pdf", "CheckML_report_PFI.pdf"):
         (tmp_path / name).write_text(name, encoding="utf-8")
-    (tmp_path / "ROBERT_report_No_PFI_1.pdf").write_text("older", encoding="utf-8")
+    (tmp_path / "CheckML_report_No_PFI_1.pdf").write_text("older", encoding="utf-8")
 
-    for name in ("ROBERT_report.pdf", "ROBERT_report_No_PFI.pdf", "ROBERT_report_PFI.pdf"):
+    for name in ("CheckML_report.pdf", "CheckML_report_No_PFI.pdf", "CheckML_report_PFI.pdf"):
         EasyROB.rename_existing_pdf(None, name, str(tmp_path))
 
-    assert (tmp_path / "ROBERT_report_1.pdf").read_text(encoding="utf-8") == "ROBERT_report.pdf"
-    assert (tmp_path / "ROBERT_report_No_PFI_1.pdf").read_text(encoding="utf-8") == "older"
-    assert (tmp_path / "ROBERT_report_No_PFI_2.pdf").read_text(encoding="utf-8") == "ROBERT_report_No_PFI.pdf"
-    assert (tmp_path / "ROBERT_report_PFI_1.pdf").read_text(encoding="utf-8") == "ROBERT_report_PFI.pdf"
+    assert (tmp_path / "CheckML_report_1.pdf").read_text(encoding="utf-8") == "CheckML_report.pdf"
+    assert (tmp_path / "CheckML_report_No_PFI_1.pdf").read_text(encoding="utf-8") == "older"
+    assert (tmp_path / "CheckML_report_No_PFI_2.pdf").read_text(encoding="utf-8") == "CheckML_report_No_PFI.pdf"
+    assert (tmp_path / "CheckML_report_PFI_1.pdf").read_text(encoding="utf-8") == "CheckML_report_PFI.pdf"
 
 
 @pytest.mark.parametrize(
@@ -1294,7 +1294,7 @@ def test_results_tab_detects_and_refreshes_pdf_tabs(tmp_path, monkeypatch):
 
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    first_pdf = run_dir / "ROBERT_report.pdf"
+    first_pdf = run_dir / "CheckML_report.pdf"
     first_pdf.write_text("pdf", encoding="utf-8")
 
     tab = results_module.ResultsTab(None, str(run_dir / "input.csv"))
@@ -1304,7 +1304,7 @@ def test_results_tab_detects_and_refreshes_pdf_tabs(tmp_path, monkeypatch):
 
     second_dir = tmp_path / "run2"
     second_dir.mkdir()
-    second_pdf = second_dir / "ROBERT_report_2.pdf"
+    second_pdf = second_dir / "CheckML_report_2.pdf"
     second_pdf.write_text("pdf", encoding="utf-8")
 
     tab.refresh_with_new_path(str(second_dir / "other.csv"))
@@ -1557,7 +1557,7 @@ def test_results_clear_pdf_tabs_removes_placeholders(tmp_path, monkeypatch):
 
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    pdf_path = run_dir / "ROBERT_report.pdf"
+    pdf_path = run_dir / "CheckML_report.pdf"
     pdf_path.write_text("pdf", encoding="utf-8")
 
     tab = results_module.ResultsTab(None, str(run_dir / "input.csv"))
@@ -1577,7 +1577,7 @@ def test_results_maybe_materialize_tab_builds_viewer(monkeypatch, tmp_path):
 
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    pdf_path = run_dir / "ROBERT_report.pdf"
+    pdf_path = run_dir / "CheckML_report.pdf"
     tab = results_module.ResultsTab(None, str(run_dir / "input.csv"))
     pdf_path.write_text("pdf", encoding="utf-8")
     tab.clear_pdf_tabs()
@@ -1602,7 +1602,7 @@ def test_results_index_of_title_returns_expected_index(tmp_path, monkeypatch):
 
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    pdf_path = run_dir / "ROBERT_report.pdf"
+    pdf_path = run_dir / "CheckML_report.pdf"
     pdf_path.write_text("pdf", encoding="utf-8")
 
     tab = results_module.ResultsTab(None, str(run_dir / "input.csv"))
@@ -1681,7 +1681,7 @@ def test_full_user_workflow_end_to_end(
 
     - existing_dirs_stop:
         * Assumes a previous full regression run has already created
-          CURATE/GENERATE/PREDICT/VERIFY and ROBERT_report.pdf in test_output_dir.
+          CURATE/GENERATE/PREDICT/VERIFY and CheckML_report.pdf in test_output_dir.
         * Re-runs ROBERT with the same CSV in the same folder.
         * Auto-answers "Yes" to the "existing folders from a previous run" popup.
         * Waits until the workflow starts.
@@ -1916,7 +1916,7 @@ def test_full_user_workflow_end_to_end(
 
     output_dir = Path(window.file_path).parent
     expected_dirs = ["PREDICT", "VERIFY", "CURATE", "GENERATE"]
-    report_pdf = output_dir / "ROBERT_report_No_PFI.pdf"
+    report_pdf = output_dir / "CheckML_report_No_PFI.pdf"
 
     if test_scenario == "aqme_regression":
         print("[SETUP] Cleaning existing ROBERT folders for aqme_regression...")
@@ -2409,7 +2409,7 @@ def test_checkml_tab_custom_sklearn_model_and_user_split(easyrob_window, qtbot, 
         assert "- Training points: 22" in predict_content
         assert "- Test points: 15" in predict_content
 
-        assert (work_dir / "ROBERT_report_No_PFI.pdf").is_file()
+        assert (work_dir / "CheckML_report_No_PFI.pdf").is_file()
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -2419,7 +2419,7 @@ def test_checkml_success_message_points_to_results_tab(easyrob_window, monkeypat
     calls = install_message_box_stubs(monkeypatch)
     tab = easyrob_window.checkml_tab
     tab.csv_path = str(tmp_path / "input.csv")
-    (tmp_path / "ROBERT_report_No_PFI.pdf").touch()
+    (tmp_path / "CheckML_report_No_PFI.pdf").touch()
     monkeypatch.setattr(tab, "_refresh_sibling_tabs", lambda: None)
 
     tab._on_process_finished(0)
@@ -2521,7 +2521,7 @@ def test_full_workflow_advances_only_on_completion_markers():
     assert progress.statuses() == ("done", "done", "done", "active", "pending")
     progress.observe("o  Starting REPORT module")
     assert progress.statuses() == ("done", "done", "done", "done", "active")
-    progress.observe("o  ROBERT_report_No_PFI.pdf was created successfully")
+    progress.observe("o  CheckML_report_No_PFI.pdf was created successfully")
     assert progress.statuses()[-1] == "active"
     progress.finish(0, report_created=True)
     assert progress.statuses() == ("done",) * 5

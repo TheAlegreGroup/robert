@@ -17,21 +17,21 @@ import pandas as pd
 from sklearn.base import BaseEstimator, clone
 from sklearn.dummy import DummyClassifier
 from sklearn.metrics import r2_score
-from robert._cv import make_cv, validate_cv
+from robert._internal._cv import make_cv, validate_cv
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.utils import ClassifierTags, RegressorTags
 from sklearn.utils.validation import check_is_fitted
 
-from robert._api_preprocessing import DescriptorSelector, validate_frame
-from robert.argument_parser import set_options, var_dict
+from robert._internal._api_preprocessing import DescriptorSelector, validate_frame
+from robert._internal.argument_parser import set_options, var_dict
 from robert.curate import curate
 from robert.generate import generate
 from robert.predict import predict as predict_module
 from robert.report import report as report_module
-from robert.reproducibility import reproducible
-from robert._output import protected_workflow
-from robert._api_execution import run_discovery as _run_discovery
+from robert._internal.reproducibility import reproducible
+from robert._internal._output import protected_workflow
+from robert._internal._api_execution import run_discovery as _run_discovery
 from robert.utils import _apply_full_refit_split_conformal, load_model, load_params
 from robert.verify import verify
 
@@ -153,8 +153,8 @@ class RobertModel(BaseEstimator):
     def _validate_options(self):
         if self.problem_type not in ('reg', 'clas'):
             raise ValueError("problem_type must be 'reg' or 'clas'.")
-        from robert._parallel import validate_workers
-        from robert._presentation import validate_presentation
+        from robert._internal._parallel import validate_workers
+        from robert._internal._presentation import validate_presentation
         validate_workers(self._rob_kwargs.get('ml_workers', var_dict['ml_workers']))
         validate_presentation(set_options(self._rob_kwargs))
         if self.run_report and self._rob_kwargs.get('output_mode') == 'scores':
@@ -403,7 +403,7 @@ class RobertModel(BaseEstimator):
         # categories absent from CURATE's fitted mapping.
         selector = DescriptorSelector(tuple(self.X_columns_)).fit(selected)
         self.preprocessor_ = Pipeline([('encode', encoder), ('select', selector), ('scale', scaler)])
-        from robert._evaluation import fitted_id
+        from robert._internal._evaluation import fitted_id
         retained = (retained_models or {}).get(fitted_id(model_data, self._training_X_, self._training_y_))
         if retained is None:
             self.estimator_ = load_model(adapter, model_data['model'], **copy.deepcopy(model_data['params']))

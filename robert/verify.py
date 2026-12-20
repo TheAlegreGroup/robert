@@ -21,9 +21,9 @@ Parameters
 #           used for ML model analysis              #
 #####################################################.
 
-from robert.reproducibility import reproducible
+from robert._internal.reproducibility import reproducible
 from pathlib import Path
-from robert._output import staged_output
+from robert._internal._output import staged_output
 
 import os
 import time
@@ -236,7 +236,7 @@ class verify:
                 # plot a bar graph with the results (kept with its title - the report crops
                 # the title out via a precisely-measured container height, see report.py's
                 # verify_height - but the saved PNG itself keeps the full title)
-                from robert._presentation import figures_enabled
+                from robert._internal._presentation import figures_enabled
                 print_ver = (plot_metrics(model_data,suffix_title,verify_metrics,verify_results,
                                          destination=self.args.destination)
                              if figures_enabled(self) else '')

@@ -138,7 +138,7 @@ class ResultsTab(QWidget):
     def check_for_pdfs(self):
         """Checks for new PDFs and updates the UI dynamically (fast path: sync glob)."""
         if self.report_paths is None:
-            pdf_pattern = os.path.join(self.base_path, "ROBERT_report*.pdf")
+            pdf_pattern = os.path.join(self.base_path, "CheckML_report*.pdf")
             pdf_files = sorted(glob.glob(pdf_pattern))
         else:
             pdf_files = [str(path) for path in self.report_paths if os.path.isfile(path)]

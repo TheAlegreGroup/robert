@@ -11,8 +11,8 @@ import pytest
 from sklearn.gaussian_process.kernels import RBF, WhiteKernel
 from sklearn.tree import DecisionTreeRegressor
 
-from robert._errors import RobertError
-from robert.argument_parser import set_options
+from robert._internal._errors import RobertError
+from robert._internal.argument_parser import set_options
 from robert.checkml import checkml
 from robert.utils import deserialize_model_params, load_params, serialize_model_params
 

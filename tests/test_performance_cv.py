@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from robert import utils
-from robert._parallel import execution_scope
+from robert._internal._parallel import execution_scope
 
 
 @pytest.mark.parametrize('classes', [None, 2, 3])

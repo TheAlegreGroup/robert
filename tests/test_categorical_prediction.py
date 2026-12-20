@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from robert._api_preprocessing import InputEncoder
+from robert._internal._api_preprocessing import InputEncoder
 from robert.utils import categorical_transform, external_input_encoder, load_input_encoder
 
 
