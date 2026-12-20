@@ -48,6 +48,10 @@ htmlcov/
 .coverage
 .coverage.*
 .cache
+# Completed local benchmark bundles and conversation-review output
+/checkml-benchmark*/
+/checkml-benchmark*.zip
+/benchmark_results/
 nosetests.xml
 coverage.xml
 *.cover

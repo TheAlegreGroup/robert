@@ -268,6 +268,11 @@ class InteractivePredictions(QWidget):
                     self.run_dir / "GENERATE" / "All_models" / suffix
                     / model / f"{metadata_name}.csv"
                 )
+            if not metadata.is_file():
+                metadata = (
+                    self.run_dir / "GENERATE" / "Assessed_models" / suffix
+                    / model / f"{metadata_name}.csv"
+                )
             if metadata.is_file():
                 model_info = pd.read_csv(metadata).iloc[0]
                 self.seed = int(model_info["seed"])

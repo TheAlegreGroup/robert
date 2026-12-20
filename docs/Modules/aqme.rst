@@ -43,6 +43,8 @@ Then, the AQME program is run again to generate more than 200 RDKit and xTB Bolt
 
 A CSV file called **AQME-ROBERT_CSV_NAME.csv** is created in the folder where the command line was executed. Afterwards, ROBERT uses this new CSV file to start a full workflow.
 
+Descriptor results are matched to the input molecules by ``code_name`` for each SMILES column, preserving input row order. Duplicate or unexpected output identifiers stop the workflow. Missing calculations are reported and their rows are retained; descriptors can be reused from another entry with the same SMILES and calculation options, while unavailable values remain missing. A failed AQME subprocess stops the workflow before its output is used.
+
 Example
 +++++++
 

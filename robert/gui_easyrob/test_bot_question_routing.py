@@ -236,7 +236,7 @@ def test_groq_routes_questions_with_a_report_loaded(question, context):
         result_model="Best models",
         result_models=("RF",),
         result_selected_variants=(("No_PFI", "RF"),),
-        result_root_reports=("ROBERT_report_No_PFI.pdf",),
+        result_root_reports=("CheckML_report_No_PFI.pdf",),
         disabled_tabs=("Predictions",),
         popup_active=True,
         popup_text="Select a target column before running.",

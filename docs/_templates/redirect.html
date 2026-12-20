@@ -6,6 +6,9 @@
     <meta http-equiv="refresh" content="0; url={{ redirect_target | e }}">
     <meta name="robots" content="noindex">
     <link rel="canonical" href="{{ redirect_target | e }}">
+    <script>
+      window.location.replace({{ redirect_target | tojson }} + window.location.search + window.location.hash);
+    </script>
     <title>Page moved</title>
   </head>
   <body>

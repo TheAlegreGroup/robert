@@ -550,10 +550,10 @@ def build_gui_snapshot(window: Any) -> GuiSnapshot:
         if same_run:
             try:
                 result_root_reports = tuple(sorted(
-                    path.name for path in Path(catalog.root).glob("ROBERT_report_*.pdf") if path.is_file()
+                    path.name for path in Path(catalog.root).glob("CheckML_report_*.pdf") if path.is_file()
                 ))
                 result_archived_report_count = sum(
-                    1 for path in (Path(catalog.root) / "REPORT_models").glob("ROBERT_report_*.pdf")
+                    1 for path in (Path(catalog.root) / "REPORT_models").glob("CheckML_report_*.pdf")
                     if path.is_file()
                 )
             except OSError:

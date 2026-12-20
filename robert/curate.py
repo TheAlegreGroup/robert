@@ -63,7 +63,8 @@ Parameters
 #####################################################.
 
 import time
-from robert.reproducibility import reproducible
+from robert._internal.reproducibility import reproducible
+from robert._internal._output import staged_output
 
 import os
 import json
@@ -83,12 +84,15 @@ class curate:
     """
 
     @reproducible
+    @staged_output('curate')
     def __init__(self, **kwargs):
 
         start_time = time.time()
 
         # load default and user-specified variables
         self.args = load_variables(kwargs, "curate")
+        if self.args.mvl_curation not in ('standard', 'light'):
+            raise ValueError('mvl_curation must be standard or light.')
 
         # load database, discard user-defined descriptors and perform data checks
         csv_df,_,_ = load_database(self,self.args.csv_name,"curate")
@@ -97,15 +101,23 @@ class curate:
         self = check_clas_problem(self,csv_df)
 
         if not self.args.checkml:
+            from robert._internal._curate_partition import partition, prepare_columns
+            # Resolve replicates and freeze membership before fitted transforms.
+            if 'Set' not in self.args.ignore:
+                self.args.ignore.append('Set')
+            csv_df = self.dup_filter(csv_df)
+            csv_df = prepare_columns(self, partition(self, csv_df))
+            self._curate_training_mask = csv_df['Set'].eq('Training')
             # transform categorical descriptors
             csv_df = categorical_transform(self,csv_df,'curate')
-
-            # apply duplicate filters (i.e., duplication of datapoints or descriptors)
-            csv_df = self.dup_filter(csv_df)
+            full_frame = csv_df.copy()
+            from robert._internal._screen_controls import save_pool
+            save_pool(self, full_frame)
+            cv_frame = csv_df.loc[csv_df.Set.eq('Training')].copy()
 
             # apply the correlation and/or RFECV/PFI filters
             if self.args.corr_filter_x or self.args.corr_filter_y or self.args.rfecv_filter:
-                csv_df_result = correlation_filter(self,csv_df)
+                csv_df_result = correlation_filter(self,cv_frame)
                 # Check if result is a tuple (model-specific CSVs) or single dataframe
                 if isinstance(csv_df_result, tuple):
                     csv_df, csv_df_per_model = csv_df_result
@@ -114,6 +126,13 @@ class curate:
                     csv_df_per_model = None
             else:
                 csv_df_per_model = None
+                csv_df = cv_frame
+
+            # Select columns using CV rows; apply the same mask to held-out rows.
+            csv_df = full_frame.loc[:, csv_df.columns].copy()
+            if csv_df_per_model is not None:
+                csv_df_per_model = {model: full_frame.loc[:, frame.columns].copy()
+                                    for model, frame in csv_df_per_model.items()}
             
             # save the curated CSVs (one per model if RFECV is applied)
             if csv_df_per_model is not None:
@@ -122,7 +141,9 @@ class curate:
                 _ = self.save_curate(csv_df)
 
         # create Pearson heatmap (use the general filtered dataframe)
-        _ = pearson_map(self,csv_df,'curate')
+        pearson_frame = (csv_df.loc[csv_df.Set.eq('Training')]
+                         if 'Set' in csv_df and not self.args.checkml else csv_df)
+        _ = pearson_map(self,pearson_frame,'curate')
 
         # finish the printing of the CURATE info file
         _ = finish_print(self,start_time,'CURATE')
@@ -135,25 +156,8 @@ class curate:
         corr_filter_x/corr_filter_y are enabled.
         '''
 
-        txt_dup = f'\no  Duplication filters activated'
-        txt_dup += f'\n   Excluded datapoints:'
-
-        # remove duplicated entries (by position, so it also works when the index of the
-        # dataframe isn't 0..n-1, i.e. after rows were removed in load_database())
-        duplicated = csv_df_dup.duplicated().to_numpy()
-        datapoint_drop = [i for i,is_dup in enumerate(duplicated) if is_dup]
-        for datapoint in datapoint_drop:
-            txt_dup += f'\n   - Datapoint number {datapoint}'
-
-        if len(datapoint_drop) == 0:
-            txt_dup += f'\n   -  No datapoints were removed'
-
-        csv_df_dup = csv_df_dup[~duplicated]
-
-        csv_df_dup = csv_df_dup.reset_index(drop=True)
-        self.args.log.write(txt_dup)
-
-        return csv_df_dup
+        from robert._internal._data_policy import curate_replicates
+        return curate_replicates(self, csv_df_dup)
 
 
     def save_curate(self,csv_df):
@@ -209,6 +213,8 @@ class curate:
         options_df['ignore'] = [self.args.ignore]
         options_df['names'] = [self.args.names]
         options_df['csv_name'] = [csv_curate_name_general]
+        for key in ('group_column', 'smiles_column', 'time_column', 'split', 'test_set'):
+            options_df[key] = [getattr(self.args, key)]
         
         # Save class label mapping if it exists (for classification with string labels)
         if hasattr(self.args, 'class_mapping_reverse'):
@@ -218,3 +224,6 @@ class curate:
             options_df['class_1_label'] = [self.args.class_1_label]
         
         _ = options_df.to_csv(f'{options_name}', index=None, header=True)
+        # Retain exactly the transformations used above for CLI and API prediction.
+        import joblib
+        joblib.dump(self.input_encoder_, self.args.destination / 'input_encoder.joblib')

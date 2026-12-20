@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import glob
+import json
 import pytest
 import shutil
 import subprocess
@@ -59,18 +60,15 @@ def _section_b_scores(report_text):
 def _regenerate_report_and_check(test_job, path_main):
     """
     Deletes the PDF/debug report artifacts the subprocess run above already left behind and
-    regenerates them by calling report() directly, in-process - a subprocess isn't visible to
-    coverage tools, so this is what actually exercises report.py/report_utils.py for coverage,
-    while reusing the CURATE/GENERATE/VERIFY/PREDICT folders the subprocess run already built
-    (no need to rebuild the whole pipeline a second time just to test report() - this replaces
-    the old, separate test_8report.py, which did exactly that from scratch for the same two
-    datasets/configs already covered here by full_workflow/full_clas)
+    regenerates them by calling report() directly, in-process, to retain the standalone
+    Python REPORT protocol alongside CLI execution. Reuse the actual scientific artifacts
+    produced by the workflow (the former test_8report.py assessed the same two datasets).
     """
     from robert.report import report
 
     for report_file in [
-        "ROBERT_report_No_PFI.pdf",
-        "ROBERT_report_PFI.pdf",
+        "CheckML_report_No_PFI.pdf",
+        "CheckML_report_PFI.pdf",
         "report_debug_No_PFI.txt",
         "report_debug_PFI.txt",
     ]:
@@ -83,8 +81,8 @@ def _regenerate_report_and_check(test_job, path_main):
     # match or REPORT would look for per-model VERIFY_{model}_data.dat files that don't exist
     report(debug_report=True, all_models=False)
 
-    assert os.path.exists(os.path.join(path_main, "ROBERT_report_No_PFI.pdf"))
-    assert os.path.exists(os.path.join(path_main, "ROBERT_report_PFI.pdf"))
+    assert os.path.exists(os.path.join(path_main, "CheckML_report_No_PFI.pdf"))
+    assert os.path.exists(os.path.join(path_main, "CheckML_report_PFI.pdf"))
 
     with open(os.path.join(path_main, "report_debug_No_PFI.txt"), "r", encoding="utf-8") as f:
         debug_lines = f.readlines()
@@ -94,7 +92,7 @@ def _regenerate_report_and_check(test_job, path_main):
 
     # score images ("report/score_N.jpg") are the Interpolation/Boundary robustness score bars
     # in Section A - classification only ever gets one (Interpolation), since Boundary
-    # robustness isn't defined for it (see docs/Report/score.rst); the right-hand column shows
+    # robustness isn't defined for it (see docs/CheckML/score.rst); the right-hand column shows
     # a short "disabled" note instead (see print_score() in report.py) rather than being left
     # empty or stretching Interpolation to full width
     score_imgs = [line for line in debug_lines if "report/score_" in line and "report/score_w" not in line]
@@ -171,8 +169,8 @@ def test_AQME(test_job, aqme_workspace):
         "--debug_report",
         "True",
         # all_models defaults to True now (see the design discussion in generate.py) - these
-        # tests assert against the generic ROBERT_report_No_PFI.pdf/PFI.pdf filenames, not the
-        # per-model ones all_models produces (ROBERT_report_RF_No_PFI.pdf, ...), so it's
+        # tests assert against the generic CheckML_report_No_PFI.pdf/PFI.pdf filenames, not the
+        # per-model ones all_models produces (CheckML_report_RF_No_PFI.pdf, ...), so it's
         # pinned to the old single-best-model behavior
         "--all_models",
         "False",
@@ -219,9 +217,9 @@ def test_AQME(test_job, aqme_workspace):
     )
 
     # check that all the plots, CSV and DAT files are created
-    # find ROBERT_report_No_PFI.pdf and ROBERT_report_PFI.pdf
-    assert os.path.exists(f"{path_main}/ROBERT_report_No_PFI.pdf")
-    assert os.path.exists(f"{path_main}/ROBERT_report_PFI.pdf")
+    # find CheckML_report_No_PFI.pdf and CheckML_report_PFI.pdf
+    assert os.path.exists(f"{path_main}/CheckML_report_No_PFI.pdf")
+    assert os.path.exists(f"{path_main}/CheckML_report_PFI.pdf")
 
     # CURATE folder
     if (
@@ -229,7 +227,22 @@ def test_AQME(test_job, aqme_workspace):
     ):  # in AQME, there are too many descriptors so the Pearson heatmap doesn't show
         assert len(glob.glob(f"{path_main}/CURATE/*.png")) == 1
     assert len(glob.glob(f"{path_main}/CURATE/*.dat")) == 1
-    assert len(glob.glob(f"{path_main}/CURATE/*.csv")) == 3
+    # Keep the original three modeling CSV checks separate from the replicate
+    # audit and the newly exported regression screening pool.
+    curate_csvs = [path for path in glob.glob(f"{path_main}/CURATE/*.csv")
+                   if Path(path).name not in {"replicates.csv", "screening_pool.csv"}]
+    assert len(curate_csvs) == 3
+    if test_job not in ["full_clas", "full_clas_test"]:
+        pool = pd.read_csv(Path(path_main) / "CURATE/screening_pool.csv")
+        info = json.loads((Path(path_main) / "CURATE/screening_pool.json").read_text(encoding="utf-8"))
+        assert info["protocol"] == "screening_pool_v1"
+        assert pool[info["names"]].is_unique
+        curated = pd.read_csv(next((Path(path_main) / "CURATE").glob("*_CURATE.csv")))
+        # Additional candidates must reuse the curated observations, targets,
+        # descriptors and saved test membership without changing their values.
+        # CURATE sorts rows, so compare observations by their stable identifiers.
+        aligned_pool = pool.set_index(info["names"], drop=False).loc[curated[info["names"]]].reset_index(drop=True)
+        pd.testing.assert_frame_equal(aligned_pool.loc[:, curated.columns], curated)
 
     # GENERATE folder
     folders_gen = ["No_PFI", "PFI"]
@@ -313,7 +326,7 @@ def test_AQME(test_job, aqme_workspace):
         for descp in descps_2smiles:
             assert descp in db_aqme.columns
 
-    # find important parts in ROBERT_report
+    # find important parts in CheckML_report
     outfile = open(f"{path_main}/report_debug_No_PFI.txt", "r")
     outlines = outfile.readlines()
     outfile.close()
@@ -381,7 +394,7 @@ def test_AQME(test_job, aqme_workspace):
                 score_boundary.append(line.split("Boundary robustness&")[1].split()[1][0:3])
             if "Model = RF" in line:
                 ml_model_count += 1
-            if "Proportion CV:test = 81:19" in line:
+            if "CV:test = 81:19" in line:
                 partition_count += 1
             # "Points = 37 (CV: 30, test: 7)&nbsp;&nbsp;·&nbsp;&nbsp;Descript. = 11" - appends the
             # CV (train+validation) points and the number of descriptors
@@ -452,22 +465,22 @@ def test_AQME(test_job, aqme_workspace):
             # that used to be checked as a [0]/[1] pair (one per model) now appears exactly
             # once. The only field that legitimately has 2 entries is robert_score, since each
             # single-suffix report still shows 2 columns (Interpolation/Boundary robustness)
-            # 1.8 since R2 is the coefficient of determination (not the squared Pearson
-            # correlation): this RF compresses its test predictions, so its test R2 drops from
-            # 0.94 (Pearson) to 0.47 and item 3 loses its points (see item 3 below)
-            assert score_interpolation[0] == "1.8"
-            assert image_interpolation[0] == "2"
+            # CV-only curation and the adopted RF objective select five descriptors.
+            # Independent saved-model sklearn fits reproduce every VERIFY diagnostic;
+            # unchanged CheckML scoring now gives -5.6 + 0 + 0 + 2 + 2 + 2 = 0.4.
+            assert score_interpolation[0] == "0.4"
+            assert image_interpolation[0] == "0"
             assert score_boundary[0] == "0.0"
             assert image_boundary[0] == "0"
             assert ml_model_count == 1
             assert partition_count == 1
             assert points_desc[0] == "30"
-            assert points_desc[1] == "11"
+            assert points_desc[1] == "5"
             assert predict_graphs
             assert metrics_train_count == 1
             assert metrics_test_count == 1
             # advanced analysis, flawed models section 1
-            assert "-4.2 / 0" in flawed_models[0]
+            assert "-5.6 / 0" in flawed_models[0]
             assert flawed_image
             # advanced analysis, predictive ability section 2
             assert "0.0 / 2" in pred_ability[0]
@@ -508,33 +521,38 @@ def test_AQME(test_job, aqme_workspace):
             # (see the NOTE above the full_workflow block: report_debug_{suffix}.txt now
             # holds a single model/suffix's report, so every field below appears once.
             # Unlike full_workflow, robert_score here has only 1 entry: classification
-            # has no Boundary robustness score - see docs/Report/score.rst - so Section A
+            # has no Boundary robustness score - see docs/CheckML/score.rst - so Section A
             # only ever renders the Interpolation column, with the right column left empty
             # rather than stretched. Classification's B.2/B.3a/B.3b/B.3c/B.3d are now
             # homogenized to the same 0-2-point structure as regression (see score.rst) -
             # items 2/3 used to go up to 3 points with different MCC thresholds)
-            assert score_interpolation[0] == "5.2"
+            # Two optimization trials can choose a weak classifier. Preserve the
+            # exact assessment and its weak-prediction warnings: do not require
+            # high predictive accuracy from this small search budget.
+            assert score_interpolation[0] == "5.3"
             assert len(score_interpolation) == 1
             assert image_interpolation[0] == "5"
             assert ml_model_count == 1
             assert points_desc[0] == "30"
             assert points_desc[1] == "6"
             # advanced analysis, flawed models section 1
-            assert "-2.0 / 0" in flawed_models[0]
+            assert "0.0 / 0" in flawed_models[0]
             assert flawed_image
             # advanced analysis, predictive ability section 2
-            assert "1.5 / 2" in pred_ability[0]
-            assert "report/score_w_2_2.jpg" in pred_ability[0]
+            assert "0.0 / 2" in pred_ability[0]
+            assert "report/score_w_2_0.jpg" in pred_ability[0]
             # advanced analysis, predictive ability of external test set, item 3
-            assert "2.0 / 2" in pred_test_ability[0]
-            assert "report/score_w_2_2.jpg" in pred_test_ability[0]
+            assert "0.0 / 2" in pred_test_ability[0]
+            assert "report/score_w_2_0.jpg" in pred_test_ability[0]
             # advanced analysis, train vs validation gap, item 4 (new for classification -
             # homogenizes with regression, which already had this item)
-            assert "0.6 / 2" in train_val_gap_models[0]
-            assert "report/score_w_2_1.jpg" in train_val_gap_models[0]
+            assert "2.0 / 2" in train_val_gap_models[0]
+            assert "report/score_w_2_2.jpg" in train_val_gap_models[0]
             # advanced analysis, CV vs test consistency, item 5
-            assert "1.1 / 2" in cv_vs_test_models[0]
-            assert "report/score_w_2_1.jpg" in cv_vs_test_models[0]
+            assert "2.0 / 2" in cv_vs_test_models[0]
+            assert "report/score_w_2_2.jpg" in cv_vs_test_models[0]
+            assert "1.3 / 2" in cv_sd_models[0]
+            assert "report/score_w_2_1.jpg" in cv_sd_models[0]
             # no boundary robustness sub-items for classification (no sub-item 1 to check)
             assert not score_boundary
             assert "1a. Predictions" not in section_b
@@ -542,8 +560,10 @@ def test_AQME(test_job, aqme_workspace):
             assert y_distrib_image
             assert pearson_pred_image
             # warnings
-            assert find_severe_red
+            assert not find_severe_red
             assert find_moder_correl
+            assert 'Weak CV predictions (Section B.2)' in ''.join(outlines)
+            assert 'Weak test-set predictions (Section B.3)' in ''.join(outlines)
 
             _regenerate_report_and_check(test_job, path_main)
 
@@ -643,9 +663,11 @@ def test_aqme_multismiles_denovo_n_full_columns():
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
-def test_AQME_missing_smiles():
+def test_AQME_missing_smiles(capsys, monkeypatch):
     # the program must stop before running any AQME job if a SMILES is missing
     from robert.aqme import aqme
+    # This input-validation test must not require optional molecular software.
+    monkeypatch.setattr(aqme, 'init_aqme', lambda self: None)
 
     path_scratch = os.path.join(path_main, "scratch_missing_smiles")
     if os.path.exists(path_scratch):
@@ -658,11 +680,11 @@ def test_AQME_missing_smiles():
         df.to_csv(os.path.join(path_scratch, "solubility_missing.csv"), index=False)
 
         os.chdir(path_scratch)
-        with pytest.raises(SystemExit):
+        with pytest.raises(RuntimeError):
             aqme(csv_name="solubility_missing.csv", y="solub")
 
-        with open(glob.glob(f"{path_scratch}/**/AQME_data.dat", recursive=True)[0], "r") as datfile:
-            assert "empty values in row(s) 4" in datfile.read()
+        assert "empty values in row(s) 4" in capsys.readouterr().out
+        assert not os.path.exists(os.path.join(path_scratch, 'AQME'))
         assert len(glob.glob(f"{path_scratch}/**/*.sdf", recursive=True)) == 0
     finally:
         os.chdir(path_main)
@@ -716,7 +738,7 @@ def test_REPORT_classification_single_repeat_kfold():
         predict(all_models=False)
         report(debug_report=True, all_models=False)  # must not raise
 
-        assert os.path.exists(os.path.join(path_scratch, "ROBERT_report_No_PFI.pdf"))
+        assert os.path.exists(os.path.join(path_scratch, "CheckML_report_No_PFI.pdf"))
         with open(os.path.join(path_scratch, "report_debug_No_PFI.txt"), encoding="utf-8") as f:
             debug_content = f.read()
         assert "Traceback (most recent call last)" not in debug_content
@@ -724,7 +746,7 @@ def test_REPORT_classification_single_repeat_kfold():
         import pymupdf
 
         for suffix in ("No_PFI", "PFI"):
-            with pymupdf.open(os.path.join(path_scratch, f"ROBERT_report_{suffix}.pdf")) as pdf:
+            with pymupdf.open(os.path.join(path_scratch, f"CheckML_report_{suffix}.pdf")) as pdf:
                 first_page = pdf[0].get_text()
                 for text in ("Model metrics", "1x 5-fold CV : Accur.", "Test : Accur.",
                              "Score breakdown (see Section B, left)", "CV-Test Split Diagnostic",
@@ -776,8 +798,8 @@ def test_REPORT_pfi_filter_false_does_not_crash():
         # is supposed to catch
         report(debug_report=True, pfi_filter=False, all_models=False)  # must not raise
 
-        assert os.path.exists(os.path.join(path_scratch, "ROBERT_report_No_PFI.pdf"))
-        assert not os.path.exists(os.path.join(path_scratch, "ROBERT_report_PFI.pdf"))
+        assert os.path.exists(os.path.join(path_scratch, "CheckML_report_No_PFI.pdf"))
+        assert not os.path.exists(os.path.join(path_scratch, "CheckML_report_PFI.pdf"))
         with open(os.path.join(path_scratch, "report_debug_No_PFI.txt"), encoding="utf-8") as f:
             debug_content = f.read()
         assert "Traceback (most recent call last)" not in debug_content

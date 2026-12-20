@@ -3,11 +3,14 @@
 #####################################################.
 
 import os
+import copy
 import shutil
 import pandas as pd
 import numpy as np
 import glob
 import json
+from pathlib import Path
+from robert._internal._metrics import finite_metric
 from robert.utils import (
     load_params,
     PFI_filter,
@@ -37,6 +40,7 @@ def BO_workflow(self, Xy_data, csv_df, ML_model):
     '''
 
     model_key = normalize_model_name(ML_model)
+    original_data = Xy_data
 
     bo_data = {'model': model_key,
                 'type': self.args.type.lower(),
@@ -46,19 +50,44 @@ def BO_workflow(self, Xy_data, csv_df, ML_model):
                 'error_type': self.args.error_type.lower(),
                 'y': self.args.y,
                 'names': self.args.names,
+                'split': self.args.split,
+                'group_column': self.args.group_column,
+                'smiles_column': self.args.smiles_column,
+                'time_column': self.args.time_column,
                 'X_descriptors': Xy_data['X_descriptors']}
+
+    from robert._internal._nn_objective import enabled, NN_WEIGHTS, PROTOCOL
+    if enabled(bo_data):
+        bo_data['objective_weights'] = list(NN_WEIGHTS)
+        bo_data['optimization_protocol'] = PROTOCOL
+
+    from robert._internal._rf_objective import enabled as rf_enabled, RF_WEIGHTS, PROTOCOL as RF_PROTOCOL
+    if rf_enabled(bo_data):
+        bo_data['objective_weights'] = list(RF_WEIGHTS)
+        bo_data['optimization_protocol'] = RF_PROTOCOL
 
     if ML_model.upper() != 'MVL':
         bo_data['params'], bo_data[f"combined_{bo_data['error_type']}"] = BO_optimizer(self,bo_data,Xy_data)
         bo_data['params'] = model_adjust_params(self, bo_data['model'], bo_data['params'])
+        if bo_data['type'] == 'clas':
+            bo_data = BO_metrics(self, bo_data, Xy_data)
 
     else:
         bo_data['params'] = {}
-        bo_data = BO_metrics(self, bo_data, Xy_data)
+        if getattr(self.args, 'mvl_search', True):
+            from robert._internal._mvl_search import search
+            bo_data, Xy_data = search(self, bo_data, Xy_data)
+        else:
+            bo_data = BO_metrics(self, bo_data, Xy_data)
+        from robert._internal._screen_controls import no_pfi
+        no_pfi(self, bo_data, csv_df, Xy_data, original_data)
         metric_combined = bo_data[f"combined_{bo_data['error_type']}"]
         self.args.log.write(f"   o Combined {bo_data['error_type'].upper()} for {bo_data['model']} (no BO needed) (no PFI filter): {metric_combined:.2}")
 
     # include the Set column to differentiate between train and test sets (and external test, if any)
+    if bo_data['type'] == 'clas':
+        self.args.log.write(f"      Ordinary CV {bo_data['error_type'].upper()} = {bo_data['ordinary_cv_score']:.4g}; "
+                            f"leverage holdout = {bo_data['leverage_score']:.4g}")
     csv_df = set_sets(csv_df,Xy_data)
 
     # save csv files with model params and with Xy datapoints - both filenames must use the
@@ -99,36 +128,49 @@ def PFI_workflow(self, csv_df, ML_model, Xy_data):
     name_csv_hyperopt = f"Raw_data/No_PFI/{ML_model}"
     path_csv = self.args.destination.joinpath(f'{name_csv_hyperopt}.csv')
     PFI_dict = load_params(self,path_csv)
+    from robert._internal._screen_controls import pfi
+    unpruned = PFI_dict.copy()
+    original_data = Xy_data
+    # MVL may already have selected a subset. PFI must not reintroduce columns.
+    from robert._internal._mvl_search import subset_data
+    Xy_data = subset_data(Xy_data, PFI_dict['X_descriptors'])
+    if f"combined_{PFI_dict['error_type']}" not in unpruned:
+        unpruned = BO_metrics(self, unpruned, Xy_data)
 
     PFI_discard_cols,descp_cols_pfi = PFI_filter(self, Xy_data, PFI_dict)
 
-    desc_keep = calc_desc_keep(self,Xy_data,PFI_discard_cols)
-
-    discard_idx, descriptors_PFI = [],[]
-    # if no descriptors pass the filter, just choose them based on importance until having the number of descps from desc_keep
-    if len(PFI_discard_cols) == len(descp_cols_pfi):
-        PFI_discard_cols = []
-
-    for _,column in enumerate(descp_cols_pfi):
-        if column not in PFI_discard_cols and len(descriptors_PFI) < desc_keep:
-            descriptors_PFI.append(column)
-        else:
-            discard_idx.append(column)
-
-    # only use the descriptors that passed the PFI filter
+    descriptors_PFI = pfi_columns(self, Xy_data, PFI_discard_cols, descp_cols_pfi)
     Xy_data_PFI = Xy_data.copy()
-    Xy_data_PFI['X_train_scaled'] = Xy_data['X_train_scaled'].drop(discard_idx, axis=1)
+    for key in ('X_train', 'X_train_scaled', 'X_test', 'X_test_scaled', 'X_external', 'X_external_scaled'):
+        if key in Xy_data:
+            Xy_data_PFI[key] = Xy_data[key].loc[:, descriptors_PFI].copy()
+    Xy_data_PFI['X_descriptors'] = descriptors_PFI
 
     PFI_dict['X_descriptors'] = descriptors_PFI
 
     # updates the model's error and descriptors used from the corresponding No_PFI CSV file 
     # (the other parameters remain the same)
     PFI_dict = BO_metrics(self, PFI_dict, Xy_data_PFI)
+    proposed = copy.deepcopy(PFI_dict)
+    pfi(self, PFI_dict, csv_df, Xy_data_PFI, Xy_data)
+    from robert._internal._pfi_search import select_candidate
+    PFI_dict, Xy_data_PFI = select_candidate(self, unpruned, PFI_dict, Xy_data, Xy_data_PFI)
+    if ML_model.upper() == 'MVL':
+        from robert._internal._mvl_candidates import save_pfi
+        save_pfi(self, original_data, unpruned, proposed)
     metric_combined = PFI_dict[f"combined_{PFI_dict['error_type']}"]
     self.args.log.write(f"   o Combined {PFI_dict['error_type'].upper()} for {PFI_dict['model']} (with PFI filter): {metric_combined:.2}")
 
     # save CSV file
     _ = save_pfi_csv(self,csv_df,name_csv_hyperopt,PFI_dict,Xy_data_PFI,ML_model)
+
+
+def pfi_columns(self, data, discarded, ranked):
+    """Use importance for membership and input order for reproducible refits."""
+    keep = calc_desc_keep(self, data, discarded)
+    excluded = set() if len(discarded) == len(ranked) else set(discarded)
+    selected = {column for column in [c for c in ranked if c not in excluded][:keep]}
+    return [column for column in data['X_train_scaled'].columns if column in selected]
 
 
 def calc_desc_keep(self,Xy_data,PFI_discard_cols):
@@ -215,10 +257,10 @@ def detect_best(folder):
     errors = []
     results_model = None
     for file in file_list:
-        if '_db' not in file:
+        if not Path(file).name.endswith('_db.csv'):
             results_model = pd.read_csv(f'{file}', encoding='utf-8')
             training_error = results_model[f"combined_{results_model['error_type'][0]}"][0]
-            errors.append(training_error)
+            errors.append(training_error if finite_metric(training_error) else np.nan)
         else:
             errors.append(np.nan)
 
@@ -250,7 +292,7 @@ def stage_all_models(folder):
 
     file_list = glob.glob(f'{folder}/*.csv')
     for file in file_list:
-        if '_db' not in file:
+        if not Path(file).name.endswith('_db.csv'):
             file_stem = os.path.basename(file).split('.csv')[0]
             db_file = f'{os.path.dirname(file)}/{file_stem}_db.csv'
             # PFI params files are already named e.g. "RF_PFI" (see save_pfi_csv()) - strip
@@ -269,10 +311,13 @@ def heatmap_workflow(self,folder_hm):
     Create matrix of ML models, training sizes and errors/precision
     """
 
+    from robert._internal._presentation import figures_enabled
+    if not figures_enabled(self):
+        return
     path_raw = self.args.destination.joinpath(f"Raw_data")
     csv_data, model_list = {},[]
     for csv_file in glob.glob(path_raw.joinpath(f"{folder_hm}/*.csv").as_posix()):
-        if '_db' not in csv_file:
+        if not Path(csv_file).name.endswith('_db.csv'):
             basename = os.path.basename(csv_file)
             csv_model = basename.replace('.','_').split('_')[0]
             if csv_model not in model_list:

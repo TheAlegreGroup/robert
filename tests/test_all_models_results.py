@@ -28,7 +28,7 @@ def make_all_models_run(tmp_path, pdf_bytes, png_bytes):
             (external / f"test_{model}_{suffix}.csv").write_text(
                 "target,target_pred\n1,2\n"
             )
-            (reports / f"ROBERT_report_{model}_{suffix}.pdf").write_bytes(pdf_bytes)
+            (reports / f"CheckML_report_{model}_{suffix}.pdf").write_bytes(pdf_bytes)
             (predict / f"Results_{model}_{suffix}.png").write_bytes(png_bytes)
             (external / f"Results_{model}_{suffix}_external.png").write_bytes(png_bytes)
     best_root = tmp_path / "GENERATE" / "Best_model"
@@ -50,13 +50,13 @@ def test_catalog_defaults_to_best_variant_models_and_can_select_another_model(
     assert catalog.models == ("GB", "MVL", "RF")
     assert catalog.best_by_variant == {"No_PFI": "GB", "PFI": "RF"}
     assert [path.name for path in catalog.report_paths(None)] == [
-        "ROBERT_report_GB_No_PFI.pdf", "ROBERT_report_RF_PFI.pdf"
+        "CheckML_report_GB_No_PFI.pdf", "CheckML_report_RF_PFI.pdf"
     ]
     assert {key: path.name for key, path in catalog.external_predictions(None).items()} == {
         "No_PFI": "test_GB_No_PFI.csv", "PFI": "test_RF_PFI.csv"
     }
     assert [path.name for path in catalog.report_paths("MVL")] == [
-        "ROBERT_report_MVL_No_PFI.pdf", "ROBERT_report_MVL_PFI.pdf"
+        "CheckML_report_MVL_No_PFI.pdf", "CheckML_report_MVL_PFI.pdf"
     ]
     assert {key: path.name for key, path in catalog.external_predictions("MVL").items()} == {
         "No_PFI": "test_MVL_No_PFI.csv", "PFI": "test_MVL_PFI.csv"
@@ -80,14 +80,14 @@ def test_results_model_selector_updates_all_views_without_extra_tabs(
             "Best models", "GB", "MVL", "RF"
         ]
         assert {Path(path).name for path in window.results_tab.pdf_tabs} == {
-            "ROBERT_report_GB_No_PFI.pdf", "ROBERT_report_RF_PFI.pdf"
+            "CheckML_report_GB_No_PFI.pdf", "CheckML_report_RF_PFI.pdf"
         }
         assert [path.name for path in window.interactive_plots.paths] == [
             "GB_No_PFI.csv", "RF_PFI.csv", "test_GB_No_PFI.csv", "test_RF_PFI.csv"
         ]
         selector.setCurrentText("MVL")
         assert {Path(path).name for path in window.results_tab.pdf_tabs} == {
-            "ROBERT_report_MVL_No_PFI.pdf", "ROBERT_report_MVL_PFI.pdf"
+            "CheckML_report_MVL_No_PFI.pdf", "CheckML_report_MVL_PFI.pdf"
         }
         assert [path.name for path in window.interactive_plots.paths] == [
             "MVL_No_PFI.csv", "MVL_PFI.csv", "test_MVL_No_PFI.csv", "test_MVL_PFI.csv"
@@ -101,8 +101,8 @@ def test_results_model_selector_updates_all_views_without_extra_tabs(
             "No_PFI": "test_MVL_No_PFI.csv", "PFI": "test_MVL_PFI.csv"
         }
         assert {key: path.name for key, path in window.predictions_tab._report_paths.items()} == {
-            "No_PFI": "ROBERT_report_MVL_No_PFI.pdf",
-            "PFI": "ROBERT_report_MVL_PFI.pdf",
+            "No_PFI": "CheckML_report_MVL_No_PFI.pdf",
+            "PFI": "CheckML_report_MVL_PFI.pdf",
         }
         assert window.predictions_tab.subtabs.count() == 2
         for _ in range(100):
@@ -139,7 +139,7 @@ def test_switching_runs_resets_model_choice_and_hides_unused_selector(
     ordinary.mkdir()
     ordinary_source = ordinary / "input.csv"
     ordinary_source.write_text("target\n1\n")
-    (ordinary / "ROBERT_report_No_PFI.pdf").write_bytes(tiny_test_pdf_bytes)
+    (ordinary / "CheckML_report_No_PFI.pdf").write_bytes(tiny_test_pdf_bytes)
     window = disposed_easyrob_window
     try:
         window._pending_refresh_path = str(source)
@@ -149,7 +149,7 @@ def test_switching_runs_resets_model_choice_and_hides_unused_selector(
         window._execute_refresh_tabs()
         assert not window.results_workspace.model_bar.isVisibleTo(window.results_workspace)
         assert {Path(path).name for path in window.results_tab.pdf_tabs} == {
-            "ROBERT_report_No_PFI.pdf"
+            "CheckML_report_No_PFI.pdf"
         }
         window._pending_refresh_path = str(source)
         window._execute_refresh_tabs()

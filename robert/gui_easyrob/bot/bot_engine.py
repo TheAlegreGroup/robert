@@ -295,6 +295,21 @@ class BotEngine:
             or (not gui_question and bool(selected_history)
                 and is_workflow_result_question(selected_history[0]["content"]))
         )
+        # A failed run without result artifacts still has useful runtime evidence.
+        # Explicit requests to diagnose/fix that failure must not become generic
+        # result or tutorial questions merely because they mention the workflow.
+        runtime_failure_question = bool(
+            snapshot.workflow_results is None
+            and (snapshot.failure_type or snapshot.failure_message)
+            and re.search(
+                r"\b(?:why\b[^?.!]{0,80}\b(?:fail|failed)|"
+                r"how\b[^?.!]{0,80}\b(?:fix|solve)|(?:this|that|my)\s+error)\b",
+                clean_question, re.IGNORECASE,
+            )
+        )
+        if runtime_failure_question:
+            result_question = False
+            question_intent = "diagnostic"
         if result_question:
             question_intent = "results"
         elif question_intent == "results":
@@ -406,7 +421,7 @@ class BotEngine:
             clean_question.casefold(),
         ))
         contextual_tutorial_id = self._contextual_workflow_tutorial_id(clean_question, snapshot)
-        tutorial_summary = None if result_question else self._build_suggested_tutorial_summary(
+        tutorial_summary = None if result_question or runtime_failure_question else self._build_suggested_tutorial_summary(
             clean_question, tutorial_id=tutorial_id or contextual_tutorial_id,
         )
         diagnosis = diagnose_snapshot(snapshot, clean_question)

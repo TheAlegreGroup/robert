@@ -1,5 +1,8 @@
-from robert._runtime import configure_environment
+from robert._internal._compat import install as _install_import_aliases
+from robert._internal._runtime import configure_environment
 
+_install_import_aliases()
+del _install_import_aliases
 configure_environment()
 
 __all__ = ("RobertModel",)

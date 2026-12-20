@@ -8,11 +8,11 @@
 
 .. badges-start
 
-.. |CircleCI| image:: https://img.shields.io/circleci/build/github/TheAlegreGroup/robert?label=Circle%20CI&logo=circleci
-   :target: https://app.circleci.com/pipelines/github/TheAlegreGroup/robert
+.. |CircleCI| image:: https://img.shields.io/circleci/build/github/TheAlegreGroup/robert/master?label=CircleCI&logo=circleci
+   :target: https://app.circleci.com/pipelines/github/TheAlegreGroup/robert?branch=master
 
-.. |Codecov| image:: https://img.shields.io/codecov/c/github/TheAlegreGroup/robert?label=Codecov&logo=codecov
-   :target: https://codecov.io/gh/TheAlegreGroup/robert
+.. |Codecov| image:: https://img.shields.io/codecov/c/github/TheAlegreGroup/robert/master?label=Codecov&logo=codecov
+   :target: https://app.codecov.io/gh/TheAlegreGroup/robert/tree/master
 
 .. |Downloads| image:: https://img.shields.io/pepy/dt/robert?label=Downloads&logo=pypi
    :target: https://www.pepy.tech/projects/robert
@@ -404,6 +404,67 @@ Requires the pytest library.
    cd path/to/robert/source/code
    pytest -v
 
+To check compatibility with the published ROBERT 2.2.3 scoring system and compare
+Python JSON results with full CLI evaluations:
+
+.. code-block:: shell
+
+   python -m pytest tests/test_checkml_scoring_regression.py -q
+
+This runs two test families across ten regression and ten classification CSVs,
+including binary, multiclass, imbalanced and mixed-descriptor datasets. The frozen pip reference,
+provenance, regeneration instructions and documented diagnostic differences are
+in ``tests/fixtures/checkml_223/README.md``. Full CLI checks require the native PDF
+dependencies.
+
+CircleCI runs four numerical bins and two GUI bins. The planner in
+``.circleci/ci_bins.py`` assigns every collected test exactly once using recorded
+runtime estimates. The CURATE-to-PREDICT chain stays together, module fixtures
+stay on one node, and each benchmark CSV's two tests share its fitted assessment.
+Independent full workflows and API cases can run on different nodes. New tests
+are included automatically; Qt imports/fixtures route new widget tests to GUI.
+
+EasyROB, bot, additional widgets and Chromium use separate Python processes, with
+independent Xvfb displays on Linux. Before combining coverage, CI verifies that
+all six bins collected the same suite, completed every assigned test, and omitted
+or duplicated none. Partial Qt-crash reports and empty selections fail the gate.
+Each node retains its plan, JUnit XML, logs and coverage data as artifacts.
+
+To reproduce a bin locally, install the test tools and use the isolated runner:
+
+.. code-block:: shell
+
+   python -m pip install pytest "pytest-cov>=7" pytest-qt
+   python .circleci/run_tests.py --family core --bin 0 --artifacts .cache/core-0 -- -q --durations=20
+   python .circleci/run_tests.py --family gui --bin 0 --artifacts .cache/gui-0 -- -q --durations=20
+
+Core bin indices are 0-3; GUI indices are 0-1. The runner stages a disposable
+checkout, leaves artifacts outside it, and refuses filters that would omit tests.
+Linux Chromium checks require Xvfb or an X display. Runtime weights in
+``.circleci/test_durations.json`` affect scheduling only, never expected results.
+
+Numerical API checks use scores mode to avoid unnecessary figures, and read-only
+checks reuse identical fitted models. API/CLI parity still renders both native
+reports and checks every numerical JSON field, warning and prediction; it avoids
+rendering those reports a third time. GUI journeys use a bounded optimization
+search and stop waiting when a failed backend has already returned to idle.
+The recorded 2.2.3 scoring reference and its tolerances remain unchanged.
+
+Default pytest discovery includes both ``tests`` and the package-local
+``robert/gui_easyrob`` tests. For combined line and branch coverage:
+
+.. code-block:: shell
+
+   python -m pytest --cov=robert --cov-branch --cov-report=term-missing --cov-report=xml
+
+Coverage includes Python subprocesses used by CLI and GUI workflows. It requires
+pytest-cov 7 or later (which supplies coverage 7.10.6 or later). Paths from
+disposable CI checkouts are normalized before merging, so each production file
+is counted once. Line coverage and branch coverage are reported separately;
+coverage's headline percentage combines both when branch measurement is enabled.
+Chromium protocols run in their own CI phase; set ``EASYROB_WEBENGINE_TEST=1``
+when running those checks separately with the offscreen Qt platform.
+
 .. tests-end
 
 Developement
@@ -468,7 +529,7 @@ Acknowledgment
 
 J.V.A.R. - The acronym ROBERT is dedicated to **ROBERT Paton**, who was a mentor to me throughout my years at Colorado State University and who introduced me to the field of cheminformatics. Cheers mate!
 
-D.D.G. - The style of the ROBERT_report.pdf file was created with the help of **Oliver Lee** (2023, Zysman-Colman group at University of St Andrews).
+D.D.G. - The style of the CheckML_report.pdf file was created with the help of **Oliver Lee** (2023, Zysman-Colman group at University of St Andrews).
 
 J.V.A.R. and D.D.G. - The improvements from v1.0 to v1.2 are largely the result of insightful discussions with **Matthew Sigman** and his students, **Jamie Cadge** and **Simone Gallarati** (2024, University of Utah).
 

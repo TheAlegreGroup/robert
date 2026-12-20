@@ -18,7 +18,6 @@ import pytest
 from sklearn.linear_model import LinearRegression
 
 from robert import RobertModel
-from robert.api import _resolve_prediction_id_column
 from robert.utils import _apply_full_refit_split_conformal
 
 _REPO = Path(__file__).resolve().parent.parent
@@ -33,6 +32,8 @@ _FAST = {
     "kfold": 3,
     "pfi_epochs": 1,
     "seed": 42,
+    "output_mode": "scores",
+    "ml_workers": 1,
 }
 
 
@@ -104,7 +105,9 @@ def _holdout_for_predict(X: pd.DataFrame, n_fit: int) -> pd.DataFrame:
     return tail.drop_duplicates(subset=["Name"], keep="first")
 
 
-def test_fit_predict_regression(tmp_path):
+@pytest.fixture(scope="module")
+def fitted_regression(tmp_path_factory):
+    """Share the identical 25-row discovery between read-only API checks."""
     df = pd.read_csv(_REG_CSV, encoding="utf-8")
     X = df.drop(columns=["Target_values"])
     y = df["Target_values"]
@@ -112,11 +115,16 @@ def test_fit_predict_regression(tmp_path):
     model = RobertModel(
         problem_type="reg",
         filter_mode="no_pfi",
-        workdir=tmp_path,
+        workdir=tmp_path_factory.mktemp("api-regression"),
         names="Name",
         **_FAST,
     )
     model.fit(X.iloc[:n_fit], y.iloc[:n_fit])
+    return model, X, y, n_fit
+
+
+def test_fit_predict_regression(fitted_regression):
+    model, X, y, n_fit = fitted_regression
     assert model.is_fitted_
     info = model.best_model_info()
     assert "model" in info and "descriptors" in info
@@ -173,19 +181,9 @@ def test_deprecated_type_filter_kwargs(tmp_path):
         )
 
 
-def test_names_col_matches_model_data_after_fit(tmp_path):
+def test_names_col_matches_model_data_after_fit(fitted_regression):
     """``names_col_`` must match GENERATE params so PREDICT and API agree on the id column."""
-    df = pd.read_csv(_REG_CSV, encoding="utf-8")
-    X = df.drop(columns=["Target_values"])
-    y = df["Target_values"]
-    model = RobertModel(
-        problem_type="reg",
-        filter_mode="no_pfi",
-        workdir=tmp_path,
-        names="Name",
-        **_FAST,
-    )
-    model.fit(X.iloc[:20], y.iloc[:20])
+    model, _, _, _ = fitted_regression
     assert model.names_col_ == str(model.model_data_["names"])
 
 
@@ -205,33 +203,9 @@ def test_names_col_default_matches_model_after_fit(tmp_path):
     assert model.names_col_ == str(model.model_data_["names"])
 
 
-def test_resolve_prediction_id_column_prefers_exact_then_model_then_casefold():
-    # Exact match on API names column (model_names irrelevant when names_key present).
-    df = pd.DataFrame({"Name": ["a", "b"], "Target_values_pred": [1.0, 2.0]})
-    assert _resolve_prediction_id_column(df, "Name", "id") == "Name"
-    # Column from GENERATE params when API key differs only by case.
-    df2 = pd.DataFrame({"name": ["x"], "Target_values_pred": [3.0]})
-    assert _resolve_prediction_id_column(df2, "Name", "name") == "name"
-    # No column matching names_key, model_names, or a unique casefold hit.
-    df3 = pd.DataFrame({"other": [1]})
-    with pytest.raises(RuntimeError, match="Could not find row id column"):
-        _resolve_prediction_id_column(df3, "Name", "missing")
-
-
-def test_predict_row_order_matches_input_order(tmp_path):
+def test_predict_row_order_matches_input_order(fitted_regression):
     """``predict`` matches ``X`` row order vs PREDICT CSV row order."""
-    df = pd.read_csv(_REG_CSV, encoding="utf-8")
-    X = df.drop(columns=["Target_values"])
-    y = df["Target_values"]
-    n_fit = 25
-    model = RobertModel(
-        problem_type="reg",
-        filter_mode="no_pfi",
-        workdir=tmp_path,
-        names="Name",
-        **_FAST,
-    )
-    model.fit(X.iloc[:n_fit], y.iloc[:n_fit])
+    model, X, _, n_fit = fitted_regression
     X_hold = _holdout_for_predict(X, n_fit)
     pred_natural = model.predict(X_hold)
     rng = np.random.RandomState(0)

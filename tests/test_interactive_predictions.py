@@ -113,6 +113,22 @@ def test_nonbest_model_plot_uses_its_own_cv_metadata(tmp_path, qapp):
     assert panel.cv_label == "3x 4-fold CV"
 
 
+def test_retained_mvl_plot_uses_its_assessed_model_metadata(tmp_path, qapp):
+    predict = tmp_path / "PREDICT"
+    predict.mkdir()
+    csv_path = predict / "MVL-full_No_PFI.csv"
+    csv_path.write_text("target,target_pred,Set\n1,2,CV\n2,3,Test\n")
+    metadata = tmp_path / "GENERATE/Assessed_models/No_PFI/MVL-full"
+    metadata.mkdir(parents=True)
+    (metadata / "MVL-full.csv").write_text("seed,repeat_kfolds,kfold\n17,3,4\n")
+    source = tmp_path / "input.csv"
+    source.write_text("target\n1\n")
+    panel = InteractivePredictions()
+    panel.refresh(tmp_path, str(source), paths=[csv_path])
+    assert panel.seed == 17
+    assert panel.cv_label == "3x 4-fold CV"
+
+
 def test_outlier_scores_match_robert_cv_absolute_error_scaling():
     frame = pd.DataFrame({
         "target": [0.0, 0.0, 0.0, 0.0],

@@ -3,8 +3,8 @@
 ## <p align="center"> ROBERT (Refiner and Optimizer of a Bunch of Existing Regression Tools)</p>
 
 
-[![CircleCI](https://img.shields.io/circleci/build/github/TheAlegreGroup/robert?label=Circle%20CI&logo=circleci)](https://app.circleci.com/pipelines/github/TheAlegreGroup/robert)
-[![Codecov](https://img.shields.io/codecov/c/github/TheAlegreGroup/robert?label=Codecov&logo=codecov)](https://codecov.io/gh/TheAlegreGroup/robert)
+[![CircleCI](https://img.shields.io/circleci/build/github/TheAlegreGroup/robert/master?label=CircleCI&logo=circleci)](https://app.circleci.com/pipelines/github/TheAlegreGroup/robert?branch=master)
+[![Codecov](https://img.shields.io/codecov/c/github/TheAlegreGroup/robert/master?label=Codecov&logo=codecov)](https://app.codecov.io/gh/TheAlegreGroup/robert/tree/master)
 [![Downloads](https://img.shields.io/pepy/dt/robert?label=Downloads&logo=pypi)](https://www.pepy.tech/projects/robert)
 [![Read the Docs](https://img.shields.io/readthedocs/robert?label=Read%20the%20Docs&logo=readthedocs)](https://robert.readthedocs.io/)
 [![PyPI](https://img.shields.io/pypi/v/robert)](https://pypi.org/project/robert/)
@@ -39,7 +39,7 @@ ROBERT is freely available under an [MIT](https://opensource.org/licenses/MIT) L
 ## Special acknowledgements
 J.V.A.R. - The acronym ROBERT is dedicated to **ROBERT Paton**, who was a mentor to me throughout my years at Colorado State University and who introduced me to the field of cheminformatics. Cheers mate!
 
-D.D.G. - The style of the ROBERT_report.pdf file was created with the help of **Oliver Lee** (2023, Zysman-Colman group at University of St Andrews).
+D.D.G. - The style of the CheckML_report.pdf file was created with the help of **Oliver Lee** (2023, Zysman-Colman group at University of St Andrews).
 
 J.V.A.R. and D.D.G. - The improvements from v1.0 to v1.2 are largely the result of insightful discussions with **Matthew Sigman** and his students, **Jamie Cadge** and **Simone Gallarati** (2024, University of Utah).
 

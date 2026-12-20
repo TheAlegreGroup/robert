@@ -31,7 +31,7 @@ from io import BytesIO
 from pathlib import Path
 import re
 
-from robert.checkml_score import checkml_score_color, checkml_score_tier, checkml_tier_color, round_checkml_score
+from robert._internal.checkml_score import checkml_score_color, checkml_score_tier, checkml_tier_color, round_checkml_score
 
 # ------------------------------------------------------------
 # Third-party libraries
@@ -98,7 +98,7 @@ def get_robert_report_path(selected_file_path: str | Path, model_key: str) -> Pa
     """Given the path to a selected file and model key ("No_PFI" or "PFI"), return the
     corresponding ROBERT report PDF file - v2.2 generates one PDF per suffix instead of a
     single combined report, so the path must depend on which tab/model is being displayed."""
-    return Path(selected_file_path).parent / f"ROBERT_report_{model_key}.pdf"
+    return Path(selected_file_path).parent / f"CheckML_report_{model_key}.pdf"
 
 def find_external_test_pixmaps(base_path: str | Path, include_path=None) -> dict[str, QPixmap]:
     """Search for external test images in the PREDICT/csv_test directory related to the selected file."""
@@ -151,7 +151,7 @@ def extract_robert_fragment_image(pdf_path: Path) -> QPixmap | None:
 # of a single combined report with a No_PFI/PFI side-by-side layout. Section A's own layout
 # now uses that same left/right split for a DIFFERENT pair of columns: Interpolation (the
 # report's headline score) on the left, Boundary robustness on the right (regression only -
-# blank for classification, see docs/Report/score.rst). Model/suffix selection is handled
+# blank for classification, see docs/CheckML/score.rst). Model/suffix selection is handled
 # entirely by which PDF gets opened now, so these bboxes are fixed, not model-dependent.
 def _score_bbox(page):
     """Left half of page 0: the Interpolation score block."""
@@ -203,7 +203,7 @@ def _parse_boundary_block(text: str) -> dict | None:
 def _extract_boundary_details(pdf_path: Path) -> dict | None:
     """Extract structured boundary robustness information from the ROBERT report. Returns
     None for classification reports, whose Section A right column has no Boundary robustness
-    block at all (not scored for classification - see docs/Report/score.rst)."""
+    block at all (not scored for classification - see docs/CheckML/score.rst)."""
     if not pdf_path.exists():
         return None
 
@@ -435,7 +435,7 @@ def evaluate_model_scenario(score: int | None, predictions_identical: bool | Non
 
     if score is None:
         result["messages"].append("No valid CheckML score was detected. Model reliability cannot be evaluated.")
-        result["recommendations"].append("You may verify that ROBERT_report_No_PFI.pdf was generated correctly.")
+        result["recommendations"].append("You may verify that CheckML_report_No_PFI.pdf was generated correctly.")
         return result
 
     if predictions_identical is True:

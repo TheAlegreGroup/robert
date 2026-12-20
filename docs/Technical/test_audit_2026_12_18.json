@@ -1,0 +1,184 @@
+{
+  "audit_date": "2026-12-18",
+  "base_commit": "25d7eb090ed857c471024f49ef6394b3d6ea6bbd",
+  "revision_scope": "Existing uncommitted numerical implementation plus this audit; no commit was created.",
+  "tests": {
+    "starting_collection": 1138,
+    "current_collection": 1257,
+    "added": 119,
+    "removed": [],
+    "executed_parent_tests": 1257,
+    "latest_passed_parent_tests": 1257,
+    "missing": [],
+    "latest_failures_or_skips": [],
+    "starting_run": {
+      "passed": 1126,
+      "failed": 9,
+      "skipped": 3
+    },
+    "execution_method": "Complete six-bin starting run, then current reruns of every changed test/module and all additions. Latest JUnit parent result per collected node; subtests do not substitute for parents. This is not a single 1257-test pytest invocation.",
+    "collection_sha256": "b361fe9474b6fb9e32731a5f384f429062a5da3f34d79249ef6cf51d3a60f852",
+    "added_tests_by_file": {
+      "tests/test_aqme_chemistry_protocols.py": 10,
+      "tests/test_bot_state_protocols.py": 31,
+      "tests/test_ci_execution.py": 2,
+      "tests/test_desktop_bootstrap.py": 2,
+      "tests/test_easyrob_protocols.py": 35,
+      "tests/test_molssi_browser_downloads.py": 3,
+      "tests/test_molssi_spreadsheet_protocols.py": 13,
+      "tests/test_prediction_dashboard_protocols.py": 7,
+      "tests/test_provider_http_protocols.py": 14,
+      "tests/test_support_cli_protocol.py": 2
+    },
+    "historical_definition_audit": {
+      "files_compared": 83,
+      "removed_test_functions": [],
+      "lost_parametrization": [],
+      "extended_parametrization": [
+        [
+          "tests/test_performance_generate.py",
+          "test_generate_matches_serial_and_repeated_parallel"
+        ]
+      ]
+    }
+  },
+  "coverage": {
+    "source": "Whole robert package, including gui_easyrob; 103 production Python files.",
+    "omit": [
+      "*/test_*.py"
+    ],
+    "new_production_exclusions": 0,
+    "line_percent": 85.01499345356252,
+    "branch_percent": 73.01011433597185,
+    "coverage_py_branch_inclusive_percent": 81.68309278979648,
+    "raw_totals": {
+      "covered_lines": 20129,
+      "num_statements": 23677,
+      "percent_covered": 81.68309278979648,
+      "percent_covered_display": "82",
+      "missing_lines": 3548,
+      "excluded_lines": 6,
+      "percent_statements_covered": 85.01499345356252,
+      "percent_statements_covered_display": "85",
+      "num_branches": 9096,
+      "num_partial_branches": 1495,
+      "covered_branches": 6641,
+      "missing_branches": 2455,
+      "percent_branches_covered": 73.01011433597185,
+      "percent_branches_covered_display": "73"
+    },
+    "ROBERT": {
+      "covered_lines": 8850,
+      "num_statements": 9771,
+      "missing_lines": 921,
+      "num_branches": 4154,
+      "covered_branches": 3418,
+      "missing_branches": 736,
+      "line_percent": 90.57414798894689,
+      "branch_percent": 82.28213769860376
+    },
+    "easyROB": {
+      "covered_lines": 11279,
+      "num_statements": 13906,
+      "missing_lines": 2627,
+      "num_branches": 4942,
+      "covered_branches": 3223,
+      "missing_branches": 1719,
+      "line_percent": 81.10887386739537,
+      "branch_percent": 65.21651153379199
+    },
+    "method": "Combine completed baseline core data only for byte-identical production sources, and current reruns/additions. Discard old data for both modified GUI files; bot_engine data comes only from its final post-fix reruns. Normalize disposable-checkout absolute paths and pytest relative paths to one module. Subprocess tracing enabled.",
+    "largest_remaining_line_gaps": [
+      {
+        "file": "robert\\gui_easyrob\\main\\window.py",
+        "missing_lines": 517
+      },
+      {
+        "file": "robert\\utils.py",
+        "missing_lines": 303
+      },
+      {
+        "file": "robert\\gui_easyrob\\bot\\llm_providers.py",
+        "missing_lines": 242
+      },
+      {
+        "file": "robert\\gui_easyrob\\tabs\\aqme.py",
+        "missing_lines": 187
+      },
+      {
+        "file": "robert\\gui_easyrob\\web_shell.py",
+        "missing_lines": 184
+      },
+      {
+        "file": "robert\\gui_easyrob\\bot\\bot_rag.py",
+        "missing_lines": 166
+      },
+      {
+        "file": "robert\\export_bot_docs_knowledge.py",
+        "missing_lines": 119
+      },
+      {
+        "file": "robert\\gui_easyrob\\bot\\bot_panel.py",
+        "missing_lines": 117
+      },
+      {
+        "file": "robert\\gui_easyrob\\bot\\knowledge_schema.py",
+        "missing_lines": 109
+      },
+      {
+        "file": "robert\\gui_easyrob\\bot\\workflow_results.py",
+        "missing_lines": 103
+      }
+    ]
+  },
+  "scientific_validation": [
+    "All nine original GENERATE scenarios retained, with 23 objective references and 19 independently reloaded saved-model objective checks from the preceding GENERATE audit; all nine also passed in the full starting run.",
+    "Exact CURATE descriptor selections, no-imputation success/error contracts, and CV-only KNN imputation verified.",
+    "Independent sklearn CV and every VERIFY flawed-model diagnostic match actual regression and classification workflows, both No_PFI and PFI.",
+    "PREDICT correlations, outlier identities and standardized residuals independently checked from saved descriptor/prediction data.",
+    "RF classification selection objective independently reconstructed from CV, leverage and training-gap calculations.",
+    "Actual AQME, xTB, Open Babel, native Qt/Chromium, PDF generation/rendering, local HTTP and CLI subprocesses executed. Scientific fit outputs are not mocked in independent references."
+  ],
+  "production_fixes_during_audit": {
+    "robert/gui_easyrob/bot/bot_engine.py": "Route concrete failed-workflow questions without results to structured runtime diagnostics.",
+    "robert/gui_easyrob/main/window.py": "Read valid unbracketed SMARTS written by the atom-mapping writer."
+  },
+  "source_hashes": {
+    "robert/gui_easyrob/bot/bot_engine.py": {
+      "current": "235be6e9d94eefc3fbb8afa175cb6aa6d39ae4d4c120ba215954fc5f39b03b9f",
+      "baseline": "f459b871347ad8e7a816821f7c90935c6d9f82f794b908bc4287678d0dae27aa"
+    },
+    "robert/gui_easyrob/main/window.py": {
+      "current": "1590a8f25aef72c96ac0f156199d25a45d17c15cd18b3008966ce045c47abfa9",
+      "baseline": "162bcc0729df848b87960fb3c0c860ea1a27675f0689f7e58121c71cb4a037d5"
+    }
+  },
+  "all_source_manifest_sha256": "1d8da310d444bd8d551d6f9a6d49503d24206d249823f517ffafed77195b07ca",
+  "environment_setup": "Temporary venv with system packages from the robert conda environment, AQME and pure dependencies reused from the installed cheminf environment, and native xTB/Open Babel from cheminf. Existing conda environments were not modified.",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.13.16 | packaged by Anaconda, Inc. | (main, Oct  1 2026, 20:20:25) [MSC v.1942 64 bit (AMD64)]",
+  "dependencies": {
+    "pytest": "9.2.0",
+    "pytest-cov": "7.1.0",
+    "coverage": "7.18.0",
+    "numpy": "2.3.4",
+    "scipy": "1.18.0",
+    "scikit-learn": "1.9.0",
+    "pandas": "2.3.3",
+    "PySide6": "6.9.2",
+    "weasyprint": "63.1",
+    "PyMuPDF": "1.27.2.3",
+    "rdkit": "2025.9.1",
+    "aqme": "2.0.1",
+    "checkml": "not installed in reporting interpreter"
+  },
+  "native_tools": {
+    "xtb": "6.7.1",
+    "Open Babel": "3.1.0"
+  },
+  "limitations": [
+    "85-90% target is met for combined line coverage; branch coverage and the branch-inclusive coverage.py headline are lower and are reported separately.",
+    "Execution verified on Windows with the recorded native dependencies. Linux/macOS paths are checked where applicable; native execution on those platforms was not performed.",
+    "Provider protocols use local HTTP servers; no live paid cloud-model calls were made."
+  ]
+}

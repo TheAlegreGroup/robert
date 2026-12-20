@@ -16,5 +16,4 @@ if __package__ != 'robert':
     print('ROBERT is not installed! Use: pip install robert or conda install -y -c conda-forge robert.')
 
 if __name__ == '__main__':
-    robert.main()
-    sys.exit()
+    sys.exit(robert.cli())

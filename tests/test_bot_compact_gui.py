@@ -45,11 +45,11 @@ def _all_models_run(root: Path) -> Path:
         _write(root / 'PREDICT' / f'PREDICT_{model}_data.dat', f'Starting model with all variables (No PFI)\\n- Test : R2 = {values[0]}\\nStarting model with PFI\\n- Test : R2 = {values[1]}\\nWARNING! {model} PFI issue\\nTime PREDICT: 1 seconds\\n')
         _write(root / 'VERIFY' / f'VERIFY_{model}_data.dat', 'Time VERIFY: 1 seconds\\n')
         for variant in ('No_PFI', 'PFI'):
-            _write(root / 'REPORT_models' / f'ROBERT_report_{model}_{variant}.pdf', '%PDF-1.4')
+            _write(root / 'REPORT_models' / f'CheckML_report_{model}_{variant}.pdf', '%PDF-1.4')
             _write(root / 'PREDICT' / f'{model}_{variant}.csv', 'target,target_pred\\n1,1\\n')
             _write(root / 'PREDICT' / f'Results_boundary_williams_{model}_{variant}.csv', 'leverage\\n0.2\\n')
-    _write(root / 'ROBERT_report_GB_No_PFI.pdf', '%PDF-1.4')
-    _write(root / 'ROBERT_report_RF_PFI.pdf', '%PDF-1.4')
+    _write(root / 'CheckML_report_GB_No_PFI.pdf', '%PDF-1.4')
+    _write(root / 'CheckML_report_RF_PFI.pdf', '%PDF-1.4')
     _write(root / 'GENERATE' / 'Best_model' / 'No_PFI' / 'GB.csv', 'model\\nGB\\n')
     _write(root / 'GENERATE' / 'Best_model' / 'PFI' / 'RF_PFI.csv', 'model\\nRF\\n')
     return source
@@ -59,7 +59,7 @@ def test_bot_discovers_per_model_logs_and_archived_reports(tmp_path):
     result = WorkflowResultStore().refresh(str(source), '')
     assert {item[3] for item in result.metrics} == {'PREDICT/PREDICT_GB_data.dat', 'PREDICT/PREDICT_RF_data.dat'}
     assert len(result.metrics) == 4
-    assert {item.path for item in result.artifacts if item.kind == 'pdf'} >= {f'REPORT_models/ROBERT_report_{model}_{variant}.pdf' for model in ('GB', 'RF') for variant in ('No_PFI', 'PFI')}
+    assert {item.path for item in result.artifacts if item.kind == 'pdf'} >= {f'REPORT_models/CheckML_report_{model}_{variant}.pdf' for model in ('GB', 'RF') for variant in ('No_PFI', 'PFI')}
     assert {stage.model for stage in result.stages if stage.name == 'PREDICT'} == {'GB', 'RF'}
 
 def test_bot_scopes_best_models_and_explicit_model_questions(tmp_path):
@@ -68,10 +68,10 @@ def test_bot_scopes_best_models_and_explicit_model_questions(tmp_path):
     best = (('No_PFI', 'GB'), ('PFI', 'RF'))
     selected = scope_workflow_result_snapshot(result, 'Summarize the report', selected_variants=best, available_models=('GB', 'RF'))
     answer = render_workflow_answer(selected, 'Summarize the report', full=True)
-    assert 'REPORT_models/ROBERT_report_GB_No_PFI.pdf' in answer
-    assert 'REPORT_models/ROBERT_report_RF_PFI.pdf' in answer
-    assert 'REPORT_models/ROBERT_report_GB_PFI.pdf' not in answer
-    assert 'REPORT_models/ROBERT_report_RF_No_PFI.pdf' not in answer
+    assert 'REPORT_models/CheckML_report_GB_No_PFI.pdf' in answer
+    assert 'REPORT_models/CheckML_report_RF_PFI.pdf' in answer
+    assert 'REPORT_models/CheckML_report_GB_PFI.pdf' not in answer
+    assert 'REPORT_models/CheckML_report_RF_No_PFI.pdf' not in answer
     assert '0.81' in answer and '0.32' in answer
     assert '0.82' not in answer and '0.31' not in answer
     assert 'RF PFI issue' in answer
@@ -79,8 +79,8 @@ def test_bot_scopes_best_models_and_explicit_model_questions(tmp_path):
     bounded = render_workflow_evidence(selected, 'Summarize the report', full=True, max_chars=1600)
     assert len(bounded) <= 1600
     assert '0.81' in bounded and '0.32' in bounded
-    assert 'ROBERT_report_GB_No_PFI.pdf' in bounded
-    assert 'ROBERT_report_RF_PFI.pdf' in bounded
+    assert 'CheckML_report_GB_No_PFI.pdf' in bounded
+    assert 'CheckML_report_RF_PFI.pdf' in bounded
     explicit = scope_workflow_result_snapshot(result, 'What is RF No PFI test R2?', selected_variants=best, available_models=('GB', 'RF'))
     answer = render_workflow_answer(explicit, 'What is RF No PFI test R2?')
     assert not explicit.warnings
@@ -121,10 +121,10 @@ def test_summary_button_question_uses_gui_model_selection(tmp_path):
     gui = GuiSnapshot(active_tab='Results', workflow='Full Workflow', main_csv_path=str(source), test_csv_path='', target_column='target', prediction_type='Regression', process_running=False, run_enabled=True, stop_enabled=False, recent_console='', console_terms=[], workflow_results=result, result_model='Best models', result_models=('GB', 'RF'), result_selected_variants=(('No_PFI', 'GB'), ('PFI', 'RF')))
     engine = BotEngine(KnowledgeBase.from_directory(strict=False))
     answer = engine.answer('Summarize the ROBERT report', gui, 'Heuristic', 'OpenAI', '')
-    assert 'ROBERT_report_GB_No_PFI.pdf' in answer
-    assert 'ROBERT_report_RF_PFI.pdf' in answer
-    assert 'ROBERT_report_GB_PFI.pdf' not in answer
-    assert 'ROBERT_report_RF_No_PFI.pdf' not in answer""", ('test_bot_discovers_per_model_logs_and_archived_reports', 'test_bot_scopes_best_models_and_explicit_model_questions', 'test_gui_snapshot_captures_results_buttons_and_selected_variants', 'test_all_models_summary_keeps_each_variant_in_bounded_evidence', 'test_summary_button_question_uses_gui_model_selection'), ())
+    assert 'CheckML_report_GB_No_PFI.pdf' in answer
+    assert 'CheckML_report_RF_PFI.pdf' in answer
+    assert 'CheckML_report_GB_PFI.pdf' not in answer
+    assert 'CheckML_report_RF_No_PFI.pdf' not in answer""", ('test_bot_discovers_per_model_logs_and_archived_reports', 'test_bot_scopes_best_models_and_explicit_model_questions', 'test_gui_snapshot_captures_results_buttons_and_selected_variants', 'test_all_models_summary_keeps_each_variant_in_bounded_evidence', 'test_summary_button_question_uses_gui_model_selection'), ())
 
 # Selected checks from test_bot_main_window.py
 _load_case_group('main_window', """import os

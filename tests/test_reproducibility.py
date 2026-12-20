@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from threadpoolctl import threadpool_info, threadpool_limits
 
-from robert.reproducibility import reproducible, validate_openblas_kernel, write_runtime_manifest
+from robert._internal.reproducibility import reproducible, validate_openblas_kernel, write_runtime_manifest
 
 
 def test_nested_workflows_limit_existing_pools_and_restore_on_error(monkeypatch):
@@ -51,7 +51,7 @@ def test_reference_kernel_accepts_all_matching_libraries(monkeypatch):
 
 
 def test_bootstrap_reference_overrides_cpu_autodetection(monkeypatch):
-    from robert._runtime import configure_environment
+    from robert._internal._runtime import configure_environment
 
     monkeypatch.setenv('ROBERT_OPENBLAS_CORETYPE', 'Nehalem')
     monkeypatch.setenv('OPENBLAS_CORETYPE', 'Haswell')

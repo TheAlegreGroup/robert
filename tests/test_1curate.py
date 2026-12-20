@@ -4,6 +4,7 @@
 # 	        Testing CURATE with pytest 	             #
 ######################################################.
 
+from pathlib import Path
 import os
 import sys
 import glob
@@ -76,6 +77,7 @@ def test_CURATE(test_job):
             {
                 "csv_name": f"tests/{csv_name}",
                 "type": "clas",
+                "kfold": 3,
             }
         )
 
@@ -102,17 +104,11 @@ def test_CURATE(test_job):
             model_dict = {
                 "RF": {
                     "accepted_vars": [
-                        "Csub-Csub",
-                        "Csub-H",
-                        "H-O",
                         "x10",
-                        "x11",
                         "x2",
                         "x5",
                         "x7",
-                        "x8",
                         "x9",
-                        "ynoise",
                     ],
                     "discarded_vars": ["x4", "xtest"],
                 },
@@ -127,7 +123,6 @@ def test_CURATE(test_job):
                         "x5",
                         "x7",
                         "x8",
-                        "x9",
                         "ynoise",
                     ],
                     "discarded_vars": ["x4", "xtest"],
@@ -135,7 +130,6 @@ def test_CURATE(test_job):
                 "NN": {
                     "accepted_vars": [
                         "Csub-Csub",
-                        "Csub-H",
                         "H-O",
                         "x10",
                         "x11",
@@ -179,19 +173,24 @@ def test_CURATE(test_job):
                 assert "Target_values" in db_model.columns
                 # 4. Discarded variables are removed
                 assert "xtest" not in db_model.columns
-                # 5. The rest of the variables are kept
-                for var in model_dict[model]["accepted_vars"]:
-                    assert var in db_model.columns
-                assert (
-                    len(db_model.columns) == len(model_dict[model]["accepted_vars"]) + 2
-                )
+                # Frozen seed-0 selections for the reserved-test protocol;
+                # retain the former exact descriptor checks, including MVL.
+                selected = set(db_model) - {'Name', 'Target_values', 'Set'}
+                assert selected == set(model_dict[model]["accepted_vars"])
+                assert 'Set' in db_model
+                assert db_model.Set.isin(['Training', 'Test']).all()
+                assert db_model.Set.value_counts().to_dict() == {'Training': 30, 'Test': 7}
 
                 # Check if the descriptors were reduced correctly (less than 1/3 of the data points)
                 n_descps = (
-                    len(db_model.columns) - 2
-                )  # subtracting 'Name' and 'Target_values'
-                datapoints = len(db_model)
-                assert n_descps < (datapoints / 3)
+                    len(db_model.columns) - 3
+                )
+                datapoints = db_model.Set.eq('Training').sum()
+                if model == 'MVL':
+                    # Light MVL curation keeps the post-correlation pool for GENERATE.
+                    assert n_descps == len(model_dict[model]['accepted_vars'])
+                else:
+                    assert 1 <= n_descps <= round(datapoints / 3)
 
             # check that categorical variables are converted with one-hot encoding
             db_final = pd.read_csv(f"{path_curate}/Robert_example_CURATE.csv")
@@ -205,7 +204,7 @@ def test_CURATE(test_job):
             # check that the CURATE options are stored
             db_save = pd.read_csv(f"{path_curate}/CURATE_options.csv")
             assert db_save["y"][0] == "Target_values"
-            assert db_save["ignore"][0] == "['Name']"
+            assert db_save["ignore"][0] == "['Name', 'Set']"
             assert "Robert_example_CURATE.csv" in db_save["csv_name"][0]
 
             # check that the Pearson heatplot is created
@@ -265,8 +264,10 @@ def test_CURATE(test_job):
         # 1. Check if values are added with the KNN imputer  with <90% descriptors are discarded
         assert isinstance(db_final["x2"][4], (int, float))
         assert isinstance(db_final["x2"][0], (int, float))
-        # 2. Check if columns with <90% descriptors are discarded
-        assert "x10" not in db_final.columns
+        # x10 now passes the missingness threshold in the CV pool; held-out
+        # missing values must not cause a training descriptor to be removed.
+        assert "x10" in db_final.columns
+        assert db_final.x10.notna().all()
         # 3. Check if rows with <50% descriptors are discarded and whether the imputer worked on cols with int
         assert int(db_final["x2"].notna().sum()) == 36
         assert int(db_final["x7"].notna().sum()) == 36
@@ -279,12 +280,18 @@ def test_CURATE(test_job):
             "discard": ["xtest"],
             "auto_fill": False,
         }
-        _ = curate(**auto_fill_kwargs)
-
-        # check that columns with missing values were removed
+        # Some descriptors are complete in CV but missing in the holdout.
+        # auto_fill=False cannot transform those rows; do not silently learn
+        # an exclusion from the held-out data or enable imputation instead.
+        with pytest.raises(ValueError, match='auto_fill=False'):
+            curate(**auto_fill_kwargs)
+        # Preserve the old successful no-imputation protocol as well. With an
+        # explicit zero holdout, exclusions are learned from the whole CV pool.
+        curate(**auto_fill_kwargs, test_set=0, auto_test=False)
         db_final = pd.read_csv(f"{path_curate}/auto_fill_CURATE.csv")
-        assert "x2" in db_final.columns
-        assert len(db_final.columns) == 3
+        assert set(db_final) == {'x2', 'Name', 'Target_values', 'Set'}
+        assert db_final.Set.eq('Training').all()
+        assert db_final.x2.notna().all()
 
     elif test_job == "corr_filter_x":
         corr_filter_x_kwargs = {
@@ -345,53 +352,33 @@ def test_CURATE(test_job):
         assert "ynoise" in db_final.columns
 
     elif test_job == "csv_separator":
-        # restore original files
-        if os.path.exists(f"{path_tests}/Robert_example_separator_original.csv"):
-            if os.path.exists(f"{path_tests}/Robert_example_separator.csv"):
-                os.remove(f"{path_tests}/Robert_example_separator.csv")
-                shutil.move(
-                    f"{path_tests}/Robert_example_separator_original.csv",
-                    f"{path_tests}/Robert_example_separator.csv",
-                )
-
-        # Test to check if the separator of the CSV file is correctly read
+        source = Path(path_curate).parent / "tests" / "Robert_example_separator.csv"
+        original = source.read_bytes()
+        original_frame = pd.read_csv(source, sep=";")
         csv_separator_kwargs = {
-            "csv_name": f"{path_tests}/Robert_example_separator.csv",
+            "csv_name": str(source),
             "y": "Target_values",
             "names": "Name",
             "discard": ["xtest"],
         }
         _ = curate(**csv_separator_kwargs)
 
-        # check that the DAT file has a warning about the separator
         assert not os.path.exists("CURATE_data.dat")
-        outfile = open(f"{path_curate}/CURATE_data.dat", "r")
-        outlines = outfile.readlines()
-        outfile.close()
-        input_found = False
-        for line in outlines:
-            if (
-                "x  WARNING! The original database was not a valid CSV (i.e., formatting issues from Microsoft Excel?)."
-                in line
-            ):
-                input_found = True
-        assert input_found
+        log = (Path(path_curate) / "CURATE_data.dat").read_text(encoding="utf-8")
+        assert "CSV delimiter detected: semicolon. Input file preserved unchanged." in log
+        assert source.read_bytes() == original
+        assert not source.with_name("Robert_example_separator_original.csv").exists()
 
-        # check that the CSV file has the correct separator
-        csv_file = pd.read_csv(
-            f"{path_tests}/Robert_example_separator_original.csv", sep=";"
-        )
-        csv_file_new = pd.read_csv(
-            f"{path_tests}/Robert_example_separator.csv", sep=","
-        )
-        assert csv_file.equals(csv_file_new)
-
-        # restore original files
-        os.remove(f"{path_tests}/Robert_example_separator.csv")
-        shutil.move(
-            f"{path_tests}/Robert_example_separator_original.csv",
-            f"{path_tests}/Robert_example_separator.csv",
-        )
+        # The parsed input must curate identically to an ordinary comma CSV.
+        comma_source = source.with_name("separator_comma_reference.csv")
+        original_frame.to_csv(comma_source, index=False)
+        reference_dir = Path(path_curate).with_name("CURATE_comma_reference")
+        reference_kwargs = dict(csv_separator_kwargs, csv_name=str(comma_source),
+                                destination=str(reference_dir))
+        _ = curate(**reference_kwargs)
+        actual = pd.read_csv(Path(path_curate) / "Robert_example_separator_CURATE.csv")
+        expected = pd.read_csv(reference_dir / "separator_comma_reference_CURATE.csv")
+        pd.testing.assert_frame_equal(actual, expected)
 
     elif test_job == "missing_input":
         # since we're inputting values for input() prompts, we use command lines and provide
@@ -464,11 +451,11 @@ def test_CURATE(test_job):
         db_final = pd.read_csv(
             f"{path_curate}/{csv_name.split('.csv')[0]}_CURATE_NN.csv"
         )
-        assert "E_HOMO" not in db_final.columns
-
-        accepted_vars = ["V_Bur", "dist", "rando1", "rando2", "rando3", "rando4"]
-        for var in accepted_vars:
-            assert var in db_final.columns
+        selected = set(db_final) - {'Name', 'Target_values', 'Set'}
+        # Independently reproduced with sklearn MLPRegressor(4,4), fitted on
+        # the 14 CV rows, followed by five permutation-importance repeats.
+        assert selected == {'E_HOMO', 'V_Bur', 'dist', 'rando1', 'rando4'}
+        assert 2 <= len(selected) <= round(db_final.Set.eq('Training').sum()/3)
 
 
 # tests that CURATE stops (instead of failing later or silently dropping rows) if the y column has
@@ -482,7 +469,7 @@ def test_CURATE(test_job):
         ("y_mixed", ["1.5", "2.5", "abc", "4.5", "5.5", "6.5"], "mixes numbers and text"),
     ],
 )
-def test_CURATE_invalid_y(test_job, y_values, expected_msg):
+def test_CURATE_invalid_y(test_job, y_values, expected_msg, capsys):
     path_scratch = os.path.join(os.getcwd(), f"scratch_{test_job}")
     if os.path.exists(path_scratch):
         shutil.rmtree(path_scratch)
@@ -502,12 +489,12 @@ def test_CURATE_invalid_y(test_job, y_values, expected_msg):
         df.to_csv(csv_path, index=False)
 
         os.chdir(path_scratch)
-        with pytest.raises(SystemExit):
+        with pytest.raises(RuntimeError):
             curate(y="y", csv_name="invalid_y.csv", names="Name")
 
         # the program must stop with a clear message and without creating any output
-        with open(glob.glob(f"{path_scratch}/**/CURATE_data.dat", recursive=True)[0], "r") as datfile:
-            assert expected_msg in datfile.read()
+        assert expected_msg in capsys.readouterr().out
+        assert not os.path.exists(os.path.join(path_scratch, 'CURATE'))
         assert len(glob.glob(f"{path_scratch}/**/*_CURATE*.csv", recursive=True)) == 0
     finally:
         os.chdir(path_original)
@@ -563,7 +550,7 @@ def test_CURATE_PFI_zero_positive_importance_floor():
         assert len(nn_csv) == 1
         nn_df = pd.read_csv(nn_csv[0])
         # at least the same floor RFECV uses for the other models (min_features_to_select=2)
-        assert len(nn_df.columns) - 2 >= 2  # minus Name and y
+        assert len(nn_df.columns) - 3 >= 2  # minus Name, y and Set
     finally:
         os.chdir(path_original)
         shutil.rmtree(path_scratch, ignore_errors=True)
@@ -597,8 +584,8 @@ def test_CURATE_rfecv_runs_without_correlation_filters(tmp_path):
         rf_csv = tmp_path / "CURATE" / "data_CURATE_RF.csv"
         assert rf_csv.exists()
         rf_df = pd.read_csv(rf_csv)
-        assert 2 <= len(rf_df.columns) - 2 <= round(n / 3)
+        assert 2 <= len(rf_df.columns) - 3 <= round(rf_df.Set.eq('Training').sum() / 3)
         general_df = pd.read_csv(tmp_path / "CURATE" / "data_CURATE.csv")
-        assert len(general_df.columns) - 2 == p
+        assert len(general_df.columns) - 3 == p
     finally:
         os.chdir(path_original)

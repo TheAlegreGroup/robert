@@ -1,7 +1,9 @@
 from pathlib import Path
+import subprocess
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 import robert.aqme as aqme_module
 
@@ -45,3 +47,161 @@ def test_aqme_output_uses_csv_name_when_input_path_is_absolute(tmp_path, monkeyp
     output = tmp_path / "AQME-ROBERT_interpret_external_test.csv"
     assert output.is_file()
     assert pd.read_csv(output)["HOMO"].tolist() == [-1.0, -2.0]
+
+
+@pytest.fixture
+def aqme_case(tmp_path, monkeypatch):
+    """Exercise the complete handoff while substituting only the external calculation."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        aqme_module, 'load_database',
+        lambda _runner, path, _job_type, print_info=False: (
+            pd.read_csv(path, converters={'code_name': str}), None, None
+        ),
+    )
+    messages = []
+    runner = object.__new__(aqme_module.aqme)
+    runner.args = SimpleNamespace(
+        descp_lvl='interpret', ignore=[], nprocs=1, qdescp_keywords='',
+        log=SimpleNamespace(write=messages.append),
+    )
+
+    def run(frame, make_output, level='interpret'):
+        runner.args.descp_lvl = level
+        source = tmp_path / 'input.csv'
+        frame.to_csv(source, index=False)
+
+        def fake_run(_runner, command, _keywords):
+            path = Path(command[command.index('--input') + 1])
+            current = pd.read_csv(path, converters={'code_name': str})
+            output = make_output(current, path.stem)
+            if output is not None:
+                output.to_csv(f'AQME-ROBERT_{level}_{path.stem}.csv', index=False)
+
+        monkeypatch.setattr(aqme_module.aqme, 'run_aqme', fake_run)
+        runner.run_csearch_qdescp(str(source), aqme_test=True)
+        return pd.read_csv(f'AQME-ROBERT_{level}_input.csv', converters={'code_name': str})
+
+    return run, messages
+
+
+@pytest.mark.parametrize('level', ['interpret', 'denovo', 'full'])
+@pytest.mark.parametrize('multiple_smiles', [False, True])
+def test_descriptor_rows_follow_molecule_ids(aqme_case, level, multiple_smiles):
+    run, _ = aqme_case
+    source = pd.DataFrame({
+        'code_name': ['mol_b', 'mol_a', 'mol_c'], 'target': [2., 1., 3.],
+        'SMILES': ['CCC', 'CCO', 'CC'],
+    })
+    if multiple_smiles:
+        source = source.rename(columns={'SMILES': 'SMILES_sub'})
+        source['SMILES_solvent'] = ['O', 'CO', 'CCO']
+
+    def reversed_output(current, stem):
+        offset = 100 if stem.endswith('_solvent') else 0
+        current['HOMO'] = [offset + 2., offset + 1., offset + 3.]
+        # Column order also need not match AQME's input.
+        return current[['HOMO', 'SMILES', 'code_name']].iloc[::-1]
+
+    result = run(source, reversed_output, level)
+    pd.testing.assert_frame_equal(result[source.columns], source)
+    assert result['HOMO_sub' if multiple_smiles else 'HOMO'].tolist() == [2., 1., 3.]
+    if multiple_smiles:
+        assert result['HOMO_solvent'].tolist() == [102., 101., 103.]
+    assert not Path('CSEARCH/sdf_temp').exists()
+
+
+@pytest.mark.parametrize('multiple_smiles', [False, True])
+def test_missing_calculations_preserve_rows_without_shifting_descriptors(aqme_case, multiple_smiles):
+    run, messages = aqme_case
+    source = pd.DataFrame({
+        'code_name': ['a', 'b', 'c'], 'SMILES': ['CCO', 'CCC', 'CC'], 'target': [1., 2., 3.],
+    })
+    if multiple_smiles:
+        source = source.rename(columns={'SMILES': 'SMILES_sub'})
+        source['SMILES_solvent'] = ['O', 'CO', 'CCO']
+
+    def partial_output(current, stem):
+        current['HOMO'] = [10., 20., 30.]
+        # Different calculations can fail for each descriptor block.
+        return current.iloc[[1, 0] if stem.endswith('_solvent') else [2, 1]]
+
+    result = run(source, partial_output)
+    pd.testing.assert_frame_equal(result[source.columns], source)
+    column = 'HOMO_sub' if multiple_smiles else 'HOMO'
+    assert pd.isna(result.loc[0, column])
+    assert result[column].iloc[1:].tolist() == [20., 30.]
+    if multiple_smiles:
+        assert result['HOMO_solvent'].iloc[:2].tolist() == [10., 20.]
+        assert pd.isna(result.loc[2, 'HOMO_solvent'])
+    assert any('retained with missing descriptor values' in message for message in messages)
+
+
+def test_identical_smiles_keep_descriptor_fallback(aqme_case):
+    run, _ = aqme_case
+    source = pd.DataFrame({'code_name': ['a', 'b'], 'SMILES': ['CCO', 'CCO'], 'target': [1., 2.]})
+
+    def one_calculation(current, _stem):
+        current['HOMO'] = [10., 20.]
+        return current.iloc[[1]]
+
+    result = run(source, one_calculation)
+    assert result['code_name'].tolist() == ['a', 'b']
+    assert result['HOMO'].tolist() == [20., 20.]
+
+
+def test_identical_smiles_with_different_charge_do_not_share_descriptors(aqme_case):
+    run, _ = aqme_case
+    source = pd.DataFrame({
+        'code_name': ['a', 'b'], 'SMILES': ['CCO', 'CCO'],
+        'charge': [0, 1], 'target': [1., 2.],
+    })
+    result = run(source, lambda current, _stem: current.assign(HOMO=[10., 20.]).iloc[[1]])
+    assert pd.isna(result.loc[0, 'HOMO'])
+    assert result.loc[1, 'HOMO'] == 20.
+
+
+@pytest.mark.parametrize('bad_ids', [['a', 'a'], ['a', 'unexpected'], ['a', '']])
+def test_invalid_output_identifiers_are_rejected(aqme_case, bad_ids):
+    run, _ = aqme_case
+    source = pd.DataFrame({'code_name': ['a', 'b'], 'SMILES': ['CCO', 'CCC'], 'target': [1., 2.]})
+
+    def invalid_output(current, _stem):
+        current['code_name'] = bad_ids
+        current['HOMO'] = [10., 20.]
+        return current
+
+    with pytest.raises(ValueError, match='code_name'):
+        run(source, invalid_output)
+    assert not Path('AQME-ROBERT_interpret_input.csv').exists()
+
+
+def test_stale_descriptor_outputs_do_not_enter_the_current_run(aqme_case):
+    run, _ = aqme_case
+    pd.DataFrame({'code_name': ['old'], 'STALE': [999.]}).to_csv(
+        'AQME-ROBERT_interpret_AQME_indiv_old.csv', index=False,
+    )
+    source = pd.DataFrame({'code_name': ['a', 'b'], 'SMILES': ['CCO', 'CCC'], 'target': [1., 2.]})
+    result = run(source, lambda current, _stem: current.assign(HOMO=[10., 20.]))
+    assert 'STALE' not in result.columns
+    assert result['HOMO'].tolist() == [10., 20.]
+
+
+def test_success_without_new_output_cannot_reuse_a_stale_file(aqme_case):
+    run, _ = aqme_case
+    source = pd.DataFrame({'code_name': ['a', 'b'], 'SMILES': ['CCO', 'CCC'], 'target': [1., 2.]})
+    source.assign(HOMO=[999., 999.]).to_csv('AQME-ROBERT_interpret_AQME_indiv.csv', index=False)
+    with pytest.raises(FileNotFoundError, match='expected descriptor output'):
+        run(source, lambda _current, _stem: None)
+
+
+def test_failed_aqme_subprocess_is_propagated(monkeypatch):
+    runner = object.__new__(aqme_module.aqme)
+
+    def failed_run(command, **kwargs):
+        assert kwargs['check'] is True
+        raise subprocess.CalledProcessError(2, command)
+
+    monkeypatch.setattr(aqme_module.subprocess, 'run', failed_run)
+    with pytest.raises(subprocess.CalledProcessError):
+        runner.run_aqme(['python', '-m', 'aqme'], '--nprocs 1')

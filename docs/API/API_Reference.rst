@@ -19,10 +19,11 @@ Main modules
 Other modules
 =============
 
+For a guided introduction and integration examples, see :doc:`robert.api`.
+
 .. toctree::
    :maxdepth: 1
 
-   robert.api
    robert.generate_utils
    robert.predict_utils
    robert.utils

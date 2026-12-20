@@ -10,6 +10,10 @@ import glob
 import pytest
 import shutil
 import subprocess
+import ast
+import re
+import numpy as np
+import pandas as pd
 from pathlib import Path
 from robert.predict import predict
 
@@ -70,7 +74,7 @@ def test_PREDICT(test_job):
             "False",
         ]
 
-        subprocess.run(cmd_robert)
+        subprocess.run(cmd_robert, check=True)
 
     else:
         # all_models defaults to True now (see the design discussion in generate.py) - this
@@ -93,6 +97,35 @@ def test_PREDICT(test_job):
     outlines = outfile.readlines()
     outfile.close()
     assert "ROBERT v" in outlines[0]
+    # The selected model and descriptors can change as MVL search improves.
+    # Check correlation diagnostics against its actual saved descriptor set.
+    params_folder = Path(path_main) / 'GENERATE/Best_model/No_PFI'
+    params_path = next(p for p in params_folder.glob('*.csv') if not p.name.endswith('_db.csv'))
+    parameters = pd.read_csv(params_path).iloc[0]
+    model_database = pd.read_csv(params_path.with_name(params_path.stem + '_db.csv'))
+    descriptors = ast.literal_eval(parameters.X_descriptors)
+    correlations = model_database[descriptors].corr()
+    correlated_pairs = [(left, right, correlations.loc[left, right])
+                        for index, left in enumerate(descriptors) for right in descriptors[index+1:]
+                        if abs(correlations.loc[left, right]) > .8]
+    prediction_path = next(p for p in Path(path_predict).glob('*_No_PFI.csv')
+                           if not p.name.startswith('Results_boundary_williams_'))
+    predictions = pd.read_csv(prediction_path)
+    assert predictions.Name.is_unique
+    assert predictions.Set.value_counts().to_dict() == {'CV': 30, 'Test': 7}
+    assert np.isfinite(predictions[['Target_values_pred', 'Target_values_pred_sd']]).all().all()
+    assert predictions.Target_values_pred_sd.ge(0).all()
+    if test_job != 'clas':
+        absolute_errors = (predictions.Target_values - predictions.Target_values_pred).abs()
+        cv_errors = absolute_errors[predictions.Set.eq('CV')]
+        error_sd = float(cv_errors.std(ddof=0)) or 1.
+        standardized_errors = (absolute_errors - cv_errors.mean()) / error_sd
+        threshold = 4 if test_job == 't_value' else 2
+        expected_outliers = {
+            subset: dict(zip(predictions.loc[mask, 'Name'].astype(str), standardized_errors[mask]))
+            for subset in ('CV', 'Test')
+            for mask in [predictions.Set.eq(subset) & standardized_errors.abs().gt(threshold)]
+        }
     categor_test = False
     y_distrib_found, pearson_found = False, False
     outliers_found, results_found, proportion_found = False, False, False
@@ -114,21 +147,40 @@ def test_PREDICT(test_job):
         elif (
             "x  There are missing descriptors in the test set! Looking for categorical variables converted from CURATE"
             in line
+            or "Fitted CURATE preprocessing reused" in line
         ):
             categor_test = True
         elif "Outliers plot saved in" in line and "No_PFI" in line:
             outliers_found = True
             if test_job != "clas":
                 train_outliers = int(outlines[i + 1].split()[1])
+                assert train_outliers == len(expected_outliers['CV'])
                 if test_job == "t_value":
                     assert train_outliers == 0
                     test_line = outlines[i + 2 + train_outliers]
                     assert "Test:" in test_line and "outliers" in test_line
                 else:
                     assert train_outliers > 0
-                    assert "-  19 (" in outlines[i + 2]
+                    reported = {}
+                    for entry in outlines[i+2:i+2+train_outliers]:
+                        match = re.search(r'-\s+(.+?) \(([-+0-9.eE]+) SDs\)', entry)
+                        assert match is not None
+                        reported[match.group(1)] = float(match.group(2))
+                    assert set(reported) == set(expected_outliers['CV'])
+                    for name, value in reported.items():
+                        assert value == pytest.approx(expected_outliers['CV'][name], rel=.05, abs=.02)
                     test_line = outlines[i + 2 + train_outliers]
                     assert "Test:" in test_line and "outliers" in test_line
+                test_start = i + 2 + train_outliers
+                assert int(outlines[test_start].split()[1]) == len(expected_outliers['Test'])
+                reported_test = {}
+                for entry in outlines[test_start+1:test_start+1+len(expected_outliers['Test'])]:
+                    match = re.search(r'-\s+(.+?) \(([-+0-9.eE]+) SDs\)', entry)
+                    assert match is not None
+                    reported_test[match.group(1)] = float(match.group(2))
+                assert set(reported_test) == set(expected_outliers['Test'])
+                for name, value in reported_test.items():
+                    assert value == pytest.approx(expected_outliers['Test'][name], rel=.05, abs=.02)
 
         if test_job == "clas":
             if (
@@ -137,10 +189,15 @@ def test_PREDICT(test_job):
             ):
                 pearson_found = True
         else:
-            if (
-                "x  WARNING! Noticeable correlations observed (up to r = -0.84 or R2 = 0.7, for x5 and x8)"
-                in line
-            ):
+            if 'correlations observed' in line:
+                assert correlated_pairs
+                left, right, coefficient = max(correlated_pairs, key=lambda pair: abs(pair[2]))
+                severity = 'High' if abs(coefficient) > .84 else 'Noticeable'
+                assert (f'{severity} correlations observed (up to r = {coefficient:.2} or '
+                        f'R2 = {coefficient**2:.2}, for {left} and {right})') in line
+                pearson_found = True
+            elif 'Correlations between variables are acceptable' in line:
+                assert not correlated_pairs
                 pearson_found = True
         if test_job == "clas":
             if "o  Your data seems quite uniform" in line:

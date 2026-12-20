@@ -105,7 +105,7 @@ def _console_specific_diagnosis(snapshot: GuiSnapshot) -> Diagnosis | None:
     if not lowered:
         return None
 
-    report_match = re.search(r"\bROBERT_report(?:_[A-Za-z0-9_]+)?\.pdf\b", console, re.IGNORECASE)
+    report_match = re.search(r"\bCheckML_report(?:_[A-Za-z0-9_]+)?\.pdf\b", console, re.IGNORECASE)
     if report_match and ("not found" in lowered or "filenotfounderror" in lowered):
         report_name = report_match.group(0)
         return Diagnosis(
@@ -242,7 +242,7 @@ def _tab_gating_diagnosis(snapshot: GuiSnapshot, mentioned_tab: str) -> Diagnosi
         return Diagnosis(
             summary="The Reports tab is disabled because no report output has been detected yet.",
             reason="The Reports tab is unlocked by the generated ROBERT PDF rather than by selecting the workflow alone.",
-            next_step="Run the workflow until the reporting stage completes and confirm that a `ROBERT_report_*.pdf` file is created successfully.",
+            next_step="Run the workflow until the reporting stage completes and confirm that a `CheckML_report_*.pdf` file is created successfully.",
         )
 
     if mentioned_tab == "Images":

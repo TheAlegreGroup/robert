@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="220" viewBox="0 0 880 220" role="img" aria-labelledby="title desc">
+  <title id="title">Automatic classification objective</title>
+  <desc id="desc">The training and validation pool supplies ordinary repeated stratified CV and an automatic high-leverage holdout. Each contributes half of the optimization score. The independent test set is reserved.</desc>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#526579"/></marker></defs>
+  <rect width="880" height="220" rx="12" fill="#f3f6fa"/>
+  <g stroke="#526579" stroke-width="2" marker-end="url(#arrow)" fill="none">
+    <path d="M239 100H268V58H303"/><path d="M268 100V144H303"/>
+    <path d="M578 58H610V100H644"/><path d="M578 144H610V100"/>
+  </g>
+  <g font-family="Arial,sans-serif" text-anchor="middle">
+    <rect x="24" y="61" width="215" height="78" rx="8" fill="white" stroke="#b8c6d5"/>
+    <text x="131" y="92" font-size="17" font-weight="bold" fill="#173453">Training + validation</text>
+    <text x="131" y="117" font-size="14" fill="#42586f">Same pool, two evaluations</text>
+    <rect x="304" y="23" width="274" height="69" rx="8" fill="#175d9c"/>
+    <text x="441" y="51" font-size="16" font-weight="bold" fill="white">Ordinary repeated CV</text>
+    <text x="441" y="74" font-size="14" fill="white">50% of the score</text>
+    <rect x="304" y="110" width="274" height="69" rx="8" fill="#23715b"/>
+    <text x="441" y="138" font-size="16" font-weight="bold" fill="white">Automatic leverage holdout</text>
+    <text x="441" y="161" font-size="14" fill="white">50% of the score</text>
+    <rect x="646" y="61" width="210" height="78" rx="8" fill="white" stroke="#175d9c" stroke-width="2"/>
+    <text x="751" y="92" font-size="17" font-weight="bold" fill="#173453">Choose a classifier</text>
+    <text x="751" y="117" font-size="14" fill="#42586f">Higher signed MCC is better</text>
+    <text x="440" y="205" font-size="14" fill="#42586f">Independent test rows are reserved. Unavailable leverage validation: ordinary CV only.</text>
+  </g>
+</svg>

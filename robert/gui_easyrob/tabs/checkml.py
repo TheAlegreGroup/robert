@@ -320,7 +320,7 @@ class CheckMLTab(QWidget):
 
         input_layout.addLayout(row1)
 
-        # no "ignore columns" option (see the CheckML publication and docs/Report/checkml_database.rst):
+        # no "ignore columns" option (see the CheckML publication and docs/CheckML/checkml_database.rst):
         # the CSV must contain only the names, target and descriptors used by the model, plus an
         # optional SMILES column that is excluded from the descriptors automatically. Every other
         # column is used as a descriptor, and text columns stop the run (see _validate())
@@ -805,7 +805,7 @@ class CheckMLTab(QWidget):
 
         command = self._build_command()
         run_dir = os.path.dirname(self.csv_path)
-        report_path = Path(run_dir) / "ROBERT_report_No_PFI.pdf"
+        report_path = Path(run_dir) / "CheckML_report_No_PFI.pdf"
         report_stat = report_path.stat() if report_path.is_file() else None
         self._report_before_run = (
             (report_stat.st_mtime_ns, report_stat.st_size) if report_stat else None
@@ -860,7 +860,7 @@ class CheckMLTab(QWidget):
         # ROBERT also exits with code 0 when it stops on a bad input (i.e. an invalid option or a
         # CSV name with spaces), so success also needs the report the run is supposed to produce
         run_dir = os.path.dirname(self.csv_path) if self.csv_path else ""
-        report_path = Path(run_dir) / "ROBERT_report_No_PFI.pdf"
+        report_path = Path(run_dir) / "CheckML_report_No_PFI.pdf"
         report_stat = report_path.stat() if report_path.is_file() else None
         report_created = report_stat is not None and (
             self._report_before_run is None

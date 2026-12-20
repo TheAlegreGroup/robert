@@ -17,12 +17,13 @@ from robert.checkml import checkml
 from robert.curate import curate
 from robert.verify import verify
 from robert.predict import predict
+from robert.utils import deserialize_model_params
 
 # saves the working directory
 path_main = os.getcwd()
 
 folders_to_reset = ['CURATE', 'GENERATE', 'VERIFY', 'PREDICT', 'CHECKML']
-files_to_reset = ['report_debug_No_PFI.txt', 'report_debug_PFI.txt', 'ROBERT_report_No_PFI.pdf', 'ROBERT_report_PFI.pdf']
+files_to_reset = ['report_debug_No_PFI.txt', 'report_debug_PFI.txt', 'CheckML_report_No_PFI.pdf', 'CheckML_report_PFI.pdf']
 
 
 def _clean_checkml_run():
@@ -74,8 +75,8 @@ def test_CHECKML():
     assert len(glob.glob(os.path.join(path_main, "PREDICT", "*.dat"))) == 1
 
     # REPORT completed and produced the (No PFI only) PDF
-    assert os.path.exists(os.path.join(path_main, "ROBERT_report_No_PFI.pdf"))
-    assert not os.path.exists(os.path.join(path_main, "ROBERT_report_PFI.pdf"))
+    assert os.path.exists(os.path.join(path_main, "CheckML_report_No_PFI.pdf"))
+    assert not os.path.exists(os.path.join(path_main, "CheckML_report_PFI.pdf"))
 
     # sanity check that the debug report log doesn't contain an unhandled traceback
     debug_report = os.path.join(path_main, "report_debug_No_PFI.txt")
@@ -119,8 +120,8 @@ def test_CHECKML_module():
     assert len(glob.glob(os.path.join(path_main, "PREDICT", "*.dat"))) == 1
 
     # REPORT completed and produced the (No PFI only) PDF
-    assert os.path.exists(os.path.join(path_main, "ROBERT_report_No_PFI.pdf"))
-    assert not os.path.exists(os.path.join(path_main, "ROBERT_report_PFI.pdf"))
+    assert os.path.exists(os.path.join(path_main, "CheckML_report_No_PFI.pdf"))
+    assert not os.path.exists(os.path.join(path_main, "CheckML_report_PFI.pdf"))
 
     debug_report = os.path.join(path_main, "report_debug_No_PFI.txt")
     assert os.path.exists(debug_report)
@@ -174,7 +175,7 @@ def test_CHECKML_module():
         assert scores[f"full_cv_diff_{side}_No PFI"] == pytest.approx(
             abs(scores[f"rmse_{side}_cv_No PFI"]/scores["rmse_full_No PFI"] - 1)*100
         )
-    with pymupdf.open(os.path.join(path_main, "ROBERT_report_No_PFI.pdf")) as pdf:
+    with pymupdf.open(os.path.join(path_main, "CheckML_report_No_PFI.pdf")) as pdf:
         first_page = pdf[0].get_text()
         assert first_page.count("Score breakdown") == 2
         assert "CV-Test Split Diagnostic" in first_page
@@ -220,7 +221,7 @@ def test_CHECKML_custom_sklearn_model_and_user_split():
         assert os.path.exists(params_csv)
         params_row = pd.read_csv(params_csv).iloc[0]
         assert params_row["model"] == "Ridge"
-        assert json.loads(params_row["params"])["alpha"] == 0.5
+        assert deserialize_model_params(params_row["params"])["alpha"] == 0.5
 
         # the 'Set' column was honored directly: 22 Training rows, 15 relabeled Test rows
         with open(os.path.join(path_main, "PREDICT", "PREDICT_data.dat"), encoding="utf-8") as f:
@@ -243,7 +244,7 @@ def test_CHECKML_custom_sklearn_model_and_user_split():
         # the user forced the test set (15 points instead of ROBERT's systematic ~20% split),
         # so the score isn't calibrated for this run and must NOT be calculated
         assert "Score not available" in debug_content
-        assert "chosen by the user (Set column)" in debug_content
+        assert "the Set column defines a user-selected test set" in debug_content
     finally:
         for path in (combined_path, model_params_path):
             if os.path.exists(path):
@@ -282,7 +283,7 @@ def test_CHECKML_classification():
         params_row = pd.read_csv(params_csv).iloc[0]
         assert params_row["type"] == "clas"
         assert params_row["error_type"] == "mcc"
-        resolved_params = json.loads(params_row["params"])
+        resolved_params = deserialize_model_params(params_row["params"])
         assert resolved_params["n_estimators"] == 50
         assert resolved_params["max_depth"] == 5
 
@@ -309,7 +310,7 @@ def test_CHECKML_classification():
         assert "Rerun PREDICT" not in debug_content
         import pymupdf
 
-        with pymupdf.open(os.path.join(path_main, "ROBERT_report_No_PFI.pdf")) as pdf:
+        with pymupdf.open(os.path.join(path_main, "CheckML_report_No_PFI.pdf")) as pdf:
             first_page = pdf[0].get_text()
             for text in ("Model metrics", "10x 5-fold CV : Accur.", "Test : Accur.",
                          "Score breakdown (see Section B, left)", "CV-Test Split Diagnostic",
@@ -333,7 +334,7 @@ def test_CHECKML_classification():
         assert "SCORES MAY BE OPTIMISTIC" not in debug_content
         # same for the user-forced test set (15 points): no calibrated score
         assert "Score not available" in debug_content
-        assert "chosen by the user (Set column)" in debug_content
+        assert "the Set column defines a user-selected test set" in debug_content
     finally:
         for path in (combined_path, model_params_path):
             if os.path.exists(path):
@@ -366,7 +367,7 @@ def test_CHECKML_user_set_of_standard_size_has_no_score():
         with open(os.path.join(path_main, "report_debug_No_PFI.txt"), "r", encoding="utf-8") as f:
             debug_content = f.read()
         assert "Score not available" in debug_content
-        assert "chosen by the user (Set column)" in debug_content
+        assert "the Set column defines a user-selected test set" in debug_content
     finally:
         if os.path.exists(combined_path):
             os.remove(combined_path)
@@ -398,7 +399,7 @@ def test_CHECKML_nonstandard_split_has_no_score():
         with open(os.path.join(path_main, "report_debug_No_PFI.txt"), "r", encoding="utf-8") as f:
             debug_content = f.read()
         assert "Score not available" in debug_content
-        assert "non-standard split method" in debug_content
+        assert "a non-standard test split was used" in debug_content
     finally:
         if os.path.exists(combined_path):
             os.remove(combined_path)
@@ -420,7 +421,7 @@ def test_score_ratio_with_zero_error_baseline():
     assert not safe_ratio(1.2, 0) <= 1.5
 
 
-def test_CHECKML_text_descriptor_column():
+def test_CHECKML_text_descriptor_column(capsys):
     """
     CHECKML doesn't one-hot encode (unlike CURATE), so a text descriptor column must stop the
     program with a clear message instead of failing later inside scikit-learn. A SMILES column is
@@ -443,23 +444,21 @@ def test_CHECKML_text_descriptor_column():
         # SMILES alone: excluded automatically, runs normally
         checkml(y="Target_values", names="Name", csv_name=smiles_path)
         assert os.path.exists(os.path.join(path_main, "GENERATE", "Best_model", "No_PFI", "MVL.csv"))
-        assert os.path.exists(os.path.join(path_main, "ROBERT_report_No_PFI.pdf"))
+        assert os.path.exists(os.path.join(path_main, "CheckML_report_No_PFI.pdf"))
 
         # any other text column stops the run
         _clean_checkml_run()
-        with pytest.raises(SystemExit):
+        with pytest.raises(RuntimeError):
             checkml(y="Target_values", names="Name", csv_name=csv_path)
-        with open(os.path.join(path_main, "CHECKML", "CHECKML_data.dat"), encoding="utf-8") as f:
-            assert "contain text" in f.read()
+        assert "contain text" in capsys.readouterr().out
         assert not os.path.exists(os.path.join(path_main, "GENERATE"))
 
         # and it can't be ignored: --ignore/--discard are rejected
         for option in ("ignore", "discard"):
             _clean_checkml_run()
-            with pytest.raises(SystemExit):
+            with pytest.raises(RuntimeError):
                 checkml(y="Target_values", names="Name", csv_name=csv_path, **{option: ["solvent"]})
-            with open(os.path.join(path_main, "CHECKML", "CHECKML_data.dat"), encoding="utf-8") as f:
-                assert "options are not available in CHECKML" in f.read()
+            assert "options are not available in CHECKML" in capsys.readouterr().out
             assert not os.path.exists(os.path.join(path_main, "GENERATE"))
     finally:
         for path in (smiles_path, csv_path):
@@ -468,7 +467,7 @@ def test_CHECKML_text_descriptor_column():
         _clean_checkml_run()
 
 
-def test_CHECKML_missing_descriptor_value(checkml_preparation_only):
+def test_CHECKML_missing_descriptor_value(checkml_preparation_only, capsys):
     """
     Unlike the full ROBERT pipeline (where CURATE fills in or removes missing data before
     GENERATE ever sees it), CHECKML calls load_database() directly, which would otherwise
@@ -486,10 +485,9 @@ def test_CHECKML_missing_descriptor_value(checkml_preparation_only):
     df.to_csv(csv_path, index=False)
 
     try:
-        with pytest.raises(SystemExit):
+        with pytest.raises(RuntimeError):
             checkml(y="Target_values", names="Name", csv_name=csv_path, auto_fill=True)
-        with open(os.path.join(path_main, "CHECKML", "CHECKML_data.dat"), encoding="utf-8") as f:
-            debug_content = f.read()
+        debug_content = capsys.readouterr().out
         assert "descriptor column (x2) has empty values in row(s) 4" in debug_content
         assert not os.path.exists(os.path.join(path_main, "GENERATE"))
 
@@ -668,15 +666,14 @@ def test_CHECKML_custom_sklearn_models(scenario, checkml_preparation_only):
         ("clas_typo_value", "Invalid hyperparameters for DecisionTreeClassifier"),
     ],
 )
-def test_CHECKML_custom_sklearn_models_clear_errors(scenario, expected_message):
+def test_CHECKML_custom_sklearn_models_clear_errors(scenario, expected_message, capsys):
     """Wrong hyperparameters stop CHECKML with a clear message (not a traceback inside VERIFY)"""
     _clean_checkml_run()
     _write_custom_model_csvs()
     try:
-        with pytest.raises(SystemExit):
+        with pytest.raises(RuntimeError):
             checkml(**_custom_model_options(scenario))
-        with open(os.path.join(path_main, "CHECKML", "CHECKML_data.dat"), encoding="utf-8") as log_file:
-            assert expected_message in log_file.read()
+        assert expected_message in capsys.readouterr().out
     finally:
         _clean_checkml_run()
 
@@ -769,7 +766,7 @@ def test_CHECKML_onehot_test_disabled_with_binary_descriptors(extra_descriptor):
             assert "N/A" not in onehot_line and "% difference." in onehot_line
 
         # REPORT reads the flawed-model tests (skipping the N/A line) and finishes the PDF
-        assert os.path.exists(os.path.join(path_main, "ROBERT_report_No_PFI.pdf"))
+        assert os.path.exists(os.path.join(path_main, "CheckML_report_No_PFI.pdf"))
         with open(os.path.join(path_main, "report_debug_No_PFI.txt"), encoding="utf-8") as debug_file:
             assert '1. Model vs "flawed" models' in debug_file.read()
     finally:

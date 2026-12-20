@@ -37,14 +37,14 @@ class ResultCatalog:
             if parsed:
                 model, variant = parsed
                 model_variants.setdefault(model, set()).add(variant)
-        for path in (root / "REPORT_models").glob("ROBERT_report_*.pdf"):
-            parsed = _model_and_variant(path.stem.removeprefix("ROBERT_report_"))
+        for path in (root / "REPORT_models").glob("CheckML_report_*.pdf"):
+            parsed = _model_and_variant(path.stem.removeprefix("CheckML_report_"))
             if parsed:
                 model, variant = parsed
                 model_variants.setdefault(model, set()).add(variant)
 
         all_models = (
-            any((root / "REPORT_models").glob("ROBERT_report_*.pdf"))
+            any((root / "REPORT_models").glob("CheckML_report_*.pdf"))
             or (root / "GENERATE" / "All_models").is_dir()
         )
 
@@ -58,8 +58,8 @@ class ResultCatalog:
             # which can disagree with the actual kept PDF and even differ between variants -
             # showing both as "the best" is exactly the confusing, inconsistent result this
             # replaces
-            for path in sorted(root.glob("ROBERT_report_*.pdf")):
-                parsed = _model_and_variant(path.stem.removeprefix("ROBERT_report_"))
+            for path in sorted(root.glob("CheckML_report_*.pdf")):
+                parsed = _model_and_variant(path.stem.removeprefix("CheckML_report_"))
                 if parsed:
                     model, variant = parsed
                     best[variant] = model
@@ -88,8 +88,8 @@ class ResultCatalog:
                     name = candidates[0].stem
                     best[variant] = name.removesuffix("_PFI") if variant == "PFI" else name
                 else:
-                    for path in sorted(root.glob("ROBERT_report_*.pdf")):
-                        parsed = _model_and_variant(path.stem.removeprefix("ROBERT_report_"))
+                    for path in sorted(root.glob("CheckML_report_*.pdf")):
+                        parsed = _model_and_variant(path.stem.removeprefix("CheckML_report_"))
                         if parsed and parsed[1] == variant:
                             best[variant] = parsed[0]
                             break
@@ -109,22 +109,22 @@ class ResultCatalog:
         return {variant: model for variant in VARIANTS if (
             self.root / "PREDICT" / f"{model}_{variant}.csv"
         ).is_file() or (
-            self.root / "REPORT_models" / f"ROBERT_report_{model}_{variant}.pdf"
+            self.root / "REPORT_models" / f"CheckML_report_{model}_{variant}.pdf"
         ).is_file()}
 
     def report_paths(self, model=None):
         """Return the default or selected model reports."""
         if not self.is_all_models:
-            return sorted(self.root.glob("ROBERT_report*.pdf"))
+            return sorted(self.root.glob("CheckML_report*.pdf"))
         if model is None:
-            retained = sorted(self.root.glob("ROBERT_report_*.pdf"))
+            retained = sorted(self.root.glob("CheckML_report_*.pdf"))
             if retained:
                 return retained
         selected = self.selected_variants(model)
         return [
             path for variant in VARIANTS
             if (name := selected.get(variant))
-            if (path := self.root / "REPORT_models" / f"ROBERT_report_{name}_{variant}.pdf").is_file()
+            if (path := self.root / "REPORT_models" / f"CheckML_report_{name}_{variant}.pdf").is_file()
         ]
 
     def internal_predictions(self, model=None):

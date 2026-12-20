@@ -60,6 +60,14 @@ Parameters
         Expected improvement for Bayesian optimization
     pfi_filter : bool, default=True
         Activate the PFI filter of descriptors.
+    mvl_candidates : bool, default=True
+        Retain MVL alternatives for numerical CheckML assessment. REPORT
+        publishes one final No_PFI and one final PFI PDF per algorithm.
+    screening_controls : bool, default=True
+        Compare bounded regression controls within GENERATE: small full-pool MVL,
+        simple single-layer NN on the PFI support, and a compact bagged RF.
+        Keep these alongside the native CV recommendations and MVL alternatives;
+        only the final PDF publication is limited per algorithm/variant.
     pfi_epochs : int, default=5
         Sets the number of times a feature is randomly shuffled during the PFI analysis
         (standard from sklearn webpage: 5).
@@ -68,6 +76,22 @@ Parameters
     pfi_max : int, default=0
         Number of features to keep after the PFI filter. If pfi_max is 0, all the features that pass the PFI
         filter are used.
+    nn_control : bool, default=True
+        Evaluate one regularized single-layer NN alongside the BO winner and
+        retain it only when its training-pool RMSE/MCC objective improves.
+    pfi_mode : str, default="auto"
+        Compare unpruned, pruned and briefly retuned models by the CV objective.
+        "auto" guards pruning for RF/GB/AdaBoost/GP/Ridge regression and uses
+        unconditional pruning otherwise. "legacy" always accepts pruning;
+        "validate" guards it explicitly. MVL uses mvl_pfi_mode.
+    pfi_importance : str, default="auto"
+        "auto" uses validation folds for MVL, RF/GB/AdaBoost/GP/Ridge regression,
+        and RF/GP classification; other combinations keep training rankings.
+        "cv" and "train" explicitly override the automatic ranking policy.
+    pfi_retune : int, default=0
+        Maximum local hyperparameter trials after pruning (non-MVL models).
+    pfi_tolerance : float, default=0.01
+        Prefer smaller subsets within this CV tolerance of the best candidate.
     auto_test : bool, default=True
         Raises % of test points to 20% if test_set is lower than that.
     test_set : float, default=0.2
@@ -94,10 +118,15 @@ Parameters
 #             used in model generation              #
 #####################################################.
 
-from robert.reproducibility import reproducible
+from robert._internal.reproducibility import reproducible
+from robert._internal._output import staged_output
 
 import os
+from pathlib import Path
 import time
+import copy
+import shutil
+import tempfile
 from robert.utils import (
     load_variables, 
     finish_print,
@@ -126,6 +155,7 @@ class generate:
     """
 
     @reproducible
+    @staged_output('generate')
     def __init__(self, **kwargs):
 
         start_time = time.time()
@@ -139,6 +169,10 @@ class generate:
         # adjust classification labels and auto-detect binary classification
         if self.args.type.lower() == 'clas' or (self.args.type.lower() == 'reg' and self.args.auto_type):
             self = check_clas_problem(self,csv_df)
+        if self.args.type.lower() == 'clas':
+            excluded = self.args.ignore + self.args.discard + [self.args.y, 'Set']
+            self._classification_reference = csv_df.drop(columns=excluded, errors='ignore').copy()
+            self._classification_names = list(csv_df[self.args.names].astype(str))
         
         # scan different ML models
         txt_heatmap = f"\no  Starting heatmap scan with {len(self.args.model)} ML models ({self.args.model})."
@@ -148,10 +182,37 @@ class generate:
         self.args.log.write(txt_heatmap)
 
         # scan different ML models
-        self.args.log.write(f'''   o Starting BO-based hyperoptimization using the combined target:
+        boundary_target = (f'{self.args.error_type.upper()} on an automatic high-leverage holdout (descriptor-space validation)'
+                           if self.args.type.lower() == 'clas' else
+                           f'{self.args.error_type.upper()} from the bottom or top (worst performing) fold in a sorted {self.args.kfold}-fold CV (boundary robustness)')
+        models = [model.upper() for model in self.args.model]
+        if models and all(model in ('NN', 'RF') for model in models):
+            self.args.log.write('   o Starting BO-based hyperoptimization using the combined target:')
+        else:
+            self.args.log.write(f'''   o Starting BO-based hyperoptimization using the combined target:
                     \n     1. 50% = {self.args.error_type.upper()} from a {self.args.repeat_kfolds}x repeated {self.args.kfold}-fold CV (interpolation)
-                    \n     2. 50% = {self.args.error_type.upper()} from the bottom or top (worst performing) fold in a sorted {self.args.kfold}-fold CV (boundary robustness)
+                    \n     2. 50% = {boundary_target}
                     \n''')
+
+        if 'RF' in models:
+            metric = self.args.error_type.upper()
+            if metric in ('RMSE', 'MCC'):
+                self.args.log.write('   o RF uses W055: 60% ordinary CV, 20% boundary/leverage validation and '
+                                    f'20% train-validation gap for {metric} screening; '
+                                    'prediction consistency has zero weight.')
+            else:
+                self.args.log.write('   o RF uses 50% ordinary CV and 50% boundary/leverage validation '
+                                    f'for {metric} screening.')
+
+        if 'NN' in models:
+            metric = self.args.error_type.upper()
+            if metric in ('RMSE', 'MCC'):
+                self.args.log.write('   o NN uses 60% ordinary CV, 20% boundary/leverage validation and '
+                                    f'20% prediction consistency for {metric} screening; '
+                                    'the train-validation gap has zero weight.')
+            else:
+                self.args.log.write('   o NN uses 50% ordinary CV and 50% boundary/leverage validation '
+                                    f'for {metric} screening.')
 
         # BO_workflow and PFI_workflow (right below) load the exact same csv_to_load within one
         # model's iteration, and different models often share the same general fallback CSV too -
@@ -165,6 +226,8 @@ class generate:
             csv_df_cached, csv_X_cached, csv_y_cached = _loaded_csvs[csv_path]
             return csv_df_cached.copy(), csv_X_cached.copy(), csv_y_cached.copy()
 
+        parallel = self.args.ml_workers > 1 and len(self.args.model) > 1
+        jobs = []
         for ML_model in self.args.model:
 
             # normalize once, upfront, so every downstream step in this iteration (BO_workflow,
@@ -210,6 +273,14 @@ class generate:
             # standardizes and separates an external test set
             Xy_data = prepare_sets(self,csv_df,csv_X,csv_y,None,self.args.names,None,None,None,BO_opt=True)
 
+            if parallel:
+                # Freeze feature order and validation plans in the parent.
+                options = copy.deepcopy({key: value for key, value in vars(self.args).items() if key != 'log'})
+                jobs.append((options, ML_model, csv_df.copy(), copy.deepcopy(Xy_data)))
+                self.args.csv_name = original_csv_name
+                cycle += 1
+                continue
+
             # hyperopt process for ML models
             _ = BO_workflow(self, Xy_data, csv_df, ML_model)
 
@@ -231,6 +302,39 @@ class generate:
 
             cycle += 1
 
+        if parallel:
+            from robert._internal._parallel import ordered_map
+            from robert._internal._generate_execution import search_model
+            models = [job[1] for job in jobs]
+            self.args.log.write(f'   o Hyperoptimization in progress for {", ".join(models)} '
+                                f'(up to {min(self.args.ml_workers, len(jobs))} parallel jobs; one thread per job).')
+            with tempfile.TemporaryDirectory(prefix='.model-jobs-', dir=self.args.destination) as temporary:
+                for index, job in enumerate(jobs):
+                    job[0]['destination'] = Path(temporary) / str(index)
+                def completed(index):
+                    self.args.log.write(f'   o Hyperoptimization finished for {models[index]}.')
+                try:
+                    logs = ordered_map(search_model, jobs, self.args.ml_workers, completed)
+                except Exception as error:
+                    from robert._internal._errors import RobertError
+                    raise RobertError(f'Parallel GENERATE failed; previous results are preserved: {error}') from error
+                for job, messages in zip(jobs, logs):
+                    self.args.log.write(f'\n   o Results for {job[1]}:')
+                    for message in messages:
+                        self.args.log.write(message)
+                    for path in sorted(job[0]['destination'].glob('Raw_data/*/*')):
+                        if path.suffix in ('.csv', '.json'):
+                            destination = self.args.destination / path.relative_to(job[0]['destination'])
+                            destination.parent.mkdir(parents=True, exist_ok=True)
+                            if path.name == 'control_candidates.json' and destination.is_file():
+                                import json
+                                payload = json.loads(destination.read_text(encoding='utf-8'))
+                                incoming = json.loads(path.read_text(encoding='utf-8'))
+                                payload['candidates'].extend(incoming['candidates'])
+                                destination.write_text(json.dumps(payload, indent=2, allow_nan=False)+'\n', encoding='utf-8')
+                            else:
+                                shutil.copyfile(path, destination)
+
         # detects best combinations
         dir_csv = self.args.destination.joinpath(f"Raw_data")
         _ = detect_best(f'{dir_csv}/No_PFI')
@@ -248,5 +352,11 @@ class generate:
             if self.args.all_models:
                 _ = stage_all_models(f'{dir_csv}/PFI')
             _ = heatmap_workflow(self,"PFI")
+
+        # Only attach the encoder belonging to the curated input used by this run.
+        curate_folder = Path(self.args.csv_name).resolve().parent
+        encoder_path = curate_folder / 'input_encoder.joblib'
+        if encoder_path.is_file() and (curate_folder / 'CURATE_options.csv').is_file():
+            shutil.copyfile(encoder_path, self.args.destination / encoder_path.name)
 
         _ = finish_print(self,start_time,'GENERATE')

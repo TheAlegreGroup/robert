@@ -195,7 +195,7 @@ DEMO_SCRIPT = r"""
   const results = document.querySelectorAll('.result-card');
   for (const [index, card] of results.entries()) {
     card.querySelector('.result-files').innerHTML = '<li>' +
-      ['ROBERT_report.pdf', 'external_predictions.csv', 'prediction_plot.png', 'model_predictions.csv'][index] + '</li>';
+      ['CheckML_report.pdf', 'external_predictions.csv', 'prediction_plot.png', 'model_predictions.csv'][index] + '</li>';
   }
   const gallery = document.getElementById('gallery-grid');
   const plotThumbnail = (title, offset) => {

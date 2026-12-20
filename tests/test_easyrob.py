@@ -61,6 +61,7 @@ import robert.gui_easyrob.main.window as window_module
 import robert.gui_easyrob.tabs.aqme as aqme_module
 import robert.gui_easyrob.tabs.predictions as predictions_module
 import robert.gui_easyrob.tabs.results as results_module
+from robert.utils import deserialize_model_params
 
 # ----------------------------------------------------------------------
 # Constants
@@ -169,13 +170,12 @@ def dump_console_output(title, text):
 
 def process_events_until(predicate, timeout_s, poll_interval_s=WORKFLOW_POLL_INTERVAL_S):
     """Process Qt events until a condition becomes true or the timeout expires."""
-    elapsed = 0.0
-    while elapsed < timeout_s:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
         QCoreApplication.processEvents()
         if predicate():
             return True
         time.sleep(poll_interval_s)
-        elapsed += poll_interval_s
     return False
 
 
@@ -208,18 +208,18 @@ def wait_for_workflow_completion(
 ):
     """Wait until ROBERT finishes and all expected outputs are materialized."""
     workflow_started = False
-    elapsed = 0.0
+    deadline = time.monotonic() + timeout_s
     last_console = initial_console_text
     last_process = None
 
-    while elapsed < timeout_s:
+    while time.monotonic() < deadline:
         QCoreApplication.processEvents()
         current_console = window.console_output.toPlainText()
         process = getattr(window.worker, "process", None)
         last_console = current_console
-        last_process = process
+        last_process = process if process is not None else last_process
 
-        if not workflow_started and len(current_console) > len(initial_console_text):
+        if not workflow_started and current_console and current_console != initial_console_text:
             workflow_started = True
             print("[OK] Workflow started (console output detected)")
 
@@ -230,6 +230,11 @@ def wait_for_workflow_completion(
             print("[OK] Workflow completed and GUI returned to idle")
             return True, workflow_started, last_console, last_process
 
+        # The finished signal clears window.worker. A fast failure can therefore
+        # disappear before polling observes its process; waiting cannot fix it.
+        if workflow_started and worker_finished:
+            return False, workflow_started, last_console, last_process
+
         if process is not None and process.poll() is not None and not (all_dirs_exist and pdf_exists):
             print(
                 f"[WARN] Process exited with code {process.returncode} "
@@ -238,9 +243,31 @@ def wait_for_workflow_completion(
             return False, workflow_started, last_console, last_process
 
         time.sleep(WORKFLOW_POLL_INTERVAL_S)
-        elapsed += WORKFLOW_POLL_INTERVAL_S
 
     return False, workflow_started, last_console, last_process
+
+
+@pytest.mark.parametrize('previous', ['', 'A much longer log from the previous run. ' * 50])
+def test_workflow_wait_reports_finished_failure_without_timeout(qapp, tmp_path, monkeypatch, previous):
+    window = SimpleNamespace(worker=None, run_button=SimpleNamespace(isEnabled=lambda: True),
+                             console_output=SimpleNamespace(toPlainText=lambda: 'ROBERT failed: backend error'))
+    monkeypatch.setattr(time, 'sleep', lambda *_: pytest.fail('A finished failure must not wait'))
+    completed, started, console, _ = wait_for_workflow_completion(
+        window, tmp_path, ['PREDICT'], tmp_path / 'report.pdf', previous)
+    assert completed is False and started is True
+    assert 'backend error' in console
+
+
+def test_workflow_wait_accepts_completed_run_with_shorter_log(qapp, tmp_path, monkeypatch):
+    (tmp_path / 'PREDICT').mkdir()
+    pdf = tmp_path / 'report.pdf'
+    pdf.write_bytes(b'%PDF-')
+    window = SimpleNamespace(worker=None, run_button=SimpleNamespace(isEnabled=lambda: True),
+                             console_output=SimpleNamespace(toPlainText=lambda: 'Finished successfully'))
+    monkeypatch.setattr(time, 'sleep', lambda *_: pytest.fail('A completed run must not wait'))
+    completed, started, _, _ = wait_for_workflow_completion(
+        window, tmp_path, ['PREDICT'], pdf, 'Previous log ' * 100)
+    assert completed is True and started is True
 
 
 def run_full_workflow_and_wait(window, qtbot, output_dir, expected_dirs, report_pdf):
@@ -266,7 +293,7 @@ def run_full_workflow_and_wait(window, qtbot, output_dir, expected_dirs, report_
         if last_process is not None:
             print("Process return code:", last_process.returncode)
         dump_console_output("[DEBUG] Timed out console snapshot:", last_console)
-        pytest.fail("Workflow did not complete within timeout")
+        pytest.fail("Workflow did not complete successfully; see the backend console above")
 
 # ----------------------------------------------------------------------
 # Fixtures
@@ -339,6 +366,12 @@ def easyrob_window(qtbot, qapp, monkeypatch):
 
     Heavy background checks that are not relevant for tests are patched out.
     """
+    # Tiny end-to-end fits gain nothing from starting an ML process pool.
+    # Parallel numerical execution is covered by the dedicated performance tests.
+    monkeypatch.setenv("ROBERT_MAX_ML_WORKERS", "1")
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, [
+        str(PROJECT_ROOT), os.environ.get("PYTHONPATH", "")
+    ])))
     # These tests cover EasyROB and its tab wiring, not Chromium or the remote
     # MolSSI site. A real QWebEngineView starts a browser for every window.
     molssi_module = sys.modules[window_module.MolSSIDatabasesTab.__module__]
@@ -368,7 +401,7 @@ def easyrob_window(qtbot, qapp, monkeypatch):
     monkeypatch.setattr(window, "check_aqme_workflow", lambda *args, **kwargs: None)
 
     # all_models is checked by default (matches the CLI default), but these tests assert
-    # against the generic ROBERT_report_No_PFI.pdf/PFI.pdf filenames, not the per-model ones
+    # against the generic CheckML_report_No_PFI.pdf/PFI.pdf filenames, not the per-model ones
     # all_models produces - unchecked here so existing scenarios keep testing what they tested
     window.all_models_toggle.setChecked(False)
 
@@ -811,7 +844,7 @@ def test_check_for_pdfs_and_images_runs_with_existing_outputs(easyrob_window, tm
     csv_path = tmp_path / "input.csv"
     csv_path.write_text("a,b\n1,2\n", encoding="utf-8")
 
-    monkeypatch_glob_path = str(tmp_path / "ROBERT_report.pdf")
+    monkeypatch_glob_path = str(tmp_path / "CheckML_report.pdf")
     original_image_folders = easyrob_window.image_folders
     easyrob_window.image_folders = ["PREDICT"]
     (tmp_path / "PREDICT").mkdir()
@@ -1168,17 +1201,17 @@ def test_predictions_dashboard_releases_splitter_space_on_every_collapse(monkeyp
 
 def test_rename_existing_pdf_preserves_report_variant(tmp_path):
     """Existing PFI and No PFI reports get independent numbered archives."""
-    for name in ("ROBERT_report.pdf", "ROBERT_report_No_PFI.pdf", "ROBERT_report_PFI.pdf"):
+    for name in ("CheckML_report.pdf", "CheckML_report_No_PFI.pdf", "CheckML_report_PFI.pdf"):
         (tmp_path / name).write_text(name, encoding="utf-8")
-    (tmp_path / "ROBERT_report_No_PFI_1.pdf").write_text("older", encoding="utf-8")
+    (tmp_path / "CheckML_report_No_PFI_1.pdf").write_text("older", encoding="utf-8")
 
-    for name in ("ROBERT_report.pdf", "ROBERT_report_No_PFI.pdf", "ROBERT_report_PFI.pdf"):
+    for name in ("CheckML_report.pdf", "CheckML_report_No_PFI.pdf", "CheckML_report_PFI.pdf"):
         EasyROB.rename_existing_pdf(None, name, str(tmp_path))
 
-    assert (tmp_path / "ROBERT_report_1.pdf").read_text(encoding="utf-8") == "ROBERT_report.pdf"
-    assert (tmp_path / "ROBERT_report_No_PFI_1.pdf").read_text(encoding="utf-8") == "older"
-    assert (tmp_path / "ROBERT_report_No_PFI_2.pdf").read_text(encoding="utf-8") == "ROBERT_report_No_PFI.pdf"
-    assert (tmp_path / "ROBERT_report_PFI_1.pdf").read_text(encoding="utf-8") == "ROBERT_report_PFI.pdf"
+    assert (tmp_path / "CheckML_report_1.pdf").read_text(encoding="utf-8") == "CheckML_report.pdf"
+    assert (tmp_path / "CheckML_report_No_PFI_1.pdf").read_text(encoding="utf-8") == "older"
+    assert (tmp_path / "CheckML_report_No_PFI_2.pdf").read_text(encoding="utf-8") == "CheckML_report_No_PFI.pdf"
+    assert (tmp_path / "CheckML_report_PFI_1.pdf").read_text(encoding="utf-8") == "CheckML_report_PFI.pdf"
 
 
 @pytest.mark.parametrize(
@@ -1261,7 +1294,7 @@ def test_results_tab_detects_and_refreshes_pdf_tabs(tmp_path, monkeypatch):
 
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    first_pdf = run_dir / "ROBERT_report.pdf"
+    first_pdf = run_dir / "CheckML_report.pdf"
     first_pdf.write_text("pdf", encoding="utf-8")
 
     tab = results_module.ResultsTab(None, str(run_dir / "input.csv"))
@@ -1271,7 +1304,7 @@ def test_results_tab_detects_and_refreshes_pdf_tabs(tmp_path, monkeypatch):
 
     second_dir = tmp_path / "run2"
     second_dir.mkdir()
-    second_pdf = second_dir / "ROBERT_report_2.pdf"
+    second_pdf = second_dir / "CheckML_report_2.pdf"
     second_pdf.write_text("pdf", encoding="utf-8")
 
     tab.refresh_with_new_path(str(second_dir / "other.csv"))
@@ -1524,7 +1557,7 @@ def test_results_clear_pdf_tabs_removes_placeholders(tmp_path, monkeypatch):
 
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    pdf_path = run_dir / "ROBERT_report.pdf"
+    pdf_path = run_dir / "CheckML_report.pdf"
     pdf_path.write_text("pdf", encoding="utf-8")
 
     tab = results_module.ResultsTab(None, str(run_dir / "input.csv"))
@@ -1544,7 +1577,7 @@ def test_results_maybe_materialize_tab_builds_viewer(monkeypatch, tmp_path):
 
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    pdf_path = run_dir / "ROBERT_report.pdf"
+    pdf_path = run_dir / "CheckML_report.pdf"
     tab = results_module.ResultsTab(None, str(run_dir / "input.csv"))
     pdf_path.write_text("pdf", encoding="utf-8")
     tab.clear_pdf_tabs()
@@ -1569,7 +1602,7 @@ def test_results_index_of_title_returns_expected_index(tmp_path, monkeypatch):
 
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    pdf_path = run_dir / "ROBERT_report.pdf"
+    pdf_path = run_dir / "CheckML_report.pdf"
     pdf_path.write_text("pdf", encoding="utf-8")
 
     tab = results_module.ResultsTab(None, str(run_dir / "input.csv"))
@@ -1648,7 +1681,7 @@ def test_full_user_workflow_end_to_end(
 
     - existing_dirs_stop:
         * Assumes a previous full regression run has already created
-          CURATE/GENERATE/PREDICT/VERIFY and ROBERT_report.pdf in test_output_dir.
+          CURATE/GENERATE/PREDICT/VERIFY and CheckML_report.pdf in test_output_dir.
         * Re-runs ROBERT with the same CSV in the same folder.
         * Auto-answers "Yes" to the "existing folders from a previous run" popup.
         * Waits until the workflow starts.
@@ -1797,6 +1830,12 @@ def test_full_user_workflow_end_to_end(
     options_tab.kfold.setText(config["kfold"])
     options_tab.repeat_kfolds.setText("1")
     options_tab.split.setCurrentText("even")
+    # Exercise every selected model and the real GUI/backend/report path with
+    # a bounded search. Numerical optimization and score thresholds have their
+    # own integration tests; all assertions in this GUI journey stay intact.
+    options_tab.init_points.setText("1")
+    options_tab.n_iter.setText("1")
+    options_tab.pfi_epochs.setText("1")
 
     print(f"  • seed: {options_tab.seed.text()}")
     print(f"  • kfold: {options_tab.kfold.text()}")
@@ -1877,7 +1916,7 @@ def test_full_user_workflow_end_to_end(
 
     output_dir = Path(window.file_path).parent
     expected_dirs = ["PREDICT", "VERIFY", "CURATE", "GENERATE"]
-    report_pdf = output_dir / "ROBERT_report_No_PFI.pdf"
+    report_pdf = output_dir / "CheckML_report_No_PFI.pdf"
 
     if test_scenario == "aqme_regression":
         print("[SETUP] Cleaning existing ROBERT folders for aqme_regression...")
@@ -2046,7 +2085,7 @@ def test_run_aqme_only_end_to_end(easyrob_window, test_output_dir, qtbot, monkey
         WORKFLOW_MAX_WAIT_S,
     )
 
-    assert finished["exit_code"] == 0, "AQME did not finish successfully"
+    assert finished["exit_code"] == 0, window.console_output.toPlainText()
 
     final_console_text = window.console_output.toPlainText()
     dump_console_output("[STEP 2] Final AQME console output:", final_console_text)
@@ -2363,14 +2402,14 @@ def test_checkml_tab_custom_sklearn_model_and_user_split(easyrob_window, qtbot, 
         assert params_csv.is_file()
         params_row = pd.read_csv(params_csv).iloc[0]
         assert params_row["model"] == "Ridge"
-        assert json.loads(params_row["params"])["alpha"] == 0.5
+        assert deserialize_model_params(params_row["params"])["alpha"] == 0.5
 
         # the 'Set' column was honored: 22 Training rows, 15 relabeled Test rows
         predict_content = (work_dir / "PREDICT" / "PREDICT_data.dat").read_text(encoding="utf-8")
         assert "- Training points: 22" in predict_content
         assert "- Test points: 15" in predict_content
 
-        assert (work_dir / "ROBERT_report_No_PFI.pdf").is_file()
+        assert (work_dir / "CheckML_report_No_PFI.pdf").is_file()
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -2380,7 +2419,7 @@ def test_checkml_success_message_points_to_results_tab(easyrob_window, monkeypat
     calls = install_message_box_stubs(monkeypatch)
     tab = easyrob_window.checkml_tab
     tab.csv_path = str(tmp_path / "input.csv")
-    (tmp_path / "ROBERT_report_No_PFI.pdf").touch()
+    (tmp_path / "CheckML_report_No_PFI.pdf").touch()
     monkeypatch.setattr(tab, "_refresh_sibling_tabs", lambda: None)
 
     tab._on_process_finished(0)
@@ -2482,7 +2521,7 @@ def test_full_workflow_advances_only_on_completion_markers():
     assert progress.statuses() == ("done", "done", "done", "active", "pending")
     progress.observe("o  Starting REPORT module")
     assert progress.statuses() == ("done", "done", "done", "done", "active")
-    progress.observe("o  ROBERT_report_No_PFI.pdf was created successfully")
+    progress.observe("o  CheckML_report_No_PFI.pdf was created successfully")
     assert progress.statuses()[-1] == "active"
     progress.finish(0, report_created=True)
     assert progress.statuses() == ("done",) * 5

@@ -225,7 +225,7 @@ class PredictionsTab(QWidget):
             for variant, name in catalog.selected_variants(model).items():
                 self._report_paths[variant] = (
                     catalog.root / "REPORT_models"
-                    / f"ROBERT_report_{name}_{variant}.pdf"
+                    / f"CheckML_report_{name}_{variant}.pdf"
                 )
 
         while self.subtabs.count():

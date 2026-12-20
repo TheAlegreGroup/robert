@@ -41,7 +41,7 @@ def test_checkml_unchanged_report_from_previous_run_is_not_success(tmp_path, mon
     app = QApplication.instance() or QApplication([])
     tab = checkml.CheckMLTab()
     tab.csv_path = str(tmp_path / "input.csv")
-    report = tmp_path / "ROBERT_report_No_PFI.pdf"
+    report = tmp_path / "CheckML_report_No_PFI.pdf"
     report.write_bytes(b"previous report")
     report_stat = report.stat()
     tab._report_before_run = (report_stat.st_mtime_ns, report_stat.st_size)
