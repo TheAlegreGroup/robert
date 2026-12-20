@@ -74,11 +74,18 @@ def _legacy_assessment(payload, case_id):
             result['score_available'] and result['score_interpolation'] is not None)
         result['score_boundary_available'] = (
             result['score_available'] and result['model_type'] == 'reg' and result['score_boundary'] is not None)
+        raw['score_protocol_available'] = raw['score_available']
         raw['flawed_metric'] = 'rmse' if result['model_type'] == 'reg' else 'mcc'
         if result['model_type'] == 'reg':
             # The old JSON stores four times this SD. No new-version value is
             # used to supply an expected metric, score, threshold or warning.
             raw['cv_sd_test'] = raw['cv_4sd'] / 4
+            # The new per-region totals contain no newly measured quantity:
+            # derive them independently from the three frozen region components.
+            for side in ('high', 'low'):
+                raw[f'boundary_{side}_score'] = (
+                    raw[f'sorted_cv_{side}_score'] + raw[f'spearman_score_{side}'] +
+                    raw[f'degradation_score_{side}'])
     # Keep the original pip numerical output untouched. Audited diagnostic changes have
     # explicit before/after values and reasons, rather than broad exclusions.
     documented = _read_json(FIXTURES / 'diagnostic_changes.json').get(case_id, {})

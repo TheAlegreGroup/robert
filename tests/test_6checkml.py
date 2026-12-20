@@ -244,7 +244,7 @@ def test_CHECKML_custom_sklearn_model_and_user_split():
         # the user forced the test set (15 points instead of ROBERT's systematic ~20% split),
         # so the score isn't calibrated for this run and must NOT be calculated
         assert "Score not available" in debug_content
-        assert "chosen by the user (Set column)" in debug_content
+        assert "the Set column defines a user-selected test set" in debug_content
     finally:
         for path in (combined_path, model_params_path):
             if os.path.exists(path):
@@ -334,7 +334,7 @@ def test_CHECKML_classification():
         assert "SCORES MAY BE OPTIMISTIC" not in debug_content
         # same for the user-forced test set (15 points): no calibrated score
         assert "Score not available" in debug_content
-        assert "chosen by the user (Set column)" in debug_content
+        assert "the Set column defines a user-selected test set" in debug_content
     finally:
         for path in (combined_path, model_params_path):
             if os.path.exists(path):
@@ -367,7 +367,7 @@ def test_CHECKML_user_set_of_standard_size_has_no_score():
         with open(os.path.join(path_main, "report_debug_No_PFI.txt"), "r", encoding="utf-8") as f:
             debug_content = f.read()
         assert "Score not available" in debug_content
-        assert "chosen by the user (Set column)" in debug_content
+        assert "the Set column defines a user-selected test set" in debug_content
     finally:
         if os.path.exists(combined_path):
             os.remove(combined_path)
@@ -399,7 +399,7 @@ def test_CHECKML_nonstandard_split_has_no_score():
         with open(os.path.join(path_main, "report_debug_No_PFI.txt"), "r", encoding="utf-8") as f:
             debug_content = f.read()
         assert "Score not available" in debug_content
-        assert "non-standard split method" in debug_content
+        assert "a non-standard test split was used" in debug_content
     finally:
         if os.path.exists(combined_path):
             os.remove(combined_path)

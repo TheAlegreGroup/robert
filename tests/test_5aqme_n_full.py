@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import glob
+import json
 import pytest
 import shutil
 import subprocess
@@ -226,11 +227,22 @@ def test_AQME(test_job, aqme_workspace):
     ):  # in AQME, there are too many descriptors so the Pearson heatmap doesn't show
         assert len(glob.glob(f"{path_main}/CURATE/*.png")) == 1
     assert len(glob.glob(f"{path_main}/CURATE/*.dat")) == 1
-    # Replicate auditing adds a diagnostic CSV; the three modeling CSVs and
-    # their existing scientific assertions below are unchanged.
+    # Keep the original three modeling CSV checks separate from the replicate
+    # audit and the newly exported regression screening pool.
     curate_csvs = [path for path in glob.glob(f"{path_main}/CURATE/*.csv")
-                   if Path(path).name != "replicates.csv"]
+                   if Path(path).name not in {"replicates.csv", "screening_pool.csv"}]
     assert len(curate_csvs) == 3
+    if test_job not in ["full_clas", "full_clas_test"]:
+        pool = pd.read_csv(Path(path_main) / "CURATE/screening_pool.csv")
+        info = json.loads((Path(path_main) / "CURATE/screening_pool.json").read_text(encoding="utf-8"))
+        assert info["protocol"] == "screening_pool_v1"
+        assert pool[info["names"]].is_unique
+        curated = pd.read_csv(next((Path(path_main) / "CURATE").glob("*_CURATE.csv")))
+        # Additional candidates must reuse the curated observations, targets,
+        # descriptors and saved test membership without changing their values.
+        # CURATE sorts rows, so compare observations by their stable identifiers.
+        aligned_pool = pool.set_index(info["names"], drop=False).loc[curated[info["names"]]].reset_index(drop=True)
+        pd.testing.assert_frame_equal(aligned_pool.loc[:, curated.columns], curated)
 
     # GENERATE folder
     folders_gen = ["No_PFI", "PFI"]

@@ -11,13 +11,41 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests/fixtures/checkml_223'
 
 
+def _reference_digest(payload):
+    # Report paths are presentation metadata; all scores, diagnostics, warning
+    # text and other fields remain anchored to the original published runs.
+    assessment = {key: {field: value for field, value in result.items() if field != 'pdf'}
+                  if isinstance(result, dict) else result for key, result in payload.items()}
+    encoded = json.dumps(assessment, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def test_original_seven_reference_payloads_are_unchanged():
-    anchors = json.loads((FIXTURES/'original_seven_sha256.json').read_text())
+    anchors = json.loads((FIXTURES/'original_seven_assessment_sha256.json').read_text())
+    original_anchors = json.loads((FIXTURES/'original_seven_sha256.json').read_text())
     reference = json.loads((FIXTURES/'expected.json').read_text())
     assert len(anchors) == 7
+    assert anchors.keys() == original_anchors.keys()
     for name, expected in anchors.items():
-        encoded = json.dumps(reference[name],sort_keys=True,separators=(',',':'),allow_nan=False).encode()
-        assert hashlib.sha256(encoded).hexdigest() == expected
+        assert _reference_digest(reference[name]) == expected
+
+
+def test_reference_digest_ignores_only_pdf_paths_and_detects_assessment_changes():
+    original = json.loads((FIXTURES/'expected.json').read_text())['linear_mvl']
+    digest = _reference_digest(original)
+    renamed = json.loads(json.dumps(original))
+    renamed['No PFI']['pdf'] = 'CheckML_another_location.pdf'
+    assert _reference_digest(renamed) == digest
+    for path in (('score_interpolation',), ('subscores', 'cv'), ('raw', 'rmse_cv')):
+        altered = json.loads(json.dumps(original))
+        target = altered['No PFI']
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] += 0.1
+        assert _reference_digest(altered) != digest
+    altered = json.loads(json.dumps(original))
+    altered['No PFI']['warnings']['moderate'].append('Unexpected warning')
+    assert _reference_digest(altered) != digest
 
 
 def test_twenty_datasets_support_the_default_training_pool():

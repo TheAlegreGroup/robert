@@ -36,6 +36,11 @@ output of each original 2.2.3 run: totals, every subscore, CV/test diagnostics,
 warnings, raw metrics, score availability and release version. Only the PDF
 filename metadata is normalized to the current CheckML prefix; all numerical
 references, warning lists and source-input hashes retain their original values.
+`original_seven_sha256.json` retains the original full-payload hashes unchanged.
+`original_seven_assessment_sha256.json` anchors the same assessments with only
+the `pdf` field excluded. These additional hashes were derived from the verified
+original reference commit; changes to scores, sub-scores, warnings or raw metrics
+still fail.
 `provenance.json` records the published wheel's SHA-256, dependency versions,
 protocol options and hashes of the CSV inputs (normalized to LF for Git checkout
 portability). The reference ran the full workflow, including actual PDF output.
