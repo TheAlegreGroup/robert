@@ -24,12 +24,17 @@ Step 2. Upload and confirm the dataset
    <examples/checkml_example.csv>` and save it to your computer.
 #. In the web interface, use the dataset upload control to select the saved
    file (usually in your **Downloads** folder). Wait for the upload to finish.
-#. Read the confirmation statements shown in the interface and **tick all
-   required confirmation boxes** to confirm that the uploaded dataset meets
-   the stated requirements. Complete these confirmations before advancing to
-   the settings section.
-#. Advance to the **settings** section and select the columns and problem
-   type as shown below:
+#. Under **Dataset checks**, read and confirm the final descriptor count and
+   complete dataset statements. These appear immediately after upload, assuming
+   one name/ID column and one target column. An optional ``Set`` column is not
+   counted as a descriptor.
+#. In **2 · Evaluation setup**, explicitly select the target and name/ID
+   columns and the problem type as shown below. All three choices start empty.
+#. Read the status at the bottom of **2 · Evaluation setup**. Correct any errors
+   or confirm an intended problem type when a warning appears. A green check
+   indicates that the selected columns and problem type passed the input checks.
+   The **Locked** notice in **3 · Model configuration** identifies any remaining
+   selections or confirmations.
 
 .. list-table:: Worked example: evaluation setup
    :header-rows: 1
@@ -43,8 +48,13 @@ Step 2. Upload and confirm the dataset
      - ``Name``
    * - Problem type
      - Regression
-   * - SMILES column (optional)
-     - Leave empty for this example
+
+Upload only the name/ID column, target column and numerical descriptors used
+by the model, plus an optional ``Set`` partition column. Remove other text
+metadata before uploading. Click **Dataset preview** to view the first rows.
+If you include a ``Set`` column, mark at least two rows as ``Test`` and confirm
+that you are supplying user-defined splits and will receive no CheckML scores.
+Remove ``Set`` to use the standard split and receive scores.
 
 If the dataset is rejected, read the displayed message and check
 :doc:`checkml_database`.
@@ -72,10 +82,10 @@ Step 4. Evaluate and download the report
 ----------------------------------------
 
 Press **Evaluate model**. The evaluation may take a few minutes depending on
-the dataset and model. When it finishes, download the PDF from **Report & Downloads**.
-You may also inspect the scores, warnings, and
-plots in **PDF Preview Figures**, **Interactive Predictions**, and the other
-results sections.
+the dataset and model. When it finishes, inspect the scores and warnings in
+**Results**, under **Diagnosis**. Open **PDF report** to view the report, or
+**Downloads** to save the PDF and result files. Figures are included in the report
+and downloads.
 
 .. code-block:: text
 
@@ -83,9 +93,9 @@ results sections.
                          |
                    Evaluate model
                          |
-            Scores, warnings, and interactive plots
+                   Scores and warnings
                          |
-              Report & Downloads -> PDF report
+                 Downloads -> PDF report
 
 The PDF and input CSV can be included together in the Supporting Information
 of a publication.

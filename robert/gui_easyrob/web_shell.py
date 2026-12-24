@@ -126,6 +126,7 @@ class WorkflowBridge(QObject):
                 "type": "select",
                 "value": widget.currentText(),
                 "options": [widget.itemText(index) for index in range(widget.count())],
+                "placeholder": widget.placeholderText(),
             })
         elif isinstance(widget, QLineEdit):
             field.update({"type": "text", "value": widget.text(), "placeholder": widget.placeholderText()})
@@ -470,7 +471,7 @@ class WorkflowBridge(QObject):
             return
         if isinstance(widget, QComboBox):
             index = widget.findText(value)
-            if index >= 0:
+            if index >= 0 or (not value and widget.placeholderText()):
                 widget.setCurrentIndex(index)
         elif isinstance(widget, QLineEdit):
             widget.setText(value)

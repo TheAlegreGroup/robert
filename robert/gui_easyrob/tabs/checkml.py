@@ -210,6 +210,11 @@ class CheckMLTab(QWidget):
         self._report_before_run = None
 
         self._build_ui()
+        self.y_dropdown.setPlaceholderText("Select target column")
+        self.names_dropdown.setPlaceholderText("Select name column")
+        self.y_dropdown.currentIndexChanged.connect(self._update_run_button)
+        self.names_dropdown.currentIndexChanged.connect(self._update_run_button)
+        self._update_run_button()
 
     # ------------------------------------------------------------------
     # UI construction
@@ -525,21 +530,6 @@ class CheckMLTab(QWidget):
         self.csv_label.setToolTip(file_path)
 
         columns = list(df.columns)
-        lower_map = {col.lower(): col for col in columns}
-        name_column = lower_map.get("code_name")
-        target_column = next(
-            (lower_map[name] for name in ("target", "y") if name in lower_map),
-            None,
-        ) or next(
-            (col for col in columns if col != name_column and col.lower() not in {"set", "smiles"}
-             and pd.api.types.is_numeric_dtype(df[col])),
-            None,
-        )
-        if target_column is None:
-            target_column = next(
-                (col for col in columns if col != name_column and col.lower() not in {"set", "smiles"}),
-                None,
-            )
         self.y_dropdown.blockSignals(True)
         self.names_dropdown.blockSignals(True)
         try:
@@ -547,12 +537,8 @@ class CheckMLTab(QWidget):
             self.y_dropdown.addItems(columns)
             self.names_dropdown.clear()
             self.names_dropdown.addItems(columns)
-            if target_column is not None:
-                self.y_dropdown.setCurrentText(target_column)
-            else:
-                self.y_dropdown.setCurrentIndex(-1)
-            if name_column is not None:
-                self.names_dropdown.setCurrentText(name_column)
+            self.y_dropdown.setCurrentIndex(-1)
+            self.names_dropdown.setCurrentIndex(-1)
         finally:
             self.y_dropdown.blockSignals(False)
             self.names_dropdown.blockSignals(False)
@@ -564,6 +550,7 @@ class CheckMLTab(QWidget):
             col for col in columns
             if col.lower() != "set" and not pd.api.types.is_numeric_dtype(df[col])
         ]
+        self._update_run_button()
         self._refresh_result_summary()
         self._refresh_sibling_tabs()
 
@@ -834,10 +821,19 @@ class CheckMLTab(QWidget):
             self.manual_stop = True
             self.worker.stop()
 
+    def _update_run_button(self):
+        """Keep evaluation unavailable until both required roles are selected."""
+        target = self.y_dropdown.currentText()
+        names = self.names_dropdown.currentText()
+        self.run_button.setEnabled(bool(
+            self.csv_path and target and names and target != names
+            and not self.stop_button.isEnabled()
+        ))
+
     def _reset_ui_after_process(self):
         self._workflow_run_lock.release()
-        self.run_button.setDisabled(False)
         self.stop_button.setDisabled(True)
+        self._update_run_button()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.progress.hide()

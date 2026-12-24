@@ -36,7 +36,7 @@ class _InertWebView(QWidget):
         return _Page()
 
 
-def test_workflow_bridge_updates_existing_controls(monkeypatch):
+def test_workflow_bridge_updates_existing_controls(monkeypatch, tmp_path):
     app = QApplication.instance() or QApplication([])
     molssi_module = sys.modules[window_module.MolSSIDatabasesTab.__module__]
     monkeypatch.setattr(molssi_module, "QWebEngineView", _InertWebView)
@@ -47,6 +47,25 @@ def test_workflow_bridge_updates_existing_controls(monkeypatch):
         assert initial["groups"]["workflow"]
         assert initial["groups"]["general"]
         assert not initial["actions"]["aqme"]
+        assert not initial["actions"]["run"]
+        assert not initial["actions"]["checkmlRun"]
+        source = tmp_path / "columns.csv"
+        source.write_text("code_name,target,x\na,1,2\nb,2,3\n", encoding="utf-8")
+        window.file_path = str(source)
+        window.load_csv_columns()
+        window.checkml_tab.set_csv_path(str(source))
+        for group, action in (("workflow", "run"), ("checkml", "checkmlRun")):
+            state = json.loads(bridge.getState())
+            fields = {field["key"]: field for field in state["groups"][group]}
+            for name in ("y_dropdown", "names_dropdown"):
+                assert fields[f"{group}.{name}"]["value"] == ""
+                assert fields[f"{group}.{name}"]["placeholder"]
+            bridge.setField(f"{group}.y_dropdown", "target")
+            assert not json.loads(bridge.getState())["actions"][action]
+            bridge.setField(f"{group}.names_dropdown", "code_name")
+            assert json.loads(bridge.getState())["actions"][action]
+            bridge.setField(f"{group}.y_dropdown", "")
+            assert not json.loads(bridge.getState())["actions"][action]
         updates = []
         bridge.logChanged.connect(lambda payload: updates.append(json.loads(payload)))
         window.console_output.setPlainText("A" * 13001)
@@ -76,6 +95,7 @@ def test_workflow_bridge_updates_existing_controls(monkeypatch):
         bridge.setField("workflow.aqme_workflow", "false")
         assert not json.loads(bridge.getState())["actions"]["aqme"]
 
+        window.available_list.clear()
         window.available_list.addItem("exclude_me")
         bridge.performAction("ignore", "exclude_me")
         assert window.ignore_list.item(0).text() == "exclude_me"
