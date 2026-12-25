@@ -13,8 +13,8 @@ from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.tree import DecisionTreeClassifier
 
 from robert.predict_utils import full_data_cv, print_predict
-from robert.report import report
-from robert.report_utils import cv_error_difference, get_predict_scores
+from checkml.report import report
+from checkml.report_utils import cv_error_difference, get_predict_scores
 from robert.utils import (
     _cv_within_partition, applicability_domain_plot, boundary_plot,
     get_prediction_results, load_n_predict,

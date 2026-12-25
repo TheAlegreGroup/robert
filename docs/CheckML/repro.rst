@@ -1,3 +1,10 @@
+:orphan:
+
+.. note::
+
+   CheckML is now an independent package. See the `CheckML documentation
+   <https://checkml.readthedocs.io/en/latest/CheckML/repro.html>`_ for current instructions.
+
 .. robert-repro-start
 
 Reproducibility and Transparency
@@ -76,7 +83,7 @@ For example:
 
 .. code-block:: python
 
-   from robert.checkml import checkml
+   from checkml import checkml
    from sklearn.ensemble import RandomForestRegressor
 
    model = RandomForestRegressor(
@@ -152,7 +159,7 @@ Choose a CPU target supported by both your hardware and OpenBLAS build.
          ROBERT_OPENBLAS_CORETYPE=Nehalem checkml --csv_name "checkml_example.csv" --names "Name" --y "Target_values"
 
 The same environment variable applies to ROBERT workflows run with
-``python -m robert``.
+``robert``.
 
 **For Jupyter:** set the variable in the terminal used to launch Jupyter. Start
 a fresh kernel and import ``robert`` before NumPy, SciPy, or scikit-learn.

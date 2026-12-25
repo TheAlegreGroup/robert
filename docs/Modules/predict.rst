@@ -70,7 +70,7 @@ For an individual module, ``--destination`` selects its output directory:
 
 .. code-block:: console
 
-   python -m robert --predict --params_dir GENERATE/Best_model --csv_test new_data.csv --destination predictions
+   robert --predict --params_dir GENERATE/Best_model --csv_test new_data.csv --destination predictions
 
 This writes the results into ``predictions``. Use a dedicated output folder,
 separate from input files. For an entire workflow, AQME, CHECKML or REPORT, use a

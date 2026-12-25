@@ -288,7 +288,7 @@ Optional group, scaffold and time test sets
 
       .. code-block:: console
 
-         python -m robert --csv_name data.csv --y Activity --names Name --split scaffold --smiles_column SMILES
+         robert --csv_name data.csv --y Activity --names Name --split scaffold --smiles_column SMILES
 
       Metadata columns are excluded from predictors automatically. Keep those
       columns in your training table. Whole groups and tied times can make the

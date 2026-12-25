@@ -70,7 +70,7 @@ def test_api_keeps_child_fits_without_parent_refits(tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail('The API must reuse the freshly fitted child models')
     monkeypatch.setattr(RandomForestRegressor, 'fit', forbidden)
-    model = RobertModel(workdir=tmp_path, model=['RF'], filter_mode='no_pfi', pfi_filter=False,
+    model = RobertModel(checkml=False, workdir=tmp_path, model=['RF'], filter_mode='no_pfi', pfi_filter=False,
                         rfecv_filter=False, kfold=3, repeat_kfolds=2, seed=17,
                         init_points=1, n_iter=0).fit(X, y)
     assert len(model._cv_models_) == 6

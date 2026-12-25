@@ -98,7 +98,21 @@ Don't miss out the latest hands-on tutorials from our
 Installation
 ++++++++++++
 
-In a nutshell, ROBERT and all its dependencies can be installed automatically using the provided **YAML environment file** (recommended).
+Install the complete ROBERT workflow with ``pip install "robert[full]"``.
+This includes training, the desktop interface, chemistry integrations and CheckML
+reporting. The provided **YAML environment file** (recommended) also installs
+the native libraries needed for PDF generation.
+
+AQME descriptor generation is optional and installed separately. Before using
+``robert --aqme``, install AQME and all dependencies for descriptor generation
+in the active ROBERT environment, following the
+`AQME installation instructions <https://aqme.readthedocs.io/en/latest/Quickstart/setup.html>`_.
+easyROB uses RDKit, included in ``robert[full]``, to draw SMILES structures;
+this visualization does not require AQME or Open Babel.
+
+For a standalone CheckML environment, follow the
+`CheckML installation guide <https://checkml.readthedocs.io/en/latest/installation.html>`_,
+including the environment file maintained in the CheckML repository.
 
 **Recommended installation**
 ============================
@@ -107,7 +121,7 @@ In a nutshell, ROBERT and all its dependencies can be installed automatically us
    :width: 140
    :align: middle
 
-**1.** Download the environment file `env_robert.yaml <https://github.com/TheAlegreGroup/robert/tree/ddg_branch/environment/env_robert.yaml>`__ by clicking this button on GitHub |download|.
+**1.** Download the environment file `env_robert.yaml <https://github.com/TheAlegreGroup/robert/blob/master/environment/env_robert.yaml>`__ by clicking this button on GitHub |download|.
 
 **2.** Open an Anaconda Prompt (Windows) or a terminal (macOS/Linux) and navigate to the folder where you saved ``env_robert.yaml``:
 
@@ -126,13 +140,15 @@ In a nutshell, ROBERT and all its dependencies can be installed automatically us
 
 .. code-block:: shell
 
-   python -m robert -h
+   robert -h
+   checkml -h
 
 .. note::
 
-   The environment file automatically installs all required dependencies,
+   The environment file installs ``robert[full]`` and all required dependencies,
    including GTK, GLib, and fonts needed to generate PDF reports.
-   No additional manual installation is required.
+   No additional manual installation is required for ROBERT training,
+   evaluation and visualization. Install AQME separately before using ``--aqme``.
 
 **Alternative installation**
 ========================================
@@ -147,11 +163,11 @@ this point means, check out the "Users with no Python experience" section. It on
    conda create -n robert -c conda-forge -y python=3.12
    conda activate robert
 
-**2.** Install ROBERT with pip:  
+**2.** Install the complete ROBERT workflow with pip:
 
 .. code-block:: shell 
    
-   pip install robert
+   pip install "robert[full]"
 
 **3.** Install GLib, GTK3, pango and mscorefonts to avoid errors when creating the PDF report:  
 
@@ -166,14 +182,6 @@ this point means, check out the "Users with no Python experience" section. It on
 .. warning::
 
    In some rare cases when using Linux systems, the PDF is still not generated after installing all the previous libraries. Users might try to execute these two command lines before: ``export GI_TYPELIB_PATH=$CONDA_PREFIX/lib/girepository-1.0`` and ``export LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH``.
-
-You can also use conda-forge in step 2 instead of pip, executing these commands:  
-
-.. code-block:: shell
-
-   conda install -c conda-forge robert
-   pip install robert --upgrade
-   conda install -y -c conda-forge glib gtk3 pango mscorefonts
 
 .. warning::
 
@@ -200,7 +208,7 @@ You need a terminal with Python to install and run ROBERT. These are some sugges
 ============================
 
 If you prefer a faster and easier installation, you can use the preconfigured **YAML environment file**.  
-This method automatically installs Python, ROBERT, and all required dependencies.
+This method automatically installs Python, ``robert[full]`` and all required dependencies.
 
 .. |download_manual| image:: /Modules/images/download.png
    :width: 140
@@ -211,7 +219,7 @@ operating system (Windows, macOS or Linux). Alternatively, if you're familiar wi
 you can install `Miniconda with Python 3 <https://docs.conda.io/projects/miniconda/en/latest/miniconda-install.html>`__ 
 (requires less space than Anaconda).  
 
-**2.** Download the environment file `env_robert.yaml <https://github.com/TheAlegreGroup/robert/tree/ddg_branch/environment/env_robert.yaml>`__ by clicking this button on GitHub |download_manual|.
+**2.** Download the environment file `env_robert.yaml <https://github.com/TheAlegreGroup/robert/blob/master/environment/env_robert.yaml>`__ by clicking this button on GitHub |download_manual|.
 
 **3.** Open an Anaconda Prompt (Windows) or a terminal (macOS/Linux) and navigate to the folder where you saved ``env_robert.yaml``:
 
@@ -230,13 +238,14 @@ you can install `Miniconda with Python 3 <https://docs.conda.io/projects/minicon
 
 .. code-block:: shell
 
-   python -m robert -h
+   robert -h
 
 .. note::
 
-   The environment file automatically installs all required dependencies,
+   The environment file installs ``robert[full]`` and all required dependencies,
    including GTK, GLib, and fonts needed to generate PDF reports.
-   No additional manual installation is required.
+   No additional manual installation is required for ROBERT training,
+   evaluation and visualization. Install AQME separately before using ``--aqme``.
 
 ----
 
@@ -271,7 +280,7 @@ operating system (Windows, macOS or Linux). Alternatively, you can install
 
 .. code-block:: shell
 
-   pip install robert
+   pip install "robert[full]"
 
 **6.** Install GLib, GTK3, pango and mscorefonts to avoid errors when creating the PDF report:
 
@@ -365,30 +374,23 @@ To run **easyROB** manually, follow these steps:
 
 .. requirements-start
 
-Requirements
-------------
+Dependencies and optional features
+++++++++++++++++++++++++++++++++++
 
-Python and Python libraries
-+++++++++++++++++++++++++++
+Use Python 3.12 or 3.13. ``pip install 'robert[full]'`` installs the complete
+training, desktop and reporting workflow. ``pip install robert`` installs the
+shared scientific backend and CheckML. Optional groups are ``optimization``,
+``desktop`` and ``chemistry``.
 
-*These libraries are installed during the initial conda-forge installation.*  
+CheckML 0.1 is also available directly with ``pip install checkml``. It uses
+ROBERT 2.4.0's shared backend, and ROBERT requires CheckML for its final evaluation
+and reporting stage. RDKit, Bayesian Optimization and desktop integrations
+are excluded from that base. SHAP/Numba, numerical libraries and PDF/Word runtime
+libraries remain required. Native PDF rendering also requires Pango/GLib.
 
-*  Python >= 3.6
-*  matplotlib-base
-*  pandas
-*  numpy
-*  progress
-*  pyyaml
-*  seaborn
-*  scipy
-*  scikit-learn
-*  hyperopt
-*  numba
-*  shap
-*  glib
-*  weasyprint
-*  gtk3
-*  pango
+Pinned requirements are maintained once in
+`packaging_dependencies.py <https://github.com/TheAlegreGroup/robert/blob/master/packaging_dependencies.py>`_.
+New base requirements are inherited automatically by CheckML.
 
 .. requirements-end
 
@@ -404,23 +406,15 @@ Requires the pytest library.
    cd path/to/robert/source/code
    pytest -v
 
-To check compatibility with the published ROBERT 2.2.3 scoring system and compare
-Python JSON results with full CLI evaluations:
-
-.. code-block:: shell
-
-   python -m pytest tests/test_checkml_scoring_regression.py -q
-
-This runs two test families across ten regression and ten classification CSVs,
-including binary, multiclass, imbalanced and mixed-descriptor datasets. The frozen pip reference,
-provenance, regeneration instructions and documented diagnostic differences are
-in ``tests/fixtures/checkml_223/README.md``. Full CLI checks require the native PDF
-dependencies.
+CheckML-specific numerical/report tests and frozen scoring references now live
+in the `independent CheckML repository <https://github.com/TheAlegreGroup/checkml/tree/main/tests>`_.
+Run ``python -m pytest`` in that checkout to validate evaluation and reporting.
+ROBERT retains tests for model training and integration with CheckML reports.
 
 CircleCI runs four numerical bins and two GUI bins. The planner in
 ``.circleci/ci_bins.py`` assigns every collected test exactly once using recorded
 runtime estimates. The CURATE-to-PREDICT chain stays together, module fixtures
-stay on one node, and each benchmark CSV's two tests share its fitted assessment.
+stay on one node, and module-level fixtures stay on one node.
 Independent full workflows and API cases can run on different nodes. New tests
 are included automatically; Qt imports/fixtures route new widget tests to GUI.
 

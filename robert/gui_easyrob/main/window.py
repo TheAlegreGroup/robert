@@ -197,6 +197,12 @@ class EasyROB(QMainWindow):
         self._molssi_workers = set() # Keep track of MolSSI workers
         self.molssi_is_closing = False
         self.initUI()
+        self.y_dropdown.setPlaceholderText("Select target column")
+        self.names_dropdown.setPlaceholderText("Select name column")
+        self.y_dropdown.currentIndexChanged.connect(self._update_run_button)
+        self.names_dropdown.currentIndexChanged.connect(self._update_run_button)
+        self.workflow_selector.currentIndexChanged.connect(self._update_run_button)
+        self._update_run_button()
         if self.app_mode == "checkml":
             self._configure_checkml_mode()
         application = QApplication.instance()
@@ -502,12 +508,21 @@ class EasyROB(QMainWindow):
         self._shutdown_molssi_async()
         event.ignore()
 
+    def _update_run_button(self):
+        """Require explicit column roles for workflows that build or assess a model."""
+        target = self.y_dropdown.currentText()
+        names = self.names_dropdown.currentText()
+        ready = self.workflow_selector.currentText() in {"PREDICT", "REPORT"} or bool(
+            self.file_path and target and names and target != names
+        )
+        self.run_button.setEnabled(ready and not self.stop_button.isEnabled())
+
     def _reset_ui_after_process(self):
         """Reset UI elements after the ROBERT process has finished."""
         self._workflow_run_lock.release()
-        self.run_button.setDisabled(False)
         self.run_aqme_button.setDisabled(False)
         self.stop_button.setDisabled(True)
+        self._update_run_button()
         self._set_workflow_activity(None)
         if hasattr(self, "workflow_result_store"):
             QTimer.singleShot(150, self._refresh_workflow_result_snapshot)
@@ -2871,8 +2886,10 @@ class EasyROB(QMainWindow):
             # --- Update Dropdowns ---
             self.y_dropdown.clear()
             self.y_dropdown.addItems(columns)
+            self.y_dropdown.setCurrentIndex(-1)
             self.names_dropdown.clear()
             self.names_dropdown.addItems(columns)
+            self.names_dropdown.setCurrentIndex(-1)
 
             # --- Update Dual-List Selection ---
             self.available_list.clear()
@@ -2881,7 +2898,7 @@ class EasyROB(QMainWindow):
             self.available_list.addItems(columns)
 
             # ---------------------------------------------------------
-            # Auto-select ignore and names from CSV columns
+            # Exclude SMILES from descriptors; names and target need explicit selection.
             # ---------------------------------------------------------
 
             # Normalize headers for case-insensitive matching
@@ -2898,9 +2915,7 @@ class EasyROB(QMainWindow):
                     self.available_list.takeItem(row)
                     self.ignore_list.addItem(smiles_col)
 
-            # Auto-select "code_name" as the names field
-            if "code_name" in columns:
-                self.names_dropdown.setCurrentText("code_name")
+            self._update_run_button()
 
     def rename_existing_pdf(self, base_filename, directory):
         """Archive an existing report under a numbered name for its report variant."""
@@ -3434,6 +3449,13 @@ class EasyROB(QMainWindow):
                     "WARNING!",
                     "Please load a CSV file to determine the report directory."
                 )
+                return False
+
+        if workflow not in {"PREDICT", "REPORT"}:
+            target = self.y_dropdown.currentText()
+            names = self.names_dropdown.currentText()
+            if not target or not names:
+                QMessageBox.warning(self, "Invalid Selection", "Please select both the target and name columns.")
                 return False
 
         return True
@@ -4015,7 +4037,7 @@ class EasyROB(QMainWindow):
         # REPORT (standalone, no CSV, no params)
         # ==================================================
         if wf == "REPORT":
-            return f'"{python_pointer}" -u -m robert --report{all_models_arg}'
+            return f'"{python_pointer}" -u -m robert --checkml{all_models_arg}'
 
         # ==================================================
         # PREDICT (uses existing model, no training params)

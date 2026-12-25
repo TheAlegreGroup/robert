@@ -10,7 +10,7 @@ tables and targets.
 
 .. code-block:: console
 
-   python -m robert --csv_name data.csv --y response --names Name --ml_workers 4
+   robert --csv_name data.csv --y response --names Name --ml_workers 4
 
 .. code-block:: python
 
@@ -118,7 +118,7 @@ Choose the outputs you need
      - SHAP/PFI diagnostics
    * - ``output_mode="full"`` (default)
      - Yes
-     - Yes (API: PDF only with ``report=True``)
+     - Yes (API: ``checkml=True`` by default)
      - Yes
    * - ``output_mode="scores"``
      - Yes
@@ -137,7 +137,7 @@ Choose the outputs you need
 
       .. code-block:: python
 
-         from robert.checkml import checkml
+         from checkml import checkml
 
          evaluation = checkml(
              csv_name="data.csv", y="response", names="Name",
@@ -158,7 +158,7 @@ Choose the outputs you need
          y = training["response"]
          new_X = pd.read_csv("new_data.csv")
 
-         model = RobertModel(names="Name", workdir="robert_run",
+         model = RobertModel(names="Name", workdir="robert_run", checkml=False,
                              output_mode="scores", ml_workers=2, seed=17)
          model.fit(X, y)
          predictions = model.predict(new_X)
@@ -189,7 +189,7 @@ Choose the outputs you need
       feature-relevance warning cannot be assessed. Structured results mark
       ``explanations_assessed=False`` and list the unavailable diagnostic.
       This option requires scores mode, so a full PDF cannot silently omit
-      its explanation figures. ``RobertModel(report=True)`` requires full mode.
+      its explanation figures. ``RobertModel(checkml=True)`` requires full mode.
 
       To create a complete PDF later, rerun PREDICT in full mode and then
-      REPORT; scores-mode output intentionally does not contain its pictures.
+      CheckML; scores-mode output intentionally does not contain its pictures.

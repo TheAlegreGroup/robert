@@ -3,7 +3,7 @@
    :end-before: tests-end
 
 Regression audit: December 2026
-------------------------------
+-------------------------------
 
 The audit compares the pre-edit test functions and parametrized scenarios with
 the working tree, then executes the complete collected suite and reruns the
@@ -121,7 +121,7 @@ conda environments are not modified. Dependency versions and environment setup
 are recorded in the machine-readable audit.
 
 CircleCI portability follow-up
-+++++++++++++++++++++++++++++
+++++++++++++++++++++++++++++++
 
 The subsequent Linux run exposed direct-script import shadowing in the support
 CLI: ROBERT's ``_csv.py`` could mask Python's native ``_csv`` extension. The CLI

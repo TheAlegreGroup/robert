@@ -66,7 +66,6 @@ from sklearn.exceptions import ConvergenceWarning
 from robert._internal.argument_parser import set_options, var_dict
 from robert._version import ROBERT_VERSION
 from robert._internal._errors import RobertError, last_diagnostic
-from bayes_opt import BayesianOptimization
 import warnings # this avoids warnings from sklearn
 warnings.filterwarnings("ignore")
 
@@ -310,8 +309,8 @@ def command_line_args(exe_type,sys_args):
 o How to run a full workflow with ROBERT in the command line?
 -------------------------------------------------------------
 
-* From a CSV database: python -m robert --ignore "[COL1,COL2,etc]" --names "names_COL" --y "y_COL" --csv_name "FILENAME.csv"
-* From a CSV with SMILES: python -m robert --aqme --y "y_COL" --csv_name "FILENAME.csv"
+* From a CSV database: robert --ignore "[COL1,COL2,etc]" --names "names_COL" --y "y_COL" --csv_name "FILENAME.csv"
+* From a CSV with SMILES: robert --aqme --y "y_COL" --csv_name "FILENAME.csv"
 
 
 o How to evaluate an existing model with CheckML?
@@ -322,7 +321,20 @@ o How to evaluate an existing model with CheckML?
   include model,RandomForestRegressor and one row for each hyperparameter).
 * Saved scikit-learn model: add --model_file "model.joblib" (trusted files only).
 * Classification: add --type clas and supply a classifier through --model_params or --model_file.
-* These commands run the complete evaluation and PDF report. Running checkml without options opens the desktop GUI.
+* These commands run the complete evaluation, PDF and Word methods report.
+* Running checkml without options opens the desktop GUI. Use checkml -h for CLI help.
+* robert --checkml accepts the same evaluation options as checkml.
+* robert --checkml without a CSV regenerates CheckML reports from existing ROBERT results.
+
+
+o Python API (scripts and Jupyter notebooks):
+--------------------------------------------
+
+* Train/select models: from robert import RobertModel; use model.fit(X, y).
+* Evaluate a supplied model: from checkml import checkml; use checkml(csv_name="data.csv", names="Name", y="Target_values").
+* Use Python keyword arguments in the API; use --options only in terminal commands.
+* API guide: https://robert.readthedocs.io/en/latest/API/robert.api.html
+* CheckML Python guide: https://checkml.readthedocs.io/en/latest/CheckML/checkml_python.html
 
 
 o Required options:
@@ -597,6 +609,9 @@ def load_variables(kwargs, robert_module):
             if self.command_line:
                 cmd_print = ''
                 cmd_args = sys.argv[1:]
+                command_name = 'checkml' if Path(sys.argv[0]).stem.casefold() == 'checkml' else 'robert'
+                if command_name == 'checkml' and cmd_args[:1] == ['--checkml']:
+                    cmd_args = cmd_args[1:]
                 if self.extra_cmd != '':
                     for arg in self.extra_cmd.split():
                         cmd_args.append(arg)
@@ -630,10 +645,10 @@ def load_variables(kwargs, robert_module):
                     if i != len(cmd_args)-1:
                         cmd_print += ' '
 
-                self.log.write(f"Command line used in ROBERT: python -m robert {cmd_print}\n")
+                self.log.write(f"Command line used in ROBERT: {command_name} {cmd_print}\n")
 
         elif robert_module.upper() == 'REPORT':
-            self.path_icons = files("robert").joinpath("report")
+            self.path_icons = files("checkml").joinpath("report")
 
         # sklearnex was deactivated in ROBERT v2.1 because it only accelerated RF
         # using or not the intelex accelerator might affect the results
@@ -994,6 +1009,7 @@ def correlation_filter(self, csv_df):
 
     num_descriptors = round(len(csv_df[self.args.y]) / 3)
     if self.args.rfecv_filter and n_descps > num_descriptors:
+        self._curate_rfecv_applied = True
         cv_type = f'{self.args.repeat_kfolds}x {self.args.kfold}_fold_cv'
         txt_corr += f'\no  There are more descriptors than one-third of the data points. A Recursive Feature Elimination with Cross-Validation (RFECV) or permutation feature importance (PFI) using {cv_type} will be performed to select the most relevant descriptors for each model'
         self.args.log.write(txt_corr)
@@ -2054,6 +2070,10 @@ def BO_optimizer(self,bo_data,Xy_data):
     # model's own uncertainty (kappa*std) rather than a fixed absolute margin like Expected
     # Improvement's xi - the latter needs to be hand-tuned to each dataset's error scale to behave
     # consistently, which isn't practical across the arbitrary datasets ROBERT is run on
+    try:
+        from bayes_opt import BayesianOptimization
+    except ImportError as error:
+        raise RobertError("Model optimization requires pip install 'robert[optimization]'.") from error
     optimizer = BayesianOptimization(
         f=lambda **p: BO_iteration(self, bo_data, Xy_data, **p),
         pbounds=pbounds,

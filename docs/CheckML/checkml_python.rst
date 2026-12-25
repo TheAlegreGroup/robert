@@ -1,3 +1,10 @@
+:orphan:
+
+.. note::
+
+   CheckML is now an independent package. See the `CheckML documentation
+   <https://checkml.readthedocs.io/en/latest/CheckML/checkml_python.html>`_ for current instructions.
+
 3. Python - scripts and Jupyter notebooks (offline)
 =====================================================
 
@@ -7,6 +14,10 @@ Step 1. Prepare Python and the input files
 ------------------------------------------
 
 Install ROBERT and its PDF dependencies following :doc:`../Install/installation`.
+This installs the ``robert`` and ``checkml`` terminal commands as well as the
+Python API. Use ``checkml --OPTIONS`` in a terminal; in Python, import and call
+``checkml(...)`` as shown below. To train/select a model with ROBERT from Python,
+see :doc:`../API/robert.api`.
 In Jupyter, select a kernel from that same environment. Put the downloaded CSV
 files in your working directory, or provide their full paths. Use a separate
 working directory for each evaluation because CheckML replaces previous module
@@ -18,11 +29,12 @@ Step 2. Run the complete evaluation
 For **MVL (linear regression)**, the dataset, name column, and target column
 are sufficient. The Python option is spelled ``names`` (plural). A single
 ``checkml(...)`` call runs the complete evaluation and generates the PDF,
-just like the ``checkml --OPTIONS`` command line:
+just like the ``checkml --OPTIONS`` command line (the Word methods report is
+generated beside the PDF):
 
 .. code-block:: python
 
-   from robert.checkml import checkml
+   from checkml import checkml
 
    checkml(
        csv_name="checkml_example.csv",
@@ -36,6 +48,25 @@ Step 3. Open the PDF report
 When the call finishes, open ``CheckML_report_No_PFI.pdf`` in your working
 directory. The ``CHECKML``, ``CURATE``, ``GENERATE``, ``VERIFY``, and ``PREDICT``
 folders contain the supporting data, logs, and figures.
+
+A matching ``CheckML_report_No_PFI_methods.docx`` is generated beside the PDF.
+It contains editable Supporting Information text, the recorded evaluation
+protocol and settings, scores, subscores and warnings. Complete every highlighted
+``[COMPLETE: ...]`` field about feature generation, selection, tuning and data
+splits before using the text in a publication. CheckML cannot certify the
+absence of prior selection leakage.
+The **Dataset and report availability** section asks where the evaluated CSV
+and resulting PDF are stored and how readers can access them. Whenever possible,
+upload both files with the ESI through the journal's submission portal.
+
+New ROBERT CURATE runs save ``CURATE/curation_methods.json`` with the version,
+filter settings, folds/repetitions, partition counts and fingerprints of the
+curated CSVs. When matching data and provenance are available locally, the Word
+report includes the recorded curation description and explicitly identifies
+RFECV's repeated CV protocol (normally 10-times repeated 5-fold CV). This is
+distinct from evaluation CV and does not imply nested feature selection.
+For upstream data generated elsewhere or without matching provenance, the
+selection history remains an author-completed field.
 
 An optional ``SMILES`` column is handled automatically throughout the workflow.
 For classification, add ``type="clas"`` to ``checkml(...)`` and provide a

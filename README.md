@@ -15,14 +15,64 @@ Full documentation with installation instructions, technical details and example
 Don't miss out the latest hands-on tutorials from our [YouTube channel](https://www.youtube.com/channel/UCHRqI8N61bYxWV9BjbUI4Xw)!
 
 ## Recommended installation
-1. (Only once) Create new conda environment: `conda create -n robert python=3.10`  
+1. (Only once) Create new conda environment: `conda create -n robert python=3.12`
 2. Activate conda environment: `conda activate robert`  
-3. Install ROBERT using pip: `pip install robert`
-4. Install RDKit (only if you plan to use easyROB): `pip install rdkit`
-5. Install libraries for the PDF report `conda install -y -c conda-forge glib gtk3 pango mscorefonts`
+3. Install ROBERT using pip: `pip install 'robert[full]'`
+4. Install libraries for the PDF report `conda install -y -c conda-forge glib gtk3 pango mscorefonts`
 * Inexperienced users should visit the *Users with no Python experience* section in [Read the Docs](https://robert.readthedocs.io).
+
+RDKit is included in `robert[full]` and provides easyROB's SMILES visualization.
+For `robert --aqme`, install AQME and all its descriptor-generation dependencies
+separately in the active ROBERT environment, following the
+[AQME installation instructions](https://aqme.readthedocs.io/en/latest/Quickstart/setup.html).
+
+## Terminal commands and Python API
+
+Activate your ROBERT environment. Install ROBERT with its full extra and CheckML for both commands:
+
+```shell
+robert --help
+checkml -h
+```
+
+Train and select models with ROBERT:
+
+```shell
+robert --csv_name "Robert_example.csv" --names "Name" --y "Target_values"
+```
+
+Evaluate an existing model with CheckML, using its final descriptors:
+
+```shell
+checkml --csv_name "checkml_example.csv" --names "Name" --y "Target_values"
+```
+
+CheckML defaults to MVL (linear regression); other estimators can be supplied with
+`--model_params "model_params.csv"`. The alias `robert --checkml` accepts the same
+options. Running `checkml` without options opens its desktop interface.
+For a source checkout, run `python -m pip install -e ".[full]"` from the repository root
+to install or refresh the commands in the active environment.
+
+In Python scripts or Jupyter, use imports and keyword arguments:
+
+```python
+import pandas as pd
+from robert import RobertModel
+from checkml import checkml
+
+data = pd.read_csv("Robert_example.csv")
+model = RobertModel(names="Name", workdir="robert_run")
+model.fit(data.drop(columns="Target_values"), data["Target_values"])
+
+evaluation = checkml(csv_name="checkml_example.csv", names="Name", y="Target_values")
+```
+
+See the [terminal guide](https://robert.readthedocs.io/en/latest/Install/command_line.html),
+[ROBERT API](https://robert.readthedocs.io/en/latest/API/robert.api.html) and
+[CheckML Python guide](https://checkml.readthedocs.io/en/latest/CheckML/checkml_python.html).
+
 ## Update the program
-1. Update to the latest version: `pip install robert --upgrade`
+1. Update to the latest version: `pip install 'robert[full]' --upgrade`
 
 ## Developers and help desk  
 List of main developers and contact emails:  
@@ -66,4 +116,18 @@ If you use the AQME module, please include this citation:
 Additionally, please include the corresponding reference for Scikit-learn, SHAP and BayesianOptimization:  
 * Pedregosa et al., Scikit-learn: Machine Learning in Python. *J. Mach. Learn. Res.* **2011**, *12*, 2825-2830.  
 * Lundberg et al., From local explanations to global understanding with explainable AI for trees. *Nat. Mach. Intell.* **2020**, *2*, 56–67.
-* Fernando Nogueira, {Bayesian Optimization}: Open source constrained global optimization tool for {Python}, **2014**, https://github.com/bayesian-optimization/BayesianOptimization  
+* Fernando Nogueira, {Bayesian Optimization}: Open source constrained global optimization tool for {Python}, **2014**, https://github.com/bayesian-optimization/BayesianOptimization
+
+
+## ROBERT 2.4.0 / CheckML 0.1 package split
+
+CheckML is maintained in [its own repository](https://github.com/TheAlegreGroup/checkml)
+and [documentation](https://checkml.readthedocs.io/). Install `checkml` for
+evaluation, or `robert[full]` for the complete ROBERT desktop/training/reporting
+workflow. `pip install robert` installs the shared scientific backend and CheckML;
+`robert[optimization]`, `robert[desktop]` and `robert[chemistry]`
+add the corresponding optional features. Full workflows finish with CheckML's
+PDF and Word reports. Use `robert --checkml` to regenerate reports from existing
+workflow results, or supply a CSV/model to evaluate an existing model. The dependency
+catalog is defined once in `packaging_dependencies.py`; new base dependencies
+are inherited by CheckML without maintaining a second list.

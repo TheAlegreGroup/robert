@@ -37,7 +37,9 @@ class WorkflowProgress:
                 self.completed.add(stage)
         if self.selected == STAGES and "with the PREDICT module" in line:
             self.completed.add("VERIFY")
-        if self.selected == STAGES and "Starting REPORT module" in line:
+        if self.selected == STAGES and any(marker in line for marker in (
+            "Starting CheckML module", "Starting REPORT module",
+        )):
             self.completed.add("PREDICT")
 
     def complete_aqme(self):

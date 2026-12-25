@@ -1,0 +1,3 @@
+include packaging_dependencies.py
+include LICENSE
+include README.md

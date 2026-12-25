@@ -93,6 +93,7 @@ def _clear_published(parent):
         for variant in ('No_PFI', 'PFI'):
             for directory in (parent, parent / 'REPORT_models'):
                 (directory / f'CheckML_report_{name}_{variant}.pdf').unlink(missing_ok=True)
+                (directory / f'CheckML_report_{name}_{variant}_methods.docx').unlink(missing_ok=True)
             for directory in (parent / 'PREDICT', parent / 'PREDICT/csv_test', parent / 'VERIFY'):
                 for path in directory.glob(f'*{name}_{variant}.*'):
                     if path.suffix in ('.csv', '.png'):
@@ -129,7 +130,7 @@ def _run(owner, folder, mode):
     import pandas as pd
     from robert.verify import verify
     from robert.predict import predict
-    from robert.report import report
+    from checkml.report import report
     options = _options(owner, mode)
     saved = [path for path in (folder / 'GENERATE/Best_model').glob('*/*.csv')
              if not path.stem.endswith('_db')]
@@ -209,6 +210,7 @@ def assess(owner):
         parameters.mkdir(parents=True, exist_ok=True)
         for path in folder.glob('CheckML_report_*.pdf'):
             path.unlink()
+            path.with_name(path.stem + '_methods.docx').unlink(missing_ok=True)
         encoded = copy.deepcopy(model)
         encoded['params'] = json.dumps(encoded['params'])
         encoded['X_descriptors'] = json.dumps(encoded['X_descriptors'])
@@ -295,6 +297,9 @@ def publish_pdfs(owner, entries):
         name = f'CheckML_report_{entry["name"]}_{entry["suffix"].replace(" ","_")}.pdf'
         # Publish one copy; the numerical candidate folder does not need a PDF.
         shutil.move(str(entry['folder']/rendered.pdf),name)
+        child_methods = (entry['folder'] / rendered.pdf).with_name(Path(rendered.pdf).stem + '_methods.docx')
+        if child_methods.is_file():
+            shutil.move(str(child_methods), Path(name).stem + '_methods.docx')
         # The child assessment has no local PDF after publication.
         rendered.pdf = None
         from robert._internal._assessment import write_results
@@ -307,6 +312,7 @@ def publish_pdfs(owner, entries):
         for path in directory.glob('CheckML_report_*.pdf'):
             if path.name not in allowed:
                 path.unlink()
+                path.with_name(path.stem + '_methods.docx').unlink(missing_ok=True)
     for name, variants in owner.results.items():
         for suffix, result in variants.items():
             if f'CheckML_report_{name}_{suffix.replace(" ","_")}.pdf' not in allowed:

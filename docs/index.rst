@@ -39,28 +39,24 @@ Special acknowledgments
 
 .. toctree::
    :maxdepth: 1
-   :caption: Installation and interface
+   :caption: Installation
 
    Install/installation
    Install/note
-   Install/gui
 
 .. toctree::
    :maxdepth: 1
-   :caption: Use ROBERT from Python
+   :caption: Use ROBERT
 
+   Install/gui
+   Install/command_line
    API/robert.api
 
 .. toctree:: 
    :maxdepth: 1
    :caption: CheckML
 
-   CheckML/score
-   CheckML/checkml_database
-   CheckML/checkml_evaluation
-   CheckML/checkml_improve
-   CheckML/checkml_privacy
-   CheckML/repro
+   CheckML documentation <https://checkml.readthedocs.io/en/latest/>
 
 .. toctree::
    :maxdepth: 2
@@ -99,7 +95,6 @@ Special acknowledgments
    Technical/tests
    Technical/development
    Technical/performance
-   Technical/version_comparison
 
 .. toctree:: 
    :caption: API Reference

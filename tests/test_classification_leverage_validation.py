@@ -201,7 +201,7 @@ def test_real_api_model_screen_reuses_plan_across_models_and_pfi(tmp_path):
     X, y = _pool()
     frame = pd.DataFrame(X, columns=[f'x{i}' for i in range(X.shape[1])])
     frame['Name'] = [f'row-{i:03}' for i in range(len(y))]
-    model = RobertModel(problem_type='clas', names='Name', workdir=tmp_path,
+    model = RobertModel(checkml=False, problem_type='clas', names='Name', workdir=tmp_path,
                         model=['LOGISTIC', 'RF'], all_models=True,
                         init_points=1, n_iter=0, kfold=3, repeat_kfolds=2,
                         pfi_epochs=1, pfi_max=2, corr_filter_x=False,

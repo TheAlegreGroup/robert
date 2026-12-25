@@ -552,8 +552,8 @@ def test_load_csv_columns(easyrob_window, tmp_path):
     assert set(available_items) == {"ID", "Name", "Target", "Feature1"}
 
 
-def test_load_csv_columns_auto_ignores_smiles_and_prefers_code_name(easyrob_window, tmp_path):
-    """SMILES is auto-ignored and code_name is auto-selected when present."""
+def test_load_csv_columns_ignores_smiles_and_requires_explicit_roles(easyrob_window, tmp_path):
+    """SMILES is auto-ignored; target and name roles start empty."""
     window = easyrob_window
 
     csv_path = tmp_path / "smiles_columns.csv"
@@ -580,7 +580,44 @@ def test_load_csv_columns_auto_ignores_smiles_and_prefers_code_name(easyrob_wind
 
     assert "SMILES" not in available_items
     assert ignored_items == {"SMILES"}
-    assert window.names_dropdown.currentText() == "code_name"
+    assert window.names_dropdown.currentIndex() == -1
+    assert window.y_dropdown.currentIndex() == -1
+    assert not window.run_button.isEnabled()
+    window.y_dropdown.setCurrentText("target")
+    assert not window.run_button.isEnabled()
+    window.names_dropdown.setCurrentText("code_name")
+    assert window.run_button.isEnabled()
+    window.names_dropdown.setCurrentText("target")
+    assert not window.run_button.isEnabled()
+    window.names_dropdown.setCurrentText("code_name")
+    window.stop_button.setEnabled(True)
+    window.y_dropdown.setCurrentText("Feature1")
+    assert not window.run_button.isEnabled()
+    window._reset_ui_after_process()
+    assert window.run_button.isEnabled()
+    window.load_csv_columns()
+    assert window.names_dropdown.currentIndex() == -1
+    assert window.y_dropdown.currentIndex() == -1
+    assert not window.run_button.isEnabled()
+
+
+def test_run_requires_roles_without_smiles_and_preserves_saved_model_workflows(easyrob_window, tmp_path):
+    window = easyrob_window
+    source = tmp_path / "descriptors.csv"
+    source.write_text("code_name,target,x\na,1,2\nb,2,3\n", encoding="utf-8")
+    window.file_path = str(source)
+    window.load_csv_columns()
+    window.names_dropdown.setCurrentText("code_name")
+    assert not window.run_button.isEnabled()
+    window.y_dropdown.setCurrentText("target")
+    assert window.run_button.isEnabled()
+    window.names_dropdown.setCurrentIndex(-1)
+    assert not window.run_button.isEnabled()
+    for workflow in ("PREDICT", "REPORT"):
+        window.workflow_selector.setCurrentText(workflow)
+        assert window.run_button.isEnabled()
+    window.workflow_selector.setCurrentText("Full Workflow")
+    assert not window.run_button.isEnabled()
 
 
 def test_set_file_path_updates_ui_and_skips_redundant_reload(easyrob_window, tmp_path, monkeypatch):
@@ -666,7 +703,7 @@ def test_reset_ui_after_process_restores_buttons(easyrob_window):
 
     window._reset_ui_after_process()
 
-    assert window.run_button.isEnabled()
+    assert not window.run_button.isEnabled()
     assert window.run_aqme_button.isEnabled()
     assert not window.stop_button.isEnabled()
     assert window.workflow_activity_label.isHidden()
@@ -946,6 +983,7 @@ def test_stop_process_returns_when_user_declines(easyrob_window, monkeypatch):
 def test_run_button_calls_run_robert(easyrob_window, qtbot, monkeypatch):
     """Clicking the Run button calls run_robert."""
     window = easyrob_window
+    window.workflow_selector.setCurrentText("REPORT")
 
     call_count = {"n": 0}
 

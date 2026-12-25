@@ -69,6 +69,7 @@ from robert._internal._output import staged_output
 import os
 import json
 import pandas as pd
+from robert._internal._csv import read_csv
 from robert.utils import (load_variables, finish_print, load_database, pearson_map,
                           check_clas_problem, categorical_transform, correlation_filter)
 
@@ -101,6 +102,13 @@ class curate:
         self = check_clas_problem(self,csv_df)
 
         if not self.args.checkml:
+            initial_descriptor_count = len([
+                column for column in read_csv(self.args.csv_name, nrows=0).columns
+                if column not in self.args.ignore + self.args.discard + [
+                    self.args.y, self.args.names, 'Set', self.args.group_column,
+                    self.args.smiles_column, self.args.time_column]
+            ])
+            self._curate_rfecv_applied = False
             from robert._internal._curate_partition import partition, prepare_columns
             # Resolve replicates and freeze membership before fitted transforms.
             if 'Set' not in self.args.ignore:
@@ -139,6 +147,20 @@ class curate:
                 _ = self.save_curate((csv_df, csv_df_per_model))
             else:
                 _ = self.save_curate(csv_df)
+
+            from robert._internal._provenance import record_curation
+            from robert._version import ROBERT_VERSION
+            record_curation(
+                self.args.destination, version=ROBERT_VERSION,
+                initial_count=initial_descriptor_count,
+                training_count=full_frame.Set.eq('Training').sum(),
+                test_count=full_frame.Set.eq('Test').sum(),
+                options={**{key: getattr(self.args, key) for key in (
+                    'categorical', 'auto_fill', 'corr_filter_x', 'corr_filter_y',
+                    'rfecv_filter', 'thres_x', 'thres_y', 'mvl_curation',
+                    'kfold', 'repeat_kfolds', 'seed', 'split', 'test_set')},
+                    'RFECV/PFI stage triggered': self._curate_rfecv_applied},
+            )
 
         # create Pearson heatmap (use the general filtered dataframe)
         pearson_frame = (csv_df.loc[csv_df.Set.eq('Training')]

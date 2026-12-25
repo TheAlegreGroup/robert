@@ -1,3 +1,10 @@
+:orphan:
+
+.. note::
+
+   CheckML is now an independent package. See the `CheckML documentation
+   <https://checkml.readthedocs.io/en/latest/CheckML/score.html>`_ for current instructions.
+
 .. _robert-score-start:
 
 CheckML score
@@ -52,6 +59,18 @@ CheckML score
 
       **Considerations when using CheckML**
 
+      * **Selection history matters.** CheckML evaluates the final supplied
+        descriptors and estimator configuration. It cannot detect earlier feature
+        selection, preprocessing or tuning using evaluation data. Selection on
+        the union of training and test observations can inflate the scores;
+        repartitioning those observations does not remove that leakage. Fixed-feature
+        CV does not assess the complete feature-selection procedure. Use nested
+        validation or untouched external data when assessing the development
+        procedure, and disclose which data informed every selection step.
+        A CheckML score is not a certification of leakage-free development.
+        Complete the feature-generation, selection and tuning section of the
+        generated Word methods report before reporting the results. See
+        :doc:`checkml_data_leakage` for illustrated workflows and reporting guidance.
       * **User-defined train/test splits do not receive a score.** The CheckML score requires the standardized
         splitting and CV procedure described in the **Protocols followed by CheckML** tab to keep evaluations
         comparable. A user-defined test set can still be analyzed, but the report will not include a score

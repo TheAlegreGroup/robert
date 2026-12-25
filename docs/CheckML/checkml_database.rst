@@ -1,3 +1,10 @@
+:orphan:
+
+.. note::
+
+   CheckML is now an independent package. See the `CheckML documentation
+   <https://checkml.readthedocs.io/en/latest/CheckML/checkml_database.html>`_ for current instructions.
+
 Prepare a database for CheckML
 ==============================
 

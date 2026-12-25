@@ -13,8 +13,8 @@ from sklearn.metrics import matthews_corrcoef
 from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.preprocessing import StandardScaler
 
-from robert.report import report
-from robert.report_utils import adv_flawed, get_verify_scores
+from checkml.report import report
+from checkml.report_utils import adv_flawed, get_verify_scores
 from robert.verify import verify
 
 
@@ -203,7 +203,7 @@ def test_other_zero_metrics_keep_the_existing_relative_penalty_policy(problem_ty
 def test_real_imbalanced_checkml_majority_baseline_uses_zero_mcc_penalties(
         tmp_path, monkeypatch, binary_descriptor, expected_flawed, expected_total):
     from sklearn.dummy import DummyClassifier
-    from robert.checkml import checkml
+    from checkml import checkml
 
     monkeypatch.chdir(tmp_path)
     rng = np.random.default_rng(42)

@@ -132,7 +132,7 @@ commands:
 
             # Install ROBERT/easyROB from the current repository as a package.
             # This also installs WeasyPrint==63.1 from PyPI via setup.py (install_requires).
-            pip install .
+            python .circleci/install_checkml.py
 
             # Do NOT uninstall robert here - GUI tests import it as an installed package.
 
@@ -273,8 +273,7 @@ jobs:
             conda install -y -c conda-forge gtk3
             conda install -y -c conda-forge pango
             pip install aqme==2.0.1
-            pip install .
-            pip uninstall -y robert
+            python .circleci/install_checkml.py
             pip install pytest
             pip install "pytest-cov>=7"
             python -m pytest -v --durations=20 --cov=robert --cov-report=xml --cov-report=term

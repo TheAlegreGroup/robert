@@ -82,7 +82,7 @@ Executing the job
 
 .. code:: shell
 
-    python -m robert --aqme --y solubility --csv_name solubility_short.csv
+    robert --aqme --y solubility --csv_name solubility_short.csv
 
 **Options used:**
 

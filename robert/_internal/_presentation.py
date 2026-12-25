@@ -15,7 +15,7 @@ def record(owner, key, value):
 
 
 def record_relevance(owner, message, shap=False):
-    from robert.report import _has_low_relevance_descp
+    from checkml.report import _has_low_relevance_descp
     lines = message.splitlines()
     start = next(index for index, line in enumerate(lines) if line.strip())
     low = _has_low_relevance_descp(lines, start, shap=shap)

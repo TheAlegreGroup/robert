@@ -64,7 +64,7 @@ def _regenerate_report_and_check(test_job, path_main):
     Python REPORT protocol alongside CLI execution. Reuse the actual scientific artifacts
     produced by the workflow (the former test_8report.py assessed the same two datasets).
     """
-    from robert.report import report
+    from checkml.report import report
 
     for report_file in [
         "CheckML_report_No_PFI.pdf",
@@ -727,7 +727,7 @@ def test_REPORT_classification_single_repeat_kfold():
         from robert.generate import generate
         from robert.verify import verify
         from robert.predict import predict
-        from robert.report import report
+        from checkml.report import report
 
         curate(y="y", names="Name", csv_name="clas.csv", type="clas")
         generate(
@@ -782,7 +782,7 @@ def test_REPORT_pfi_filter_false_does_not_crash():
         from robert.generate import generate
         from robert.verify import verify
         from robert.predict import predict
-        from robert.report import report
+        from checkml.report import report
 
         kwargs = dict(
             y="Target_values", names="Name", csv_name="reg.csv", discard=["xtest"],

@@ -14,7 +14,7 @@ import pytest
 from robert import RobertModel
 from robert.api import _chdir
 from robert.predict import predict
-from robert.report import report
+from checkml.report import report as checkml_stage
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,7 +130,7 @@ def test_api_matches_cli_in_every_module(tmp_path, monkeypatch, case):
     task = api_options.pop('type', 'reg')
     api_X = X.drop(columns=names).to_numpy() if case == 'array_pfi' else X
     model = RobertModel(workdir=api_dir, names=None if case == 'array_pfi' else names,
-                        report=True, problem_type=task, **api_options).fit(api_X, y)
+                        checkml=True, problem_type=task, **api_options).fit(api_X, y)
 
     # CURATE: general/model-specific descriptor matrices and retained rows.
     for api_path in sorted((api_dir / 'CURATE').glob('*_CURATE*.csv')):
@@ -154,20 +154,20 @@ def test_api_matches_cli_in_every_module(tmp_path, monkeypatch, case):
     for path in (api_dir / 'PREDICT').glob('*.csv'):
         _assert_frame(pd.read_csv(path), pd.read_csv(cli_dir / 'PREDICT' / path.name))
 
-    # REPORT: both native reports were already rendered above. Reconstruct the
+    # CheckML: both native reports were already rendered above. Reconstruct the
     # Python result objects from the CLI diagnostics without rendering every PDF
     # a third time. All scores, warnings and raw numerical fields still agree.
     cli_json = json.loads((cli_dir / 'PREDICT/evaluation_results.json').read_text(encoding='utf-8'))
     with _chdir(cli_dir):
-        cli_report = report(**dict(copy.deepcopy(common), output_mode='scores'))
-    assert _result_dict(model.report_results_) == _result_dict(cli_report.results)
+        cli_checkml = checkml_stage(**dict(copy.deepcopy(common), output_mode='scores'))
+    assert _result_dict(model.checkml_results_) == _result_dict(cli_checkml.results)
     # Also compare the public JSON artifacts: serialization must preserve all
     # scores, subscores, CV/Test diagnostics, warnings and unrounded metrics.
     api_json = json.loads((api_dir / 'PREDICT/evaluation_results.json').read_text(encoding='utf-8'))
     assert api_json == cli_json
     assert api_json['models'] == {
         model_name or 'best': {variant: result.to_dict() for variant, result in variants.items()}
-        for model_name, variants in model.report_results_.items()}
+        for model_name, variants in model.checkml_results_.items()}
     if case == 'numeric_pfi':
         for result in api_json['models']['best'].values():
             assert result['score_available'] is True

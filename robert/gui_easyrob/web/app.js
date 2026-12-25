@@ -310,6 +310,12 @@
       input.dataset.field = field.key;
       input.disabled = !field.enabled;
       if (field.type === "select") {
+        if (field.placeholder) {
+          const placeholder = document.createElement("option");
+          placeholder.value = "";
+          placeholder.textContent = field.placeholder;
+          input.appendChild(placeholder);
+        }
         for (const option of field.options) {
           const item = document.createElement("option");
           item.value = option;

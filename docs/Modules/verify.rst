@@ -31,7 +31,7 @@ explicitly opt in for each imported-artifact workflow:
 
 .. code-block:: console
 
-   python -m robert --verify --params_dir exported_model --trust_artifacts True
+   robert --verify --params_dir exported_model --trust_artifacts True
 
 The same flag applies to embedded CSV payloads in PREDICT/REPORT. Explicit
 CheckML ``model_file`` imports retain their existing behavior and emit a trust

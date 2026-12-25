@@ -14,6 +14,16 @@ Overview of the AQME module
 Input required
 ++++++++++++++
 
+AQME is an optional dependency and is not included in the default ROBERT
+environment. Install AQME and all dependencies for descriptor generation in
+the active ROBERT environment, following the
+`AQME installation instructions <https://aqme.readthedocs.io/en/latest/Quickstart/setup.html>`_
+before running ``robert --aqme``. This workflow requires Open Babel and xTB;
+follow the instructions for the AQME release and platform you use.
+
+The easyROB interface uses RDKit for SMILES visualization. Drawing molecular
+structures does not require the AQME installation or Open Babel.
+
 This module uses a CSV file equivalent to an input of the AQME program. This CSV file must include, at least, these three columns:
 
 * code_name
@@ -29,7 +39,7 @@ All additional variables will be kept during the whole ROBERT workflow. By defau
 Automated protocols
 +++++++++++++++++++
 
-When executing the command line `python -m robert --aqme [OPTIONS]`, ROBERT's AQME module connects to the AQME program to perform an initial CSEARCH-RDKit conformer sampling with the following options:
+When executing the command line `robert --aqme [OPTIONS]`, ROBERT's AQME module connects to the AQME program to perform an initial CSEARCH-RDKit conformer sampling with the following options:
 
 .. code-block:: shell
 
