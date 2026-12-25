@@ -39,16 +39,16 @@ Special acknowledgments
 
 .. toctree::
    :maxdepth: 1
-   :caption: Installation and interface
+   :caption: Installation
 
    Install/installation
    Install/note
-   Install/gui
 
 .. toctree::
    :maxdepth: 1
    :caption: Use ROBERT
 
+   Install/gui
    Install/command_line
    API/robert.api
 
