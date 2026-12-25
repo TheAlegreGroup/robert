@@ -15,7 +15,7 @@ def main(argv=None):
         from robert.generate import generate
         from robert.verify import verify
         from robert.predict import predict
-        from checkml.report import report
+        from checkml.report import report as checkml_stage
         from robert._internal._evaluation import evaluation_scope
         from robert._internal._parallel import execution_scope
 
@@ -36,8 +36,8 @@ def main(argv=None):
                 if not path.name.endswith('_db.csv')]
             verify(**options)
             predicted = predict(**options)
-            results = report(**options).results if config['report'] or options.get('output_mode') == 'scores' else None
-            joblib.dump({'encoder': curated.input_encoder_, 'report_results': results,
+            results = checkml_stage(**options).results if config['checkml'] or options.get('output_mode') == 'scores' else None
+            joblib.dump({'encoder': curated.input_encoder_, 'checkml_results': results,
                          'retained_models': predicted.retained_models}, result_path)
         return 0
     except BaseException as error:

@@ -95,8 +95,9 @@ use ``from checkml import checkml`` and follow
          print(model.best_model_info())
 
       ``fit`` runs ROBERT's CURATE, GENERATE, VERIFY, and PREDICT stages.
-      Inspect their outputs inside ``robert_run``. Set ``report=True`` when
-      constructing the model if you also want a PDF report; this requires the
+      Inspect their outputs inside ``robert_run``. Set ``checkml=True`` when
+      constructing the model to run the final CheckML stage and generate PDF and
+      editable Word methods reports; this requires the
       native PDF dependencies described in the installation instructions.
 
       For repeated runs inside another workflow, ``output_mode="scores"``
@@ -228,7 +229,7 @@ use ``from checkml import checkml`` and follow
       thread per job; ``output_mode="scores"`` skips presentation; and
       ``explanations=False`` in scores mode explicitly skips SHAP/PFI diagnostic
       explanations. The last choice marks feature relevance as unassessed;
-      it does not disable GENERATE's PFI feature selection. ``report=False``
+      it does not disable GENERATE's PFI feature selection. ``checkml=False``
       alone retains the default PREDICT figures. Selected child-process fits
       are transferred to the parent API for reuse when available.
 
@@ -486,8 +487,8 @@ use ``from checkml import checkml`` and follow
            - Fitted sklearn pipeline for encoding/imputation, selection, and scaling.
          * - ``estimator_``
            - Single estimator refit on the saved train+validation pool, used by ``prediction_mode="full_refit"``. Default prediction uses the cached CV ensemble. Classifier outputs use internal codes; ``RobertModel.predict`` restores original labels.
-         * - ``report_results_``
-           - Structured REPORT results by model and PFI variant, available after ``fit`` with ``report=True``.
+         * - ``checkml_results_``
+           - Structured CheckML results by model and PFI variant, available after ``fit`` with ``checkml=True``.
          * - ``problem_type_`` / ``classes_``
            - Fitted task and, for classification, original class labels.
          * - ``workdir_``

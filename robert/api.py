@@ -35,12 +35,6 @@ from robert.utils import _apply_full_refit_split_conformal, load_model, load_par
 from robert.verify import verify
 
 
-def report_module(**options):
-    """Load CheckML's renderer when the API requests a report."""
-    from checkml.report import report
-    return report(**options)
-
-
 _NAME_COL = '__robert_name__'
 _DEFAULT_Y = '__robert_y__'
 _RESERVED_OPTIONS = {
@@ -114,8 +108,9 @@ class RobertModel(BaseEstimator):
         ROBERT module folders are replaced on fit; ``cleanup`` removes managed output.
     :param names: Optional identifier column in a DataFrame, treated as metadata.
         Identifiers and indices may repeat; predictions preserve row order.
-    :param report: Generate the PDF report during fit (default False).
-        Requires native PDF libraries.
+    :param checkml: Run the final CheckML stage during fit (default False),
+        generating PDF and Word methods reports. Requires full output mode
+        and native PDF libraries. Results are available in ``checkml_results_``.
     :param seed: Integer random seed, or None for ROBERT's default.
     :param y_column: Target column extracted by ``fit(table)`` without a separate y.
     :param kwargs: ROBERT modeling options such as ``model``, ``kfold``, ``n_iter``,
@@ -132,7 +127,9 @@ class RobertModel(BaseEstimator):
     """
 
     def __init__(self, problem_type='reg', filter_mode='pfi', workdir=None,
-                 names=None, report=False, seed=None, y_column=None, **kwargs):
+                 names=None, checkml=False, seed=None, y_column=None, **kwargs):
+        if 'report' in kwargs:
+            raise ValueError("The 'report' API option was renamed to 'checkml'; use checkml=True or checkml=False.")
         if 'type' in kwargs:
             warnings.warn("Passing 'type' is deprecated; use 'problem_type'.", DeprecationWarning, stacklevel=2)
             if problem_type != 'reg':
@@ -146,7 +143,7 @@ class RobertModel(BaseEstimator):
         self.problem_type = problem_type
         self.filter_mode = filter_mode
         self._user_names_col = names
-        self.run_report = report
+        self.checkml = checkml
         self.y_column_init = y_column
         self._workdir_raw = workdir
         self._seed_explicit = seed
@@ -163,12 +160,12 @@ class RobertModel(BaseEstimator):
         from robert._internal._presentation import validate_presentation
         validate_workers(self._rob_kwargs.get('ml_workers', var_dict['ml_workers']))
         validate_presentation(set_options(self._rob_kwargs))
-        if self.run_report and self._rob_kwargs.get('output_mode') == 'scores':
-            raise ValueError("report=True requires output_mode='full'; scores mode produces structured results without a PDF.")
+        if not isinstance(self.checkml, bool):
+            raise TypeError('checkml must be True or False.')
+        if self.checkml and self._rob_kwargs.get('output_mode') == 'scores':
+            raise ValueError("checkml=True requires output_mode='full'; scores mode produces structured results without PDF/Word reports.")
         if self.filter_mode not in ('pfi', 'no_pfi'):
             raise ValueError("filter_mode must be 'pfi' or 'no_pfi'.")
-        if not isinstance(self.run_report, bool):
-            raise TypeError('report must be True or False.')
         if self._seed_explicit is not None and (
                 isinstance(self._seed_explicit, bool) or not isinstance(self._seed_explicit, Integral)
                 or not 0 <= self._seed_explicit < 2**32):
@@ -200,7 +197,7 @@ class RobertModel(BaseEstimator):
         """Return constructor options for sklearn cloning and parameter searches."""
         return dict(problem_type=self.problem_type, filter_mode=self.filter_mode,
                     workdir=self._workdir_raw, names=self._user_names_col,
-                    report=self.run_report, seed=self._seed_explicit,
+                    checkml=self.checkml, seed=self._seed_explicit,
                     y_column=self.y_column_init, **self._rob_kwargs)
 
     def set_params(self, **params):
@@ -363,11 +360,11 @@ class RobertModel(BaseEstimator):
             base['seed'] = int(self._seed_explicit)
         try:
             result = _run_discovery(workdir=workdir, train_path=train_path, target=str(target.name),
-                                    names=names_col, options=base, report=self.run_report)
-            if self.run_report:
-                self.report_results_ = result['report_results']
-            if result.get('report_results') is not None:
-                self.evaluation_results_ = result['report_results']
+                                    names=names_col, options=base, checkml=self.checkml)
+            if self.checkml:
+                self.checkml_results_ = result['checkml_results']
+            if result.get('checkml_results') is not None:
+                self.evaluation_results_ = result['checkml_results']
             encoder = result['encoder']
             self._retain_fitted_model(workdir, encoder, result.get('retained_models', {}))
             self._fit_cv_models()

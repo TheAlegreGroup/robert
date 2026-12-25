@@ -103,7 +103,7 @@ def test_complete_model_screen_matches_serial_and_repeated_parallel(tmp_path, cl
 
 
 @pytest.mark.parametrize('options', [dict(output_mode='fast'), dict(explanations='False'),
-                                    dict(explanations=False), dict(output_mode='scores', report=True)])
+                                    dict(explanations=False), dict(output_mode='scores', checkml=True)])
 def test_invalid_mode_options_fail_before_fitting(options):
     with pytest.raises((TypeError, ValueError)):
         RobertModel(**options)

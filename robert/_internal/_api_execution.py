@@ -14,13 +14,13 @@ from robert._internal._errors import RobertError
 from robert._internal._param_codec import serialize
 
 
-def run_discovery(workdir, train_path, target, names, options, report):
+def run_discovery(workdir, train_path, target, names, options, checkml):
     workdir = Path(workdir)
     with tempfile.TemporaryDirectory(prefix='.robert-api-request-', dir=workdir) as directory:
         request = Path(directory) / 'request.json'
         result = Path(directory) / 'result.joblib'
         error_file = Path(directory) / 'error.json'
-        config = dict(options=options, csv_name=Path(train_path).name, y=target, names=names, report=report)
+        config = dict(options=options, csv_name=Path(train_path).name, y=target, names=names, checkml=checkml)
         request.write_text(serialize(config), encoding='utf-8')
         environment = dict(os.environ)
         environment['PYTHONPATH'] = os.pathsep.join(filter(None, [str(Path(__file__).resolve().parents[2]),
