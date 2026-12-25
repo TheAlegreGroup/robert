@@ -18,9 +18,13 @@ Don't miss out the latest hands-on tutorials from our [YouTube channel](https://
 1. (Only once) Create new conda environment: `conda create -n robert python=3.12`
 2. Activate conda environment: `conda activate robert`  
 3. Install ROBERT using pip: `pip install 'robert[full]'`
-4. Install RDKit (only if you plan to use easyROB): `pip install rdkit`
-5. Install libraries for the PDF report `conda install -y -c conda-forge glib gtk3 pango mscorefonts`
+4. Install libraries for the PDF report `conda install -y -c conda-forge glib gtk3 pango mscorefonts`
 * Inexperienced users should visit the *Users with no Python experience* section in [Read the Docs](https://robert.readthedocs.io).
+
+RDKit is included in `robert[full]` and provides easyROB's SMILES visualization.
+For `robert --aqme`, install AQME and all its descriptor-generation dependencies
+separately in the active ROBERT environment, following the
+[AQME installation instructions](https://aqme.readthedocs.io/en/latest/Quickstart/setup.html).
 
 ## Terminal commands and Python API
 

@@ -103,6 +103,13 @@ This includes training, the desktop interface, chemistry integrations and CheckM
 reporting. The provided **YAML environment file** (recommended) also installs
 the native libraries needed for PDF generation.
 
+AQME descriptor generation is optional and installed separately. Before using
+``robert --aqme``, install AQME and all dependencies for descriptor generation
+in the active ROBERT environment, following the
+`AQME installation instructions <https://aqme.readthedocs.io/en/latest/Quickstart/setup.html>`_.
+easyROB uses RDKit, included in ``robert[full]``, to draw SMILES structures;
+this visualization does not require AQME or Open Babel.
+
 For a standalone CheckML environment, follow the
 `CheckML installation guide <https://checkml.readthedocs.io/en/latest/installation.html>`_,
 including the environment file maintained in the CheckML repository.
@@ -140,7 +147,8 @@ including the environment file maintained in the CheckML repository.
 
    The environment file installs ``robert[full]`` and all required dependencies,
    including GTK, GLib, and fonts needed to generate PDF reports.
-   No additional manual installation is required.
+   No additional manual installation is required for ROBERT training,
+   evaluation and visualization. Install AQME separately before using ``--aqme``.
 
 **Alternative installation**
 ========================================
@@ -244,7 +252,8 @@ you can install `Miniconda with Python 3 <https://docs.conda.io/projects/minicon
 
    The environment file installs ``robert[full]`` and all required dependencies,
    including GTK, GLib, and fonts needed to generate PDF reports.
-   No additional manual installation is required.
+   No additional manual installation is required for ROBERT training,
+   evaluation and visualization. Install AQME separately before using ``--aqme``.
 
 ----
 

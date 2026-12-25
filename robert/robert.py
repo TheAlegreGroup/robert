@@ -79,6 +79,8 @@ def _run_workflow(args):
     training_selected = any((args.curate, args.generate, args.verify, args.predict))
     full_workflow = args.aqme or not (training_selected or args.checkml or args.cheers)
     if args.aqme:
+        from robert.aqme import require_aqme
+        require_aqme()
         args = set_aqme_args(args)
 
     if full_workflow:

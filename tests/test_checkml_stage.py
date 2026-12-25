@@ -73,7 +73,8 @@ def test_one_training_module_does_not_run_checkml_implicitly(workflow):
     assert [name for name, _ in workflow.events] == ['curate']
 
 
-def test_aqme_workflow_includes_the_checkml_stage(workflow):
+def test_aqme_workflow_includes_the_checkml_stage(workflow, monkeypatch):
+    monkeypatch.setattr(importlib.import_module('robert.aqme'), 'require_aqme', lambda: None)
     workflow.module._run_workflow(set_options(dict(aqme=True, checkml=True, csv_name='smiles.csv')))
     assert [name for name, _ in workflow.events] == ['aqme', 'curate', 'generate', 'verify', 'predict', 'checkml']
     assert str(workflow.events[1][1]['csv_name']) == 'AQME-ROBERT_interpret_smiles.csv'

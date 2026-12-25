@@ -40,6 +40,20 @@ from robert.utils import (load_variables,
 # list of potential arguments from CSV inputs in AQME
 aqme_args = ['charge','mult','complex_type','geom','constraints_atoms','constraints_dist','constraints_angle','constraints_dihedral','sample']
 
+
+def require_aqme():
+    """Require optional AQME with complete setup guidance when imports fail."""
+    try:
+        from aqme.qprep import qprep
+    except ImportError as error:
+        raise RobertError(
+            "The --aqme option requires a working AQME installation. Install AQME "
+            "and all its descriptor-generation dependencies, including Open Babel "
+            "and xTB, in the active ROBERT environment, following the installation "
+            "instructions at https://aqme.readthedocs.io/en/latest/Quickstart/setup.html."
+        ) from error
+
+
 class aqme:
     """
     Class containing all the functions from the AQME module.
@@ -243,10 +257,10 @@ class aqme:
         '''
         
         try:
-            from aqme.qprep import qprep
-        except ModuleNotFoundError:
-            self.args.log.write("x  AQME is not installed (required for the --aqme option)! The program is typically installed within 2-5 minutes (https://aqme.readthedocs.io, see the Installation section)")
-            raise RobertError()
+            require_aqme()
+        except RobertError as error:
+            self.args.log.write(f"x  {error}")
+            raise
 
 
 def filter_atom_prop(aqme_db, csv_df):
