@@ -1,5 +1,5 @@
-Command line: ROBERT and CheckML
-================================
+Command line
+============
 
 Install ROBERT following :doc:`installation`, then activate that environment
 in your terminal or Anaconda Prompt. Both commands are installed with the

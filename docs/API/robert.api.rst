@@ -1,5 +1,5 @@
-Python API: use ROBERT in your own workflow
-===========================================
+Python API
+==========
 
 Use ``RobertModel`` when you want to train a model and use its predictions inside
 a Python script, a notebook, or another data-analysis workflow.

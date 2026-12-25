@@ -44,12 +44,12 @@ Special acknowledgments
    Install/installation
    Install/note
    Install/gui
-   Install/command_line
 
 .. toctree::
    :maxdepth: 1
-   :caption: Use ROBERT from Python
+   :caption: Use ROBERT
 
+   Install/command_line
    API/robert.api
 
 .. toctree:: 
