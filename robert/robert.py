@@ -34,9 +34,7 @@ from robert.curate import curate
 from robert.generate import generate
 from robert.verify import verify
 from robert.predict import predict
-from robert.report import report
 from robert.aqme import aqme
-from robert.checkml import checkml
 from robert._internal.reproducibility import reproducible
 from robert._internal._output import preserve_outputs
 from robert.utils import (command_line_args,missing_inputs)
@@ -130,6 +128,7 @@ def _run_workflow(args):
         # REPORT
         if args.report or full_workflow:
             print('o  Starting REPORT module', flush=True)
+            from robert.report import report
             report(**vars(args))
         
         # CHEERS
@@ -138,6 +137,7 @@ def _run_workflow(args):
 
     # CHECKML runs the same complete evaluation as the Python entry point.
     else:
+        from robert.checkml import checkml
         checkml(**vars(args))
 
 

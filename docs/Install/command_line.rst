@@ -3,7 +3,9 @@ Command line: ROBERT and CheckML
 
 Install ROBERT following :doc:`installation`, then activate that environment
 in your terminal or Anaconda Prompt. Both commands are installed with the
-``robert`` Python package:
+``robert[full]`` installation: ROBERT supplies ``robert`` and its CheckML
+reporting dependency supplies ``checkml``. For evaluation alone, install
+``checkml`` instead:
 
 .. code-block:: shell
 
@@ -70,7 +72,7 @@ of terminal ``--options``:
 
    import pandas as pd
    from robert import RobertModel
-   from robert.checkml import checkml
+   from checkml import checkml
 
    data = pd.read_csv("Robert_example.csv")
    model = RobertModel(names="Name", workdir="robert_run")

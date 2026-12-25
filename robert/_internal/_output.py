@@ -124,6 +124,11 @@ def staged_output(module):
 def _workflow_outputs(root):
     folders = ('CURATE', 'GENERATE', 'VERIFY', 'PREDICT', 'CHECKML', 'AQME', 'CSEARCH', 'QDESCP', 'REPORT_models')
     paths = {root / name for name in folders if (root / name).exists()}
+    for path in paths:
+        if path.is_dir() and (path / '__init__.py').is_file():
+            raise ValueError(
+                f'{path.name} contains Python package source, not disposable results. '
+                'Run the workflow in a separate working directory.')
     for pattern in ('CheckML_report*.pdf', 'CheckML_report*_methods.docx',
                     'report_debug*.txt', 'AQME-ROBERT*.csv', 'report.css', '_robert_train.csv'):
         paths.update(root.glob(pattern))

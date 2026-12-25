@@ -17,14 +17,14 @@ Don't miss out the latest hands-on tutorials from our [YouTube channel](https://
 ## Recommended installation
 1. (Only once) Create new conda environment: `conda create -n robert python=3.12`
 2. Activate conda environment: `conda activate robert`  
-3. Install ROBERT using pip: `pip install robert`
+3. Install ROBERT using pip: `pip install 'robert[full]'`
 4. Install RDKit (only if you plan to use easyROB): `pip install rdkit`
 5. Install libraries for the PDF report `conda install -y -c conda-forge glib gtk3 pango mscorefonts`
 * Inexperienced users should visit the *Users with no Python experience* section in [Read the Docs](https://robert.readthedocs.io).
 
 ## Terminal commands and Python API
 
-Activate your ROBERT environment. Installing this version registers both commands:
+Activate your ROBERT environment. Install ROBERT with its full extra and CheckML for both commands:
 
 ```shell
 robert --help
@@ -54,7 +54,7 @@ In Python scripts or Jupyter, use imports and keyword arguments:
 ```python
 import pandas as pd
 from robert import RobertModel
-from robert.checkml import checkml
+from checkml import checkml
 
 data = pd.read_csv("Robert_example.csv")
 model = RobertModel(names="Name", workdir="robert_run")
@@ -65,10 +65,10 @@ evaluation = checkml(csv_name="checkml_example.csv", names="Name", y="Target_val
 
 See the [terminal guide](https://robert.readthedocs.io/en/latest/Install/command_line.html),
 [ROBERT API](https://robert.readthedocs.io/en/latest/API/robert.api.html) and
-[CheckML Python guide](https://robert.readthedocs.io/en/latest/CheckML/checkml_python.html).
+[CheckML Python guide](https://checkml.readthedocs.io/en/latest/CheckML/checkml_python.html).
 
 ## Update the program
-1. Update to the latest version: `pip install robert --upgrade`
+1. Update to the latest version: `pip install 'robert[full]' --upgrade`
 
 ## Developers and help desk  
 List of main developers and contact emails:  
@@ -113,3 +113,15 @@ Additionally, please include the corresponding reference for Scikit-learn, SHAP 
 * Pedregosa et al., Scikit-learn: Machine Learning in Python. *J. Mach. Learn. Res.* **2011**, *12*, 2825-2830.  
 * Lundberg et al., From local explanations to global understanding with explainable AI for trees. *Nat. Mach. Intell.* **2020**, *2*, 56–67.
 * Fernando Nogueira, {Bayesian Optimization}: Open source constrained global optimization tool for {Python}, **2014**, https://github.com/bayesian-optimization/BayesianOptimization
+
+
+## ROBERT 2.4.0 / CheckML 1.0 package split
+
+CheckML is maintained in [its own repository](https://github.com/TheAlegreGroup/checkml)
+and [documentation](https://checkml.readthedocs.io/). Install `checkml` for
+evaluation, or `robert[full]` for the complete ROBERT desktop/training/reporting
+workflow. `pip install robert` now installs the shared scientific backend;
+`robert[optimization]`, `robert[desktop]`, `robert[chemistry]` and
+`robert[reporting]` add the corresponding optional features. The dependency
+catalog is defined once in `packaging_dependencies.py`; new base dependencies
+are inherited by CheckML without maintaining a second list.

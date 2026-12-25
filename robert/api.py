@@ -28,12 +28,18 @@ from robert._internal.argument_parser import set_options, var_dict
 from robert.curate import curate
 from robert.generate import generate
 from robert.predict import predict as predict_module
-from robert.report import report as report_module
 from robert._internal.reproducibility import reproducible
 from robert._internal._output import protected_workflow
 from robert._internal._api_execution import run_discovery as _run_discovery
 from robert.utils import _apply_full_refit_split_conformal, load_model, load_params
 from robert.verify import verify
+
+
+def report_module(**options):
+    """Import the optional CheckML reporting implementation when requested."""
+    from robert.report import report
+    return report(**options)
+
 
 _NAME_COL = '__robert_name__'
 _DEFAULT_Y = '__robert_y__'

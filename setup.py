@@ -5,6 +5,8 @@ from setuptools import setup, find_packages
 
 version_file = Path(__file__).resolve().parent / "robert" / "_version.py"
 version = runpy.run_path(str(version_file))["ROBERT_VERSION"]
+base_requirements, optional_requirements = runpy.run_path(
+    str(version_file.parents[1] / "packaging_dependencies.py"))["dependency_groups"]()
 
 setup(
     name="robert",
@@ -12,7 +14,6 @@ setup(
     packages=find_packages(exclude=["tests"]),
     package_data={
         "robert": [
-            "report/*",
             "icons/*",
         ],
         "robert.gui_easyrob": [
@@ -54,38 +55,14 @@ setup(
         "Programming Language :: Python :: 3.12", # scipy==1.18.0 needs >=3.12, PySide6==6.9.2 needs <3.14
         "Programming Language :: Python :: 3.13",
     ],
-    install_requires=[
-        "PyYAML==6.0.3",
-        "matplotlib==3.11.1",
-        "pandas==2.3.3",
-        "numpy==2.3.4",
-        "progress==1.6.1",
-        "seaborn==0.13.2",
-        "scipy==1.18.0",
-        "scikit-learn==1.9.0",
-        "threadpoolctl==3.7.0",
-        "bayesian-optimization==3.3.0",
-        "numba==0.62.1",
-        "shap==0.52.0",
-        "weasyprint==63.1",
-        "PySide6==6.9.2",
-        "keyring==25.7.0; sys_platform != 'win32'",
-        "PyMuPDF==1.27.2.3",
-        "pdfplumber==0.11.10",
-        "openpyxl==3.1.5",
-        "python-docx==1.2.0",
-        "ansi2html==1.9.5",
-        "rdkit==2025.9.1",
-        "psutil==7.2.2",
-        "requests==2.34.2",
-    ],
+    install_requires=base_requirements,
+    extras_require=optional_requirements,
     python_requires=">=3.12,<3.14",
     include_package_data=True,
     entry_points={
         "console_scripts": [
             "robert=robert.robert:cli",
             "easyrob=robert.gui_easyrob.easyrob_launcher:main",
-            "checkml=robert.gui_easyrob.checkml_launcher:main",
         ],
     },
 )

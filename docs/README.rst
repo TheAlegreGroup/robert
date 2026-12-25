@@ -366,30 +366,22 @@ To run **easyROB** manually, follow these steps:
 
 .. requirements-start
 
-Requirements
-------------
+Dependencies and optional features
+++++++++++++++++++++++++++++++++++
 
-Python and Python libraries
-+++++++++++++++++++++++++++
+Use Python 3.12 or 3.13. ``pip install 'robert[full]'`` installs the complete
+training, desktop and reporting workflow. ``pip install robert`` installs the
+shared scientific backend. Optional groups are ``optimization``, ``desktop``,
+``chemistry`` and ``reporting``.
 
-*These libraries are installed during the initial conda-forge installation.*  
+CheckML 1.0 is installed separately with ``pip install checkml`` and depends only
+on ROBERT 2.4.0's base. RDKit, Bayesian Optimization and desktop integrations
+are excluded from that base. SHAP/Numba, numerical libraries and PDF/Word runtime
+libraries remain required. Native PDF rendering also requires Pango/GLib.
 
-*  Python >= 3.6
-*  matplotlib-base
-*  pandas
-*  numpy
-*  progress
-*  pyyaml
-*  seaborn
-*  scipy
-*  scikit-learn
-*  hyperopt
-*  numba
-*  shap
-*  glib
-*  weasyprint
-*  gtk3
-*  pango
+Pinned requirements are maintained once in
+`packaging_dependencies.py <https://github.com/TheAlegreGroup/robert/blob/master/packaging_dependencies.py>`_.
+New base requirements are inherited automatically by CheckML.
 
 .. requirements-end
 
@@ -405,23 +397,15 @@ Requires the pytest library.
    cd path/to/robert/source/code
    pytest -v
 
-To check compatibility with the published ROBERT 2.2.3 scoring system and compare
-Python JSON results with full CLI evaluations:
-
-.. code-block:: shell
-
-   python -m pytest tests/test_checkml_scoring_regression.py -q
-
-This runs two test families across ten regression and ten classification CSVs,
-including binary, multiclass, imbalanced and mixed-descriptor datasets. The frozen pip reference,
-provenance, regeneration instructions and documented diagnostic differences are
-in ``tests/fixtures/checkml_223/README.md``. Full CLI checks require the native PDF
-dependencies.
+CheckML-specific numerical/report tests and frozen scoring references now live
+in the `independent CheckML repository <https://github.com/TheAlegreGroup/checkml/tree/main/tests>`_.
+Run ``python -m pytest`` in that checkout to validate evaluation and reporting.
+ROBERT retains tests for model training and integration with CheckML reports.
 
 CircleCI runs four numerical bins and two GUI bins. The planner in
 ``.circleci/ci_bins.py`` assigns every collected test exactly once using recorded
 runtime estimates. The CURATE-to-PREDICT chain stays together, module fixtures
-stay on one node, and each benchmark CSV's two tests share its fitted assessment.
+stay on one node, and module-level fixtures stay on one node.
 Independent full workflows and API cases can run on different nodes. New tests
 are included automatically; Qt imports/fixtures route new widget tests to GUI.
 

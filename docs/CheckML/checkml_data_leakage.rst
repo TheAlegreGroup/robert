@@ -1,3 +1,10 @@
+:orphan:
+
+.. note::
+
+   CheckML is now an independent package. See the `CheckML documentation
+   <https://checkml.readthedocs.io/en/latest/CheckML/checkml_data_leakage.html>`_ for current instructions.
+
 .. _checkml-data-leakage:
 
 Feature selection and data leakage

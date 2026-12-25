@@ -148,7 +148,7 @@ class curate:
             else:
                 _ = self.save_curate(csv_df)
 
-            from robert._internal.checkml_methods import record_curation
+            from robert._internal._provenance import record_curation
             from robert._version import ROBERT_VERSION
             record_curation(
                 self.args.destination, version=ROBERT_VERSION,

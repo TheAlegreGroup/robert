@@ -24,7 +24,9 @@ copyright = '2023, Juan V. Alegre Requena, David Dalmau Ginesta'
 author = '2023, Juan V. Alegre Requena, David Dalmau Ginesta'
 
 # The full version, including alpha/beta/rc tags
-release = 'v2.3.0'
+import runpy
+from pathlib import Path
+release = 'v' + runpy.run_path(str(Path(__file__).resolve().parents[1] / 'robert/_version.py'))['ROBERT_VERSION']
 
 
 # -- General configuration ---------------------------------------------------

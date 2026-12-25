@@ -66,7 +66,6 @@ from sklearn.exceptions import ConvergenceWarning
 from robert._internal.argument_parser import set_options, var_dict
 from robert._version import ROBERT_VERSION
 from robert._internal._errors import RobertError, last_diagnostic
-from bayes_opt import BayesianOptimization
 import warnings # this avoids warnings from sklearn
 warnings.filterwarnings("ignore")
 
@@ -331,10 +330,10 @@ o Python API (scripts and Jupyter notebooks):
 --------------------------------------------
 
 * Train/select models: from robert import RobertModel; use model.fit(X, y).
-* Evaluate a supplied model: from robert.checkml import checkml; use checkml(csv_name="data.csv", names="Name", y="Target_values").
+* Evaluate a supplied model: from checkml import checkml; use checkml(csv_name="data.csv", names="Name", y="Target_values").
 * Use Python keyword arguments in the API; use --options only in terminal commands.
 * API guide: https://robert.readthedocs.io/en/latest/API/robert.api.html
-* CheckML Python guide: https://robert.readthedocs.io/en/latest/CheckML/checkml_python.html
+* CheckML Python guide: https://checkml.readthedocs.io/en/latest/CheckML/checkml_python.html
 
 
 o Required options:
@@ -648,7 +647,7 @@ def load_variables(kwargs, robert_module):
                 self.log.write(f"Command line used in ROBERT: {command_name} {cmd_print}\n")
 
         elif robert_module.upper() == 'REPORT':
-            self.path_icons = files("robert").joinpath("report")
+            self.path_icons = files("checkml").joinpath("report")
 
         # sklearnex was deactivated in ROBERT v2.1 because it only accelerated RF
         # using or not the intelex accelerator might affect the results
@@ -2070,6 +2069,10 @@ def BO_optimizer(self,bo_data,Xy_data):
     # model's own uncertainty (kappa*std) rather than a fixed absolute margin like Expected
     # Improvement's xi - the latter needs to be hand-tuned to each dataset's error scale to behave
     # consistently, which isn't practical across the arbitrary datasets ROBERT is run on
+    try:
+        from bayes_opt import BayesianOptimization
+    except ImportError as error:
+        raise RobertError("Model optimization requires pip install 'robert[optimization]'.") from error
     optimizer = BayesianOptimization(
         f=lambda **p: BO_iteration(self, bo_data, Xy_data, **p),
         pbounds=pbounds,

@@ -56,13 +56,7 @@ Special acknowledgments
    :maxdepth: 1
    :caption: CheckML
 
-   CheckML/score
-   CheckML/checkml_data_leakage
-   CheckML/checkml_database
-   CheckML/checkml_evaluation
-   CheckML/checkml_improve
-   CheckML/checkml_privacy
-   CheckML/repro
+   CheckML documentation <https://checkml.readthedocs.io/en/latest/>
 
 .. toctree::
    :maxdepth: 2

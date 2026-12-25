@@ -1,3 +1,10 @@
+:orphan:
+
+.. note::
+
+   CheckML is now an independent package. See the `CheckML documentation
+   <https://checkml.readthedocs.io/en/latest/CheckML/repro.html>`_ for current instructions.
+
 .. robert-repro-start
 
 Reproducibility and Transparency

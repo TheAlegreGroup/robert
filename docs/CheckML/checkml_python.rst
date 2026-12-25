@@ -1,3 +1,10 @@
+:orphan:
+
+.. note::
+
+   CheckML is now an independent package. See the `CheckML documentation
+   <https://checkml.readthedocs.io/en/latest/CheckML/checkml_python.html>`_ for current instructions.
+
 3. Python - scripts and Jupyter notebooks (offline)
 =====================================================
 

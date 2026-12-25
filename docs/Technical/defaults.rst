@@ -40,5 +40,6 @@ VERIFY
 REPORT
 ------
 
-.. automodule:: robert.report
-   :noindex:
+Reporting is supplied by the independent CheckML package. Install
+``robert[reporting]`` and see the `CheckML documentation
+<https://checkml.readthedocs.io/>`_ for reporting options and evaluation protocols.

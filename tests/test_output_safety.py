@@ -19,6 +19,18 @@ from robert.verify import verify
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_workflow_never_moves_or_deletes_python_package_source(tmp_path, monkeypatch):
+    package = tmp_path / 'CHECKML'
+    package.mkdir()
+    marker = package / '__init__.py'
+    marker.write_text('source must survive', encoding='utf-8')
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match='separate working directory'):
+        with preserve_outputs():
+            pytest.fail('A source package was accepted as an output directory')
+    assert marker.read_text(encoding='utf-8') == 'source must survive'
+
+
 def _training(root):
     rng = np.random.default_rng(16)
     frame = pd.DataFrame(rng.normal(size=(30, 2)), columns=['x', 'z'])

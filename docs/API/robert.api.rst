@@ -10,7 +10,7 @@ For terminal use, run ``robert --OPTIONS`` to train/select models or
 ``checkml --OPTIONS`` to evaluate a supplied configuration. Both commands are
 installed with ROBERT; see :doc:`../Install/command_line`. In scripts and
 notebooks, use ``RobertModel`` as shown below. For CheckML evaluation in Python,
-use ``from robert.checkml import checkml`` and follow
+use ``from checkml import checkml`` and follow
 :doc:`../CheckML/checkml_python`.
 
 .. image:: images/api_workflow.svg
