@@ -16,7 +16,7 @@ Main modules
    robert.generate
    robert.predict
    robert.verify
-   robert.report
+   CheckML reporting <https://checkml.readthedocs.io/>
 
 Other modules
 =============

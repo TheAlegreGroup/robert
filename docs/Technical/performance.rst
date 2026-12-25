@@ -137,7 +137,7 @@ Choose the outputs you need
 
       .. code-block:: python
 
-         from robert.checkml import checkml
+         from checkml import checkml
 
          evaluation = checkml(
              csv_name="data.csv", y="response", names="Name",

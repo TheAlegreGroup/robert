@@ -83,7 +83,7 @@ For example:
 
 .. code-block:: python
 
-   from robert.checkml import checkml
+   from checkml import checkml
    from sklearn.ensemble import RandomForestRegressor
 
    model = RandomForestRegressor(

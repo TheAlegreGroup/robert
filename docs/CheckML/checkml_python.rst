@@ -34,7 +34,7 @@ generated beside the PDF):
 
 .. code-block:: python
 
-   from robert.checkml import checkml
+   from checkml import checkml
 
    checkml(
        csv_name="checkml_example.csv",

@@ -70,7 +70,7 @@ equivalent to:
 
    robert --checkml --csv_name "checkml_example.csv" --names "Name" --y "Target_values"
 
-For scripts and Jupyter notebooks, use ``from robert.checkml import checkml``
+For scripts and Jupyter notebooks, use ``from checkml import checkml``
 and call ``checkml(...)`` with keyword arguments; see :doc:`checkml_python`.
 
 Step 3. Use other algorithms with their hyperparameters

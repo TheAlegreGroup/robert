@@ -170,7 +170,7 @@ def test_cli_help_still_succeeds(tmp_path):
 
 
 def test_report_render_failure_leaves_previous_pdf_intact(tmp_path, monkeypatch):
-    from robert import report_utils
+    from checkml import report_utils
     monkeypatch.chdir(tmp_path)
     previous = tmp_path / 'CheckML_report.pdf'
     previous.write_bytes(b'old PDF')
@@ -184,7 +184,7 @@ def test_report_render_failure_leaves_previous_pdf_intact(tmp_path, monkeypatch)
 
 
 def test_report_publication_replaces_pdf_only_after_rendering(tmp_path, monkeypatch):
-    from robert import report_utils
+    from checkml import report_utils
     monkeypatch.chdir(tmp_path)
     previous = tmp_path / 'CheckML_report.pdf'
     previous.write_bytes(b'old PDF')

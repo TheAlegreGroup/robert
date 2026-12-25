@@ -17,15 +17,6 @@ def test_base_inherits_future_requirements_without_a_checkml_dependency_copy():
     assert set(extras['desktop']).issubset(extras['full'])
 
 
-def test_legacy_reporting_imports_use_the_independent_implementations():
-    import checkml.report
-    import checkml.report_utils
-    import robert.report
-    import robert.report_utils
-    assert robert.report is checkml.report
-    assert robert.report_utils is checkml.report_utils
-
-
 def test_backend_and_cli_help_do_not_eagerly_import_checkml():
     import os
     import subprocess

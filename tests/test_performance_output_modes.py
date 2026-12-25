@@ -8,7 +8,7 @@ import pytest
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LogisticRegression
 
-from robert.checkml import checkml
+from checkml import checkml
 from robert import RobertModel
 
 

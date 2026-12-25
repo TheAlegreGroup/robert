@@ -12,7 +12,7 @@ from robert._internal.argument_parser import set_options
 from robert.curate import curate
 from robert.generate import generate
 from robert.predict import predict
-from robert.report import report
+from checkml.report import report
 from robert.verify import verify
 from robert import _screen_controls as controls
 from robert import _mvl_candidates as candidates

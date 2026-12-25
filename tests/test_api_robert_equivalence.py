@@ -14,7 +14,7 @@ import pytest
 from robert import RobertModel
 from robert.api import _chdir
 from robert.predict import predict
-from robert.report import report
+from checkml.report import report
 
 
 ROOT = Path(__file__).resolve().parents[1]
