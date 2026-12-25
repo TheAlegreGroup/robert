@@ -95,7 +95,6 @@ Special acknowledgments
    Technical/tests
    Technical/development
    Technical/performance
-   Technical/version_comparison
 
 .. toctree:: 
    :caption: API Reference
