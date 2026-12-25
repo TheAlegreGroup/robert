@@ -40,6 +40,6 @@ VERIFY
 REPORT
 ------
 
-Reporting is supplied by the independent CheckML package. Install
-``robert[reporting]`` and see the `CheckML documentation
+Reporting is supplied by the independent CheckML package, installed with ROBERT.
+See the `CheckML documentation
 <https://checkml.readthedocs.io/>`_ for reporting options and evaluation protocols.

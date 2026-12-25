@@ -78,7 +78,7 @@ If you want to tabulate your results inside a report PDF, run this command line:
 
 .. code:: shell
 
-    robert --report
+    robert --checkml
 
 .. |pdf_report_test| image:: ../images/pdf_icon.jpg
    :target: ../../_static/predictions_report.pdf

@@ -36,8 +36,8 @@ from robert.verify import verify
 
 
 def report_module(**options):
-    """Import the optional CheckML reporting implementation when requested."""
-    from robert.report import report
+    """Load CheckML's renderer when the API requests a report."""
+    from checkml.report import report
     return report(**options)
 
 

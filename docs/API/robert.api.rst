@@ -347,7 +347,7 @@ use ``from checkml import checkml`` and follow
 
       Use the same input rows, identifier column, model options, split, CV
       settings and random seed in both routes. The API executes the same
-      CURATE, GENERATE, VERIFY, PREDICT and optional REPORT modules. It retains
+      CURATE, GENERATE, VERIFY, PREDICT and optional CheckML reporting stages. It retains
       CURATE's fitted transformations instead of preprocessing a different
       training table before those modules run. CLI raw external inputs also
       reuse those transformations when the fitted encoder artifact is present.

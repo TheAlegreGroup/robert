@@ -9,7 +9,7 @@
 ###  (VERIFY) ML model analysis                                    ###
 ###  (PREDICT) Predict new data                                    ###
 ###  (AQME) AQME-ROBERT workflow                                   ###
-###  (REPORT) Creates a report with the results                    ###
+###  (CHECKML) Evaluate models and report the results               ###
 ###  (CHEERS) Acknowledgements                                     ###
 ###                                                                ###
 ######################################################################
@@ -28,7 +28,6 @@ import sys
 from robert._internal._errors import RobertError
 import shutil
 from pathlib import Path
-import pandas as pd
 from robert._internal._csv import read_csv
 from robert.curate import curate
 from robert.generate import generate
@@ -66,79 +65,69 @@ def main(exe_type='command',sys_args=None):
 
 
 def _run_workflow(args):
+    # --report remains an alias for reporting existing workflow results.
+    # New workflows select the CheckML stage with --checkml.
+    report_only = vars(args).pop('report', False)
+    args.checkml = args.checkml or report_only
     if getattr(args, 'destination', None) is not None:
-        selected = [name for name in ('curate', 'generate', 'verify', 'predict', 'report', 'aqme', 'checkml')
+        selected = [name for name in ('curate', 'generate', 'verify', 'predict', 'aqme', 'checkml')
                     if getattr(args, name, False)]
         if len(selected) != 1 or selected[0] not in ('curate', 'generate', 'verify', 'predict'):
             raise ValueError('destination supports one CURATE, GENERATE, VERIFY or PREDICT module at a time. '
                              'For a full workflow, use a separate working directory.')
 
-    if not args.checkml:
-        # if no modules are called, the full workflow is activated
-        full_workflow = False
-        if not args.curate and not args.generate and not args.predict:
-            if not args.cheers and not args.verify and not args.report:
-                full_workflow = True
-        
-        if args.aqme:
-            full_workflow = True
+    training_selected = any((args.curate, args.generate, args.verify, args.predict))
+    full_workflow = args.aqme or not (training_selected or args.checkml or args.cheers)
+    if args.aqme:
+        args = set_aqme_args(args)
 
-            # adjust argument names after running AQME
-            args = set_aqme_args(args)
+    if full_workflow:
+        # A previous standalone evaluation must not label training reports.
+        eval_folder = Path.cwd() / 'CHECKML'
+        if eval_folder.exists():
+            shutil.rmtree(eval_folder)
+        args = missing_inputs(args, 'full_workflow', print_err=True)
 
-        # save the csv_name, y and names values from full workflows
-        if full_workflow:
-            # remove the CHECKML folder to avoid issues when generating the report PDF
-            eval_folder = Path(f'{os.getcwd()}/CHECKML')
-            if os.path.exists(eval_folder):
-                shutil.rmtree(eval_folder)
+    def training_options():
+        # The stage-selection flag must not enable fixed-feature evaluation
+        # inside CURATE/GENERATE/VERIFY/PREDICT during model development.
+        return {**vars(args), 'checkml': False}
 
-            args = missing_inputs(args,'full_workflow',print_err=True)
+    if args.aqme:
+        aqme(**training_options())
+        args.csv_name = Path(os.path.dirname(args.csv_name)).joinpath(f'AQME-ROBERT_{args.descp_lvl}_{os.path.basename(args.csv_name)}')
+        if args.csv_test != '':
+            args.csv_test = Path(os.path.dirname(args.csv_test)).joinpath(f'AQME-ROBERT_{args.descp_lvl}_{os.path.basename(args.csv_test)}')
 
-        # AQME
-        if args.aqme:
-            aqme(**vars(args))
-            # set the path to the database created by AQME to continue in the full_workflow
-            args.csv_name = Path(os.path.dirname(args.csv_name)).joinpath(f'AQME-ROBERT_{args.descp_lvl}_{os.path.basename(args.csv_name)}')
-            if args.csv_test != '':
-                args.csv_test = Path(os.path.dirname(args.csv_test)).joinpath(f'AQME-ROBERT_{args.descp_lvl}_{os.path.basename(args.csv_test)}')
+    if args.curate or full_workflow:
+        curate(**training_options())
 
-        # CURATE
-        if args.curate or full_workflow:
-            curate(**vars(args))
+    if full_workflow:
+        # GENERATE reads CURATE's selected descriptors and saved options.
+        args.y = ''
+        args.discard = []
+        args.csv_name = ''
 
-        if full_workflow:
-            # this ensures GENERATE communicates with CURATE (see the load_variables() function in utils.py)
-            args.y = ''
-            args.discard = [] # avoids an error since the variable(s) are removed in CURATE
-            args.csv_name = '' # force GENERATE to use the curated database
+    if args.generate or full_workflow:
+        generate(**training_options())
+    if args.verify or full_workflow:
+        verify(**training_options())
+    if args.predict or full_workflow:
+        predict(**training_options())
 
-        # GENERATE
-        if args.generate or full_workflow:
-            generate(**vars(args))
+    if args.checkml or full_workflow:
+        print('o  Starting CheckML module', flush=True)
+        if full_workflow or training_selected or report_only or not args.csv_name:
+            # Report the trained models and their recorded diagnostics.
+            from checkml.report import report
+            report(**training_options())
+        else:
+            # A supplied CSV/model uses CheckML's complete evaluation entry point.
+            from checkml import checkml
+            checkml(**vars(args))
 
-        # VERIFY
-        if args.verify or full_workflow:
-            verify(**vars(args))
-
-        # PREDICT
-        if args.predict or full_workflow:
-            predict(**vars(args))
-
-        # REPORT
-        if args.report or full_workflow:
-            print('o  Starting REPORT module', flush=True)
-            from robert.report import report
-            report(**vars(args))
-        
-        # CHEERS
-        if args.cheers:
-            print('o  This module was designed to thank ROBERT Paton, who was a mentor to me throughout my years at Colorado State University, and who introduced me to the field of cheminformatics. Cheers mate!\n')
-
-    # CHECKML runs the same complete evaluation as the Python entry point.
-    else:
-        from robert.checkml import checkml
-        checkml(**vars(args))
+    if args.cheers:
+        print('o  This module was designed to thank ROBERT Paton, who was a mentor to me throughout my years at Colorado State University, and who introduced me to the field of cheminformatics. Cheers mate!\n')
 
 
 def cli():

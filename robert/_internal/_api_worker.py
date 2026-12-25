@@ -15,7 +15,7 @@ def main(argv=None):
         from robert.generate import generate
         from robert.verify import verify
         from robert.predict import predict
-        from robert.report import report
+        from checkml.report import report
         from robert._internal._evaluation import evaluation_scope
         from robert._internal._parallel import execution_scope
 

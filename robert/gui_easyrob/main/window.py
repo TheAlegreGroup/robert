@@ -4037,7 +4037,7 @@ class EasyROB(QMainWindow):
         # REPORT (standalone, no CSV, no params)
         # ==================================================
         if wf == "REPORT":
-            return f'"{python_pointer}" -u -m robert --report{all_models_arg}'
+            return f'"{python_pointer}" -u -m robert --checkml{all_models_arg}'
 
         # ==================================================
         # PREDICT (uses existing model, no training params)

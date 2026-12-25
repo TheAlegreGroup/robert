@@ -55,6 +55,9 @@ and run this MVL (linear regression) example in its own working directory:
 
 For another estimator, add ``--model_params "model_params.csv"`` with its class
 and hyperparameters. ``robert --checkml`` accepts the same evaluation options.
+Without a CSV, ``robert --checkml`` regenerates the CheckML reports from the
+existing ROBERT workflow results. Full workflows run this final stage automatically.
+``--report`` remains a compatibility alias for reporting existing results.
 See :doc:`../CheckML/checkml_command_line` for classification and saved-model
 examples, and :doc:`../CheckML/checkml_database` for the required input format.
 

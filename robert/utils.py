@@ -324,6 +324,7 @@ o How to evaluate an existing model with CheckML?
 * These commands run the complete evaluation, PDF and Word methods report.
 * Running checkml without options opens the desktop GUI. Use checkml --help for CLI help.
 * robert --checkml accepts the same evaluation options as checkml.
+* robert --checkml without a CSV regenerates CheckML reports from existing ROBERT results.
 
 
 o Python API (scripts and Jupyter notebooks):

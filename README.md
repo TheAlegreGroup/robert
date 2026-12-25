@@ -115,13 +115,15 @@ Additionally, please include the corresponding reference for Scikit-learn, SHAP 
 * Fernando Nogueira, {Bayesian Optimization}: Open source constrained global optimization tool for {Python}, **2014**, https://github.com/bayesian-optimization/BayesianOptimization
 
 
-## ROBERT 2.4.0 / CheckML 1.0 package split
+## ROBERT 2.4.0 / CheckML 0.1 package split
 
 CheckML is maintained in [its own repository](https://github.com/TheAlegreGroup/checkml)
 and [documentation](https://checkml.readthedocs.io/). Install `checkml` for
 evaluation, or `robert[full]` for the complete ROBERT desktop/training/reporting
-workflow. `pip install robert` now installs the shared scientific backend;
-`robert[optimization]`, `robert[desktop]`, `robert[chemistry]` and
-`robert[reporting]` add the corresponding optional features. The dependency
+workflow. `pip install robert` installs the shared scientific backend and CheckML;
+`robert[optimization]`, `robert[desktop]` and `robert[chemistry]`
+add the corresponding optional features. Full workflows finish with CheckML's
+PDF and Word reports. Use `robert --checkml` to regenerate reports from existing
+workflow results, or supply a CSV/model to evaluate an existing model. The dependency
 catalog is defined once in `packaging_dependencies.py`; new base dependencies
 are inherited by CheckML without maintaining a second list.

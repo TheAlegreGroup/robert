@@ -371,11 +371,12 @@ Dependencies and optional features
 
 Use Python 3.12 or 3.13. ``pip install 'robert[full]'`` installs the complete
 training, desktop and reporting workflow. ``pip install robert`` installs the
-shared scientific backend. Optional groups are ``optimization``, ``desktop``,
-``chemistry`` and ``reporting``.
+shared scientific backend and CheckML. Optional groups are ``optimization``,
+``desktop`` and ``chemistry``.
 
-CheckML 1.0 is installed separately with ``pip install checkml`` and depends only
-on ROBERT 2.4.0's base. RDKit, Bayesian Optimization and desktop integrations
+CheckML 0.1 is also available directly with ``pip install checkml``. It uses
+ROBERT 2.4.0's shared backend, and ROBERT requires CheckML for its final evaluation
+and reporting stage. RDKit, Bayesian Optimization and desktop integrations
 are excluded from that base. SHAP/Numba, numerical libraries and PDF/Word runtime
 libraries remain required. Native PDF rendering also requires Pango/GLib.
 

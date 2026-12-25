@@ -30,7 +30,8 @@ ALL_REQUIREMENTS = [
     "ansi2html==1.9.5",
     "rdkit==2025.9.1",
     "psutil==7.2.2",
-    "requests==2.34.2"
+    "requests==2.34.2",
+    "checkml>=0.1,<1",
 ]
 OPTIONAL_FEATURES = {
     "optimization": {"bayesian-optimization"},
@@ -52,6 +53,5 @@ def dependency_groups(requirements=ALL_REQUIREMENTS):
     extras = {group: [item for item in requirements if requirement_name(item) in members]
               for group, members in OPTIONAL_FEATURES.items()}
     extras["desktop"] += extras["chemistry"]
-    extras["reporting"] = ["checkml>=1.0,<2"]
     extras["full"] = list(dict.fromkeys(item for values in extras.values() for item in values))
     return base, extras

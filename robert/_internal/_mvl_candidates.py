@@ -130,7 +130,7 @@ def _run(owner, folder, mode):
     import pandas as pd
     from robert.verify import verify
     from robert.predict import predict
-    from robert.report import report
+    from checkml.report import report
     options = _options(owner, mode)
     saved = [path for path in (folder / 'GENERATE/Best_model').glob('*/*.csv')
              if not path.stem.endswith('_db')]

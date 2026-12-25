@@ -11,7 +11,8 @@ def test_base_inherits_future_requirements_without_a_checkml_dependency_copy():
     assert 'future-shared-library==7.0' in base
     optional = set().union(*CATALOG['OPTIONAL_FEATURES'].values())
     assert not optional.intersection(map(CATALOG['requirement_name'], base))
-    assert extras['reporting'] == ['checkml>=1.0,<2']
+    assert 'checkml>=0.1,<1' in base
+    assert 'reporting' not in extras
     assert set(extras['optimization']).issubset(extras['full'])
     assert set(extras['desktop']).issubset(extras['full'])
 
@@ -25,7 +26,7 @@ def test_legacy_reporting_imports_use_the_independent_implementations():
     assert robert.report_utils is checkml.report_utils
 
 
-def test_shared_backend_and_cli_help_do_not_import_optional_checkml():
+def test_backend_and_cli_help_do_not_eagerly_import_checkml():
     import os
     import subprocess
     import sys
@@ -35,7 +36,7 @@ import sys
 class RejectCheckML(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if fullname == 'checkml' or fullname.startswith('checkml.'):
-            raise AssertionError('ROBERT base eagerly imported optional reporting')
+            raise AssertionError('ROBERT eagerly imported CheckML during initialization')
 sys.meta_path.insert(0, RejectCheckML())
 from robert import RobertModel
 from robert._internal.checkml_methods import record_curation
