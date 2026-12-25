@@ -26,7 +26,7 @@ def fitted_array(tmp_path_factory):
     model = RobertModel(
         workdir=tmp_path_factory.mktemp('array'), model=['MVL'], auto_type=False,
         corr_filter_x=False, rfecv_filter=False, pfi_max=2, kfold=3, repeat_kfolds=2,
-        output_mode='scores', ml_workers=1,
+        checkml=False, output_mode='scores', ml_workers=1,
     ).fit(X, y)
     return model, X, y
 
@@ -44,7 +44,7 @@ def fitted_categories(tmp_path_factory):
         workdir=tmp_path_factory.mktemp('categories'), model=['MVL'], names='Name',
         filter_mode='no_pfi', pfi_filter=False, auto_type=False,
         corr_filter_x=False, rfecv_filter=False, kfold=3, repeat_kfolds=2,
-        output_mode='scores', ml_workers=1,
+        checkml=False, output_mode='scores', ml_workers=1,
     ).fit(X, y)
     return model, X, y
 
@@ -58,7 +58,7 @@ def fitted_classifier(tmp_path_factory):
         problem_type='clas', workdir=tmp_path_factory.mktemp('classifier'), model=['LOGISTIC'],
         filter_mode='no_pfi', pfi_filter=False, init_points=1, n_iter=0,
         corr_filter_x=False, rfecv_filter=False, kfold=3, repeat_kfolds=2,
-        output_mode='scores', ml_workers=1,
+        checkml=False, output_mode='scores', ml_workers=1,
     ).fit(X, y)
     return model, X, y
 
@@ -271,7 +271,7 @@ def test_sklearn_cross_validation_runs_independent_workflows():
     rng = np.random.default_rng(70)
     X = rng.normal(size=(40, 2))
     y = 2*X[:, 0] - X[:, 1]
-    model = RobertModel(model=['MVL'], filter_mode='no_pfi', pfi_filter=False,
+    model = RobertModel(checkml=False, model=['MVL'], filter_mode='no_pfi', pfi_filter=False,
                         kfold=3, repeat_kfolds=1, corr_filter_x=False, rfecv_filter=False)
     scores = cross_val_score(model, X, y, cv=KFold(2, shuffle=True, random_state=8),
                              scoring='neg_root_mean_squared_error')

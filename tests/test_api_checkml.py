@@ -11,6 +11,13 @@ from sklearn.base import clone
 from robert import RobertModel
 
 
+def test_checkml_runs_by_default_and_scores_only_requires_opt_out():
+    assert RobertModel().get_params()['checkml'] is True
+    with pytest.raises(ValueError, match="checkml=True requires output_mode='full'"):
+        RobertModel(output_mode='scores')
+    assert RobertModel(checkml=False, output_mode='scores').checkml is False
+
+
 @pytest.mark.parametrize('enabled', [False, True])
 def test_checkml_is_a_cloneable_api_parameter(enabled):
     model = RobertModel(checkml=enabled)

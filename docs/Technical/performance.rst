@@ -118,7 +118,7 @@ Choose the outputs you need
      - SHAP/PFI diagnostics
    * - ``output_mode="full"`` (default)
      - Yes
-     - Yes (API: PDF only with ``checkml=True``)
+     - Yes (API: ``checkml=True`` by default)
      - Yes
    * - ``output_mode="scores"``
      - Yes
@@ -158,7 +158,7 @@ Choose the outputs you need
          y = training["response"]
          new_X = pd.read_csv("new_data.csv")
 
-         model = RobertModel(names="Name", workdir="robert_run",
+         model = RobertModel(names="Name", workdir="robert_run", checkml=False,
                              output_mode="scores", ml_workers=2, seed=17)
          model.fit(X, y)
          predictions = model.predict(new_X)

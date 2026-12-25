@@ -25,6 +25,7 @@ _REG_CSV = _REPO / "tests" / "Robert_example.csv"
 _CLAS_CSV = _REPO / "tests" / "Robert_example_clas.csv"
 
 _FAST = {
+    "checkml": False,
     "model": ["RF"],
     "n_iter": 2,
     "init_points": 2,

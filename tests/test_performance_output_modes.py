@@ -65,7 +65,7 @@ def test_scores_and_full_evaluations_match(tmp_path, monkeypatch, classes):
 def test_api_scores_mode_and_explicit_explanation_skip(tmp_path):
     X = pd.DataFrame({'a': np.arange(30.), 'b': np.sin(np.arange(30.))})
     y = 2*X.a + X.b
-    model = RobertModel(workdir=tmp_path, model=['MVL'], output_mode='scores', explanations=False,
+    model = RobertModel(checkml=False, workdir=tmp_path, model=['MVL'], output_mode='scores', explanations=False,
                         filter_mode='no_pfi', pfi_filter=False, kfold=3, repeat_kfolds=2,
                         ml_workers=2, seed=17).fit(X, y)
     results = next(iter(model.evaluation_results_.values()))['No PFI']
@@ -88,7 +88,7 @@ def test_complete_model_screen_matches_serial_and_repeated_parallel(tmp_path, cl
     scores = []
     for index, workers in enumerate((1, 2, 2)):
         directory = tmp_path / str(index)
-        model = RobertModel(problem_type='clas' if classes else 'reg', workdir=directory,
+        model = RobertModel(checkml=False, problem_type='clas' if classes else 'reg', workdir=directory,
                             model=['RF', 'LOGISTIC' if classes else 'MVL'], all_models=True,
                             output_mode='scores', explanations=False, ml_workers=workers,
                             init_points=1, n_iter=0, kfold=3, repeat_kfolds=2,

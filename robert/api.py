@@ -108,7 +108,7 @@ class RobertModel(BaseEstimator):
         ROBERT module folders are replaced on fit; ``cleanup`` removes managed output.
     :param names: Optional identifier column in a DataFrame, treated as metadata.
         Identifiers and indices may repeat; predictions preserve row order.
-    :param checkml: Run the final CheckML stage during fit (default False),
+    :param checkml: Run the final CheckML stage during fit (default True),
         generating PDF and Word methods reports. Requires full output mode
         and native PDF libraries. Results are available in ``checkml_results_``.
     :param seed: Integer random seed, or None for ROBERT's default.
@@ -116,18 +116,20 @@ class RobertModel(BaseEstimator):
     :param kwargs: ROBERT modeling options such as ``model``, ``kfold``, ``n_iter``,
         ``ignore``, ``discard``, ``categorical``, ``ml_workers`` (default 4, capped
         to usable CPUs and the administrator's worker limit), and
-        ``output_mode`` (``'full'`` or ``'scores'``). Scores mode skips figures/PDF,
-        retains numerical evaluation in ``evaluation_results_``, and accepts
+        ``output_mode`` (``'full'`` or ``'scores'``). Use ``checkml=False`` with
+        scores mode to skip figures and PDF/Word reports. Scores mode retains
+        numerical evaluation in ``evaluation_results_`` and accepts
         ``explanations=False`` to mark SHAP/PFI relevance as unassessed.
         Unknown options raise ValueError.
 
-    ``fit`` runs CURATE, GENERATE, VERIFY and PREDICT. ``predict`` reuses fitted
-    preprocessing and the estimator in memory, without writing new plots or CSVs.
+    ``fit`` runs CURATE, GENERATE, VERIFY, PREDICT and, by default, CheckML.
+    ``predict`` reuses fitted preprocessing and the estimator in memory,
+    without writing new plots or CSVs.
     The CLI's splitting, curation and scaling protocols are unchanged.
     """
 
     def __init__(self, problem_type='reg', filter_mode='pfi', workdir=None,
-                 names=None, checkml=False, seed=None, y_column=None, **kwargs):
+                 names=None, checkml=True, seed=None, y_column=None, **kwargs):
         if 'report' in kwargs:
             raise ValueError("The 'report' API option was renamed to 'checkml'; use checkml=True or checkml=False.")
         if 'type' in kwargs:

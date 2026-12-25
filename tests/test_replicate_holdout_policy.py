@@ -112,7 +112,7 @@ def test_api_can_use_group_metadata_without_requiring_it_for_new_predictions(tmp
 
     X = pd.DataFrame({'x': np.arange(30.), 'batch': np.repeat(list('ABCDEF'), 5)})
     y = pd.Series(2*X.x+np.sin(X.x), name='response')
-    model = RobertModel(workdir=tmp_path, model=['MVL'], filter_mode='no_pfi', pfi_filter=False,
+    model = RobertModel(checkml=False, workdir=tmp_path, model=['MVL'], filter_mode='no_pfi', pfi_filter=False,
                         rfecv_filter=False, kfold=3, repeat_kfolds=1,
                         split='group', group_column='batch').fit(X, y)
     assert model.input_features_ == ['x']
