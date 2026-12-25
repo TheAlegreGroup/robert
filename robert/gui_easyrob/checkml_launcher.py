@@ -18,7 +18,7 @@ def main(argv=None):
     if not args:
         return launch_gui(mode="checkml")
 
-    from robert.robert import main as run_workflow
+    from robert.robert import cli as run_workflow
 
     original_argv = sys.argv
     try:
@@ -29,4 +29,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -152,7 +152,7 @@ Choose a CPU target supported by both your hardware and OpenBLAS build.
          ROBERT_OPENBLAS_CORETYPE=Nehalem checkml --csv_name "checkml_example.csv" --names "Name" --y "Target_values"
 
 The same environment variable applies to ROBERT workflows run with
-``python -m robert``.
+``robert``.
 
 **For Jupyter:** set the variable in the terminal used to launch Jupyter. Start
 a fresh kernel and import ``robert`` before NumPy, SciPy, or scikit-learn.

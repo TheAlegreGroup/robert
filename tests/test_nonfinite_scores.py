@@ -238,9 +238,13 @@ def test_partial_report_is_copied_using_its_available_axis(tmp_path, monkeypatch
     renderer.model_scores = {'No PFI': {'RF': (*values, .1, .2), 'MVL': (None, None, .1, .2)}}
     for model in ('RF', 'MVL'):
         (tmp_path / f'CheckML_report_{model}_No_PFI.pdf').write_bytes(model.encode())
+        (tmp_path / f'CheckML_report_{model}_No_PFI_methods.docx').write_bytes(f'{model} methods'.encode())
     renderer.organize_all_models_pdfs()
     assert (tmp_path / 'CheckML_report_RF_No_PFI.pdf').read_bytes() == b'RF'
     assert not (tmp_path / 'CheckML_report_MVL_No_PFI.pdf').exists()
+    assert (tmp_path / 'CheckML_report_RF_No_PFI_methods.docx').read_bytes() == b'RF methods'
+    assert not (tmp_path / 'CheckML_report_MVL_No_PFI_methods.docx').exists()
+    assert (tmp_path / 'REPORT_models/CheckML_report_MVL_No_PFI_methods.docx').read_bytes() == b'MVL methods'
     assert 'N/A' in renderer.best_models_text('No_PFI')
     assert f'available {axis}' in capsys.readouterr().out
 

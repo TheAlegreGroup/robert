@@ -159,8 +159,23 @@ class checkml:
         # load default and user-specified variables
         self.args = load_variables(kwargs, "checkml")
 
+        # Capture matching selection history before clean_eval removes CURATE.
+        from robert._internal.checkml_methods import find_curation
+        try:
+            columns = list(read_csv(self.args.csv_name, nrows=0).columns)
+            columns = [column for column in columns if str(column).strip().lower() != 'set']
+            curation = find_curation(self.args.csv_name, columns, [Path.cwd() / 'CURATE'])
+        except (OSError, ValueError):
+            # Preserve the normal input-validation error and diagnostic below.
+            curation = None
+
         # clean folders from previous runs
         _ = self.clean_eval()
+        selection_record = Path('CHECKML/curation_methods.json')
+        selection_record.unlink(missing_ok=True)
+        if curation:
+            selection_record.parent.mkdir(parents=True, exist_ok=True)
+            selection_record.write_text(json.dumps(curation, indent=2), encoding='utf-8')
 
         # no --ignore/--discard in CHECKML (see the CheckML publication and
         # docs/CheckML/checkml_database.rst): the CSV must contain ONLY the names, target and

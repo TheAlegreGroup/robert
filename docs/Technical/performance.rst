@@ -10,7 +10,7 @@ tables and targets.
 
 .. code-block:: console
 
-   python -m robert --csv_name data.csv --y response --names Name --ml_workers 4
+   robert --csv_name data.csv --y response --names Name --ml_workers 4
 
 .. code-block:: python
 

@@ -44,6 +44,7 @@ Special acknowledgments
    Install/installation
    Install/note
    Install/gui
+   Install/command_line
 
 .. toctree::
    :maxdepth: 1
@@ -56,6 +57,7 @@ Special acknowledgments
    :caption: CheckML
 
    CheckML/score
+   CheckML/checkml_data_leakage
    CheckML/checkml_database
    CheckML/checkml_evaluation
    CheckML/checkml_improve

@@ -372,6 +372,7 @@ class report:
         # each PDF's scores, sub-scores and warnings, for CHECKML's Python results
         # (see checkml_results.py): {model_name: {suffix: CheckMLResults}}
         self.results = {}
+        methods_parameters = {}
         for entry in candidate_entries:
             self.results.setdefault(entry['name'], {})[entry['suffix']] = entry['result']
         if getattr(self.args, 'all_models', False):
@@ -397,6 +398,7 @@ class report:
 
                 # Transparency section
                 transpa_dat, params_df = self.get_transparency(suffix)
+                methods_parameters[model_name, suffix] = self.report_params_file
                 pred_type = params_df['type'][0].lower()
                 # model of this PDF, used by analyze_warnings() for the tree-based model warning
                 self.report_model_name = str(params_df['model'][0]) if 'model' in params_df.columns else ''
@@ -502,6 +504,34 @@ class report:
         from robert._internal._assessment import write_results
         write_results(self.results)
 
+        # Produce publication methods only after all PDF paths are finalized.
+        from robert._internal.checkml_methods import load_evaluation_artifacts, write_methods_report
+        for model_name, variants in self.results.items():
+            for suffix, result in variants.items():
+                if not result.pdf or not Path(result.pdf).is_file():
+                    continue
+                parameters_path = methods_parameters.get((model_name, suffix))
+                if parameters_path is None:
+                    # Exported alternatives may be published from their manifests.
+                    variant = '_'.join(suffix.split())
+                    stem = str(model_name) + ('_PFI' if variant == 'PFI' else '')
+                    assessed = Path('GENERATE/Assessed_models') / variant / str(model_name) / f'{stem}.csv'
+                    candidates = [assessed] if assessed.is_file() else [
+                        p for p in Path('GENERATE/All_models').rglob(f'{model_name}.csv') if variant in p.parts]
+                    parameters_path = candidates[0] if len(candidates) == 1 else None
+                    if parameters_path is None:
+                        raise ValueError(f'No unambiguous methods parameters for {result.pdf}.')
+                metadata, parameters = load_evaluation_artifacts(
+                    Path.cwd(), parameters_path=parameters_path,
+                    metadata={'dataset_filename': Path(self.args.csv_name).name},
+                )
+                methods = write_methods_report(result.pdf, result=result.to_dict(),
+                                               metadata=metadata, parameters=parameters)
+                # The overall winner has a convenience PDF copy in the root.
+                if Path(result.pdf).parent != Path('.') and Path(Path(result.pdf).name).is_file():
+                    shutil.copy2(methods, Path(methods.name))
+                print(f'o  {methods} was created successfully!')
+
 
     @staticmethod
     def _pick_best_model(items,primary_idx,secondary_idx,rmse_idx):
@@ -592,6 +622,9 @@ class report:
         dest_dir.mkdir(exist_ok=True)
         for pdf_name,*_ in candidates:
             shutil.move(pdf_name, str(dest_dir / pdf_name))
+            methods = Path(pdf_name).with_name(Path(pdf_name).stem + '_methods.docx')
+            if methods.is_file():
+                shutil.move(str(methods), str(dest_dir / methods.name))
         for variants in getattr(self, 'results', {}).values():
             for result in variants.values():
                 if result.pdf:
@@ -603,6 +636,9 @@ class report:
             return
         best_pdf = best[0]
         shutil.copy(str(dest_dir / best_pdf), best_pdf)
+        best_methods = Path(best_pdf).stem + '_methods.docx'
+        if (dest_dir / best_methods).is_file():
+            shutil.copy2(dest_dir / best_methods, best_methods)
         print(f'o  {best_pdf} (best overall model) was kept in the working directory')
         if not (finite_metric(best[1]) and (self.all_models_clas or finite_metric(best[2]))):
             axis = 'interpolation' if finite_metric(best[1]) else 'boundary robustness'
@@ -2206,7 +2242,7 @@ For more information about the warnings and suggestions to fix them, please chec
         <br><p style="text-align: justify; margin-top: -3px; margin-bottom: -3px;"><u>How to predict new values with these models?</u></p>
 <p style="text-align: justify;">1. Create a CSV database with the new points, including the necessary descriptors.</p>
 {style_line}2. Place the CSV file in the parent folder (i.e., where the module folders were created)</p>
-{style_line}3. Run the PREDICT module as 'python -m robert --predict --csv_test FILENAME.csv'.</p>
+{style_line}3. Run the PREDICT module as 'robert --predict --csv_test FILENAME.csv'.</p>
 {style_line}4. The predictions will be shown at the end of the resulting PDF report and will be stored in the FILENAME_MODEL_No_PFI.csv and FILENAME_MODEL_PFI.csv files of the PREDICT/csv_test folder.</p>"""
 
         # add separator line
@@ -2545,7 +2581,7 @@ For more information about the warnings and suggestions to fix them, please chec
         citation_dat += f"""<p style="text-align: justify; margin-top: 0px; margin-bottom: 5px;"><span style="font-weight:bold;">and CheckML score:</span> {citation_second}</p>"""
 
         # QDESCP's own validation paper - only relevant when AQME generated the descriptors
-        # (command_line already has the full "python -m robert ..." line at this point, so the
+        # (command_line already has the full terminal command at this point, so the
         # --aqme flag is checked here directly instead of waiting for aqme_workflow below)
         # kept on self so print_warnings() can leave room for this extra (2-line) header row
         self.qdescp_citation = '--aqme' in command_line
@@ -2605,7 +2641,7 @@ For more information about the warnings and suggestions to fix them, please chec
                         if '--aqme' not in keyword and '--qdescp_keywords' not in keyword and '--csearch_keywords' not in keyword:
                                 repro_line.append(keyword)
                         else:
-                            repro_line.append('python -m robert ')
+                            repro_line.append('robert ')
                     if i > 0:
                         if '--qdescp_keywords' not in original_command.split('"')[i-1] and '--csearch_keywords' not in original_command.split('"')[i-1]:
                             if '--aqme' not in keyword and '--qdescp_keywords' not in keyword and '--csearch_keywords' not in keyword and keyword != '\n':
@@ -2733,6 +2769,7 @@ For more information about the warnings and suggestions to fix them, please chec
         for file_param in files_param:
             if not Path(file_param).name.endswith('_db.csv'):
                 params_df = pd.read_csv(file_param, encoding='utf-8')
+                self.report_params_file = file_param
             else:
                 # database (with its Set column) of this model, used by print_summary_page()
                 self.report_db_file = file_param

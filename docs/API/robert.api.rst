@@ -6,6 +6,13 @@ a Python script, a notebook, or another data-analysis workflow.
 You provide a table of predictors and the values you want to predict. ROBERT
 chooses a model; you can then predict new rows using the **same original columns**.
 
+For terminal use, run ``robert --OPTIONS`` to train/select models or
+``checkml --OPTIONS`` to evaluate a supplied configuration. Both commands are
+installed with ROBERT; see :doc:`../Install/command_line`. In scripts and
+notebooks, use ``RobertModel`` as shown below. For CheckML evaluation in Python,
+use ``from robert.checkml import checkml`` and follow
+:doc:`../CheckML/checkml_python`.
+
 .. image:: images/api_workflow.svg
    :alt: Training data go to fit; the fitted model is reused to predict new rows and export their predictions.
    :width: 100%

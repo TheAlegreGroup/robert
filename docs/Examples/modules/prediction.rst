@@ -33,7 +33,7 @@ Executing the job
 
 .. code:: shell
 
-    python -m robert --csv_test Robert_example_test.csv --names Name --predict
+    robert --csv_test Robert_example_test.csv --names Name --predict
 
 **Options used:**
 

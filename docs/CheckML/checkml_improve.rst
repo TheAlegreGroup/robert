@@ -90,7 +90,7 @@ Use a new working folder for each run to keep earlier results.
 
          .. code-block:: shell
 
-            python -m robert --csv_name "checkml_example.csv" --y "Target_values" --names "Name"
+            robert --csv_name "checkml_example.csv" --y "Target_values" --names "Name"
 
          Replace the filename and column names with yours. For classification,
          add ``--type clas`` to the same command.

@@ -126,7 +126,8 @@ In a nutshell, ROBERT and all its dependencies can be installed automatically us
 
 .. code-block:: shell
 
-   python -m robert -h
+   robert -h
+   checkml --help
 
 .. note::
 
@@ -230,7 +231,7 @@ you can install `Miniconda with Python 3 <https://docs.conda.io/projects/minicon
 
 .. code-block:: shell
 
-   python -m robert -h
+   robert -h
 
 .. note::
 

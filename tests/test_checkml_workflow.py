@@ -97,7 +97,7 @@ def test_one_notebook_call_runs_analyses_and_report(workflow, monkeypatch, model
     assert sys.argv is notebook_argv
 
 
-@pytest.mark.parametrize("entry_point", ["module", "shortcut"])
+@pytest.mark.parametrize("entry_point", ["module", "console", "shortcut"])
 def test_cli_uses_the_same_workflow_once(workflow, monkeypatch, entry_point):
     args = SimpleNamespace(checkml=True, csv_name="example.csv", names="Name", y="Target_values",
                            ignore=[], model_params="rf_params.csv")
@@ -106,6 +106,8 @@ def test_cli_uses_the_same_workflow_once(workflow, monkeypatch, entry_point):
 
     if entry_point == "module":
         cli.main()
+    elif entry_point == "console":
+        assert cli.cli() == 0
     else:
         from robert.gui_easyrob.checkml_launcher import main
 

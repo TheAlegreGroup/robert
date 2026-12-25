@@ -93,7 +93,7 @@ Executing the job
 
 .. code:: shell
 
-    python -m robert --aqme --y "barrier" --csv_name "vaska_short.csv" --qdescp_keywords "--qdescp_atoms ['Ir']"
+    robert --aqme --y "barrier" --csv_name "vaska_short.csv" --qdescp_keywords "--qdescp_atoms ['Ir']"
 
 **Options used:**
 

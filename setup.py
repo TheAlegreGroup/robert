@@ -73,6 +73,7 @@ setup(
         "PyMuPDF==1.27.2.3",
         "pdfplumber==0.11.10",
         "openpyxl==3.1.5",
+        "python-docx==1.2.0",
         "ansi2html==1.9.5",
         "rdkit==2025.9.1",
         "psutil==7.2.2",
@@ -82,6 +83,7 @@ setup(
     include_package_data=True,
     entry_points={
         "console_scripts": [
+            "robert=robert.robert:cli",
             "easyrob=robert.gui_easyrob.easyrob_launcher:main",
             "checkml=robert.gui_easyrob.checkml_launcher:main",
         ],

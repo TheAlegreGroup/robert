@@ -29,7 +29,7 @@ All additional variables will be kept during the whole ROBERT workflow. By defau
 Automated protocols
 +++++++++++++++++++
 
-When executing the command line `python -m robert --aqme [OPTIONS]`, ROBERT's AQME module connects to the AQME program to perform an initial CSEARCH-RDKit conformer sampling with the following options:
+When executing the command line `robert --aqme [OPTIONS]`, ROBERT's AQME module connects to the AQME program to perform an initial CSEARCH-RDKit conformer sampling with the following options:
 
 .. code-block:: shell
 

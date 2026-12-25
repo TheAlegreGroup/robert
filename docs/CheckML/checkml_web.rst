@@ -28,6 +28,12 @@ Step 2. Upload and confirm the dataset
    complete dataset statements. These appear immediately after upload, assuming
    one name/ID column and one target column. An optional ``Set`` column is not
    counted as a descriptor.
+#. Read :doc:`checkml_data_leakage`, confirm the selection/tuning leakage
+   acknowledgement, and agree to download and complete the Word methods report
+   and include its sections in the Supporting Information of any resulting
+   publication.
+   **2 · Evaluation setup** remains locked until all three Dataset checks
+   confirmations are checked.
 #. In **2 · Evaluation setup**, explicitly select the target and name/ID
    columns and the problem type as shown below. All three choices start empty.
 #. Read the status at the bottom of **2 · Evaluation setup**. Correct any errors
@@ -84,8 +90,18 @@ Step 4. Evaluate and download the report
 Press **Evaluate model**. The evaluation may take a few minutes depending on
 the dataset and model. When it finishes, inspect the scores and warnings in
 **Results**, under **Diagnosis**. Open **PDF report** to view the report, or
-**Downloads** to save the PDF and result files. Figures are included in the report
+**Downloads** to save the PDF, editable Word methods report (``*_methods.docx``)
+and result ZIP. The Word file is also included beside its PDF inside the ZIP.
+Complete the highlighted feature-generation, selection and tuning fields before
+copying the methods into Supporting Information. The evaluated model settings,
+CV protocol, scores, subscores and warnings are already populated. The web server
+cannot infer prior feature selection from an uploaded final-descriptor CSV;
+authors must supply that history. Figures are included in the report
 and downloads.
+
+Complete **Dataset and report availability** with the storage/access locations
+for the exact evaluated CSV and resulting PDF. Whenever possible, submit both
+files with the ESI through the journal's submission portal.
 
 .. code-block:: text
 

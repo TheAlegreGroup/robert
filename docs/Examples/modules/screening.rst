@@ -28,7 +28,7 @@ Executing the job
 
 .. code:: shell
 
-    python -m robert --csv_name CURATE/Robert_example_CURATE.csv --generate
+    robert --csv_name CURATE/Robert_example_CURATE.csv --generate
 
 **Options used:**
 

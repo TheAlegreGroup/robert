@@ -24,7 +24,7 @@ Executing the job
 
 .. code:: shell
 
-    python -m robert --verify
+    robert --verify
 
 **Options used:**
 

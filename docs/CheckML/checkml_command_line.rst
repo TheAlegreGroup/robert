@@ -15,8 +15,11 @@ Install ROBERT and the PDF dependencies as described in
    conda activate robert
    checkml --help
 
-The ``checkml`` shortcut is installed with ROBERT. If your existing installation
-does not support options yet, update it to a release containing this shortcut.
+The ``robert`` and ``checkml`` commands are installed with ROBERT. Use
+``robert --OPTIONS`` to train/select models and ``checkml --OPTIONS`` to evaluate
+a supplied model. See :doc:`../Install/command_line` for the CLI/API overview.
+If your existing installation does not provide these commands, update it to a
+release containing them.
 For a source checkout, reinstall the updated checkout in your environment with
 ``python -m pip install -e .``.
 
@@ -58,7 +61,10 @@ equivalent to:
 
 .. code-block:: shell
 
-   python -m robert --checkml --csv_name "checkml_example.csv" --names "Name" --y "Target_values"
+   robert --checkml --csv_name "checkml_example.csv" --names "Name" --y "Target_values"
+
+For scripts and Jupyter notebooks, use ``from robert.checkml import checkml``
+and call ``checkml(...)`` with keyword arguments; see :doc:`checkml_python`.
 
 Step 3. Use other algorithms with their hyperparameters
 -------------------------------------------------------
@@ -94,8 +100,10 @@ and pass ``--type clas``:
 Step 4. Open the report
 -----------------------
 
-After the command completes, open ``CheckML_report_No_PFI.pdf`` in your working
-directory. The module folders contain the evaluation data, logs, and figures:
+After the command completes, open ``CheckML_report_No_PFI.pdf`` and its matching
+``CheckML_report_No_PFI_methods.docx`` in your working directory. Complete the
+Word report's author fields before using its sections in Supporting Information.
+The module folders contain the evaluation data, logs, and figures:
 
 .. code-block:: text
 
@@ -107,4 +115,5 @@ directory. The module folders contain the evaluation data, logs, and figures:
    |-- GENERATE/
    |-- VERIFY/
    |-- PREDICT/
-   `-- CheckML_report_No_PFI.pdf       <- Open this report
+   |-- CheckML_report_No_PFI.pdf       <- Open this report
+   `-- CheckML_report_No_PFI_methods.docx
