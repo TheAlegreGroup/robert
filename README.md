@@ -46,7 +46,7 @@ checkml --csv_name "checkml_example.csv" --names "Name" --y "Target_values"
 CheckML defaults to MVL (linear regression); other estimators can be supplied with
 `--model_params "model_params.csv"`. The alias `robert --checkml` accepts the same
 options. Running `checkml` without options opens its desktop interface.
-For a source checkout, run `python -m pip install -e .` from the repository root
+For a source checkout, run `python -m pip install -e ".[full]"` from the repository root
 to install or refresh the commands in the active environment.
 
 In Python scripts or Jupyter, use imports and keyword arguments:

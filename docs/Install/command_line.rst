@@ -102,7 +102,7 @@ install the updated code from the repository root to regenerate its commands:
 
 .. code-block:: shell
 
-   python -m pip install -e .
+   python -m pip install -e ".[full]"
    robert --help
    checkml --help
 

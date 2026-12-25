@@ -17,7 +17,7 @@ dependencies:
   - libgfortran=14.2.0
   - pip
   - pip:
-      - robert==2.2.0
+      - "robert[full]"
       - plotly==6.9.0
       - aqme==2.0.1
       - pypdf==6.21.4

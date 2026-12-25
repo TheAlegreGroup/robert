@@ -98,7 +98,14 @@ Don't miss out the latest hands-on tutorials from our
 Installation
 ++++++++++++
 
-In a nutshell, ROBERT and all its dependencies can be installed automatically using the provided **YAML environment file** (recommended).
+Install the complete ROBERT workflow with ``pip install "robert[full]"``.
+This includes training, the desktop interface, chemistry integrations and CheckML
+reporting. The provided **YAML environment file** (recommended) also installs
+the native libraries needed for PDF generation.
+
+For a standalone CheckML environment, follow the
+`CheckML installation guide <https://checkml.readthedocs.io/en/latest/installation.html>`_,
+including the environment file maintained in the CheckML repository.
 
 **Recommended installation**
 ============================
@@ -107,7 +114,7 @@ In a nutshell, ROBERT and all its dependencies can be installed automatically us
    :width: 140
    :align: middle
 
-**1.** Download the environment file `env_robert.yaml <https://github.com/TheAlegreGroup/robert/tree/ddg_branch/environment/env_robert.yaml>`__ by clicking this button on GitHub |download|.
+**1.** Download the environment file `env_robert.yaml <https://github.com/TheAlegreGroup/robert/blob/master/environment/env_robert.yaml>`__ by clicking this button on GitHub |download|.
 
 **2.** Open an Anaconda Prompt (Windows) or a terminal (macOS/Linux) and navigate to the folder where you saved ``env_robert.yaml``:
 
@@ -131,7 +138,7 @@ In a nutshell, ROBERT and all its dependencies can be installed automatically us
 
 .. note::
 
-   The environment file automatically installs all required dependencies,
+   The environment file installs ``robert[full]`` and all required dependencies,
    including GTK, GLib, and fonts needed to generate PDF reports.
    No additional manual installation is required.
 
@@ -148,11 +155,11 @@ this point means, check out the "Users with no Python experience" section. It on
    conda create -n robert -c conda-forge -y python=3.12
    conda activate robert
 
-**2.** Install ROBERT with pip:  
+**2.** Install the complete ROBERT workflow with pip:
 
 .. code-block:: shell 
    
-   pip install robert
+   pip install "robert[full]"
 
 **3.** Install GLib, GTK3, pango and mscorefonts to avoid errors when creating the PDF report:  
 
@@ -173,7 +180,7 @@ You can also use conda-forge in step 2 instead of pip, executing these commands:
 .. code-block:: shell
 
    conda install -c conda-forge robert
-   pip install robert --upgrade
+   pip install "robert[full]" --upgrade
    conda install -y -c conda-forge glib gtk3 pango mscorefonts
 
 .. warning::
@@ -201,7 +208,7 @@ You need a terminal with Python to install and run ROBERT. These are some sugges
 ============================
 
 If you prefer a faster and easier installation, you can use the preconfigured **YAML environment file**.  
-This method automatically installs Python, ROBERT, and all required dependencies.
+This method automatically installs Python, ``robert[full]`` and all required dependencies.
 
 .. |download_manual| image:: /Modules/images/download.png
    :width: 140
@@ -212,7 +219,7 @@ operating system (Windows, macOS or Linux). Alternatively, if you're familiar wi
 you can install `Miniconda with Python 3 <https://docs.conda.io/projects/miniconda/en/latest/miniconda-install.html>`__ 
 (requires less space than Anaconda).  
 
-**2.** Download the environment file `env_robert.yaml <https://github.com/TheAlegreGroup/robert/tree/ddg_branch/environment/env_robert.yaml>`__ by clicking this button on GitHub |download_manual|.
+**2.** Download the environment file `env_robert.yaml <https://github.com/TheAlegreGroup/robert/blob/master/environment/env_robert.yaml>`__ by clicking this button on GitHub |download_manual|.
 
 **3.** Open an Anaconda Prompt (Windows) or a terminal (macOS/Linux) and navigate to the folder where you saved ``env_robert.yaml``:
 
@@ -235,7 +242,7 @@ you can install `Miniconda with Python 3 <https://docs.conda.io/projects/minicon
 
 .. note::
 
-   The environment file automatically installs all required dependencies,
+   The environment file installs ``robert[full]`` and all required dependencies,
    including GTK, GLib, and fonts needed to generate PDF reports.
    No additional manual installation is required.
 
@@ -272,7 +279,7 @@ operating system (Windows, macOS or Linux). Alternatively, you can install
 
 .. code-block:: shell
 
-   pip install robert
+   pip install "robert[full]"
 
 **6.** Install GLib, GTK3, pango and mscorefonts to avoid errors when creating the PDF report:
 
