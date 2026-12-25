@@ -183,14 +183,6 @@ this point means, check out the "Users with no Python experience" section. It on
 
    In some rare cases when using Linux systems, the PDF is still not generated after installing all the previous libraries. Users might try to execute these two command lines before: ``export GI_TYPELIB_PATH=$CONDA_PREFIX/lib/girepository-1.0`` and ``export LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH``.
 
-You can also use conda-forge in step 2 instead of pip, executing these commands:  
-
-.. code-block:: shell
-
-   conda install -c conda-forge robert
-   pip install "robert[full]" --upgrade
-   conda install -y -c conda-forge glib gtk3 pango mscorefonts
-
 .. warning::
 
    On some Linux systems (e.g., Ubuntu 22.04), you may also need to install gtk2 in addition to gtk3 to avoid errors related to missing libraries (such as 'libgobject-2.0-0'). You can install it with:
