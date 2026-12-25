@@ -141,7 +141,7 @@ including the environment file maintained in the CheckML repository.
 .. code-block:: shell
 
    robert -h
-   checkml --help
+   checkml -h
 
 .. note::
 

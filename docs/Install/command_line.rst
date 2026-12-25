@@ -11,7 +11,7 @@ reporting dependency supplies ``checkml``. For evaluation alone, install
 
    conda activate robert
    robert --help
-   checkml --help
+   checkml -h
 
 .. list-table:: Choose the workflow
    :header-rows: 1
@@ -62,7 +62,7 @@ See :doc:`../CheckML/checkml_command_line` for classification and saved-model
 examples, and :doc:`../CheckML/checkml_database` for the required input format.
 
 With no options, ``checkml`` opens the desktop interface. Terminal evaluations
-use the options shown above; ``checkml --help`` displays help without opening
+use the options shown above; ``checkml -h`` displays help without opening
 the interface.
 
 Python scripts and Jupyter notebooks
@@ -104,7 +104,7 @@ install the updated code from the repository root to regenerate its commands:
 
    python -m pip install -e ".[full]"
    robert --help
-   checkml --help
+   checkml -h
 
 Existing ``python -m robert`` invocations remain supported. The direct commands
 are the recommended terminal interface.

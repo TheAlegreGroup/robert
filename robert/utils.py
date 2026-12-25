@@ -322,7 +322,7 @@ o How to evaluate an existing model with CheckML?
 * Saved scikit-learn model: add --model_file "model.joblib" (trusted files only).
 * Classification: add --type clas and supply a classifier through --model_params or --model_file.
 * These commands run the complete evaluation, PDF and Word methods report.
-* Running checkml without options opens the desktop GUI. Use checkml --help for CLI help.
+* Running checkml without options opens the desktop GUI. Use checkml -h for CLI help.
 * robert --checkml accepts the same evaluation options as checkml.
 * robert --checkml without a CSV regenerates CheckML reports from existing ROBERT results.
 

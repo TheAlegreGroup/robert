@@ -32,7 +32,7 @@ Activate your ROBERT environment. Install ROBERT with its full extra and CheckML
 
 ```shell
 robert --help
-checkml --help
+checkml -h
 ```
 
 Train and select models with ROBERT:

@@ -20,7 +20,7 @@ Install ROBERT and the PDF dependencies as described in
 .. code-block:: shell
 
    conda activate robert
-   checkml --help
+   checkml -h
 
 The ``robert`` and ``checkml`` commands are installed with ROBERT. Use
 ``robert --OPTIONS`` to train/select models and ``checkml --OPTIONS`` to evaluate
