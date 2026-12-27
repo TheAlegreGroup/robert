@@ -36,11 +36,15 @@ release = 'v' + runpy.run_path(str(Path(__file__).resolve().parents[1] / 'robert
 # ones.
 extensions = ['sphinx.ext.autodoc',
               'sphinx_design',
+              'myst_parser',
               ]
+
+source_suffix = {'.rst': 'restructuredtext', '.md': 'markdown'}
 
 # Pages that moved keep their old URLs working (links in papers, the CheckML
 # web app and earlier easyROB versions point to them).
 redirects = {
+    'README': 'index.html',
     'Tutorials/checkml_database': '../CheckML/checkml_database.html',
     'Tutorials/checkml_evaluation': '../CheckML/checkml_evaluation.html',
     **{f'Report/{page}': f'../CheckML/{page}.html' for page in (

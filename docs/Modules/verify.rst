@@ -50,7 +50,7 @@ does not make their accompanying binary files safe.
 Automated protocols
 +++++++++++++++++++
 
-*  y-mean test: Calculates the accuracy of the model when all the predicted y values are fixed to the mean of the measured y values (straight line when plotting measured vs predicted y values).  
+*  Constant baseline (not scored): predicts the CV response mean in regression (y-mean), or the majority class in classification. A failed comparison produces a severe warning about insufficient improvement over constant predictions, with no numerical penalty.
 *  y-shuffle test: Calculates the accuracy of the model after shuffling randomly all the measured y values.
 *  onehot test: Calculates the accuracy of the model when replacing all descriptors for 0s and 1s. Continuous descriptors are binarized using their own median as the cutoff (value ≥ median → 1, otherwise → 0). This test is not included when the dataset contains descriptors that are already binary.
 *  cluster test (regression only): Calculates the accuracy of a trivial baseline that splits the descriptors into two groups with k-means and predicts each point with the mean y value of its group.
@@ -60,7 +60,7 @@ Technical information
 +++++++++++++++++++++
 
 Each test is compared with the original model through the relative difference in RMSE (regression) or MCC (classification), regardless of the optimization objective selected in GENERATE. The saved model and optimization objective are preserved. A test fails when the "flawed" model is less than 15% worse than the original model, it is unclear between 15% and 30%, and it passes when it is more than 30% worse.
-The CheckML score converts this difference into a gradual penalty (see the CheckML score section).
+Only y-shuffle, onehot and cluster contribute gradual CheckML penalties, with a combined range of -6 to 0 in regression and -4 to 0 in classification (cluster is N/A there). The constant and MVL/Logistic baselines have no penalty. They appear together to the right of the dotted divider in the plot (see the CheckML score section).
 For classification, VERIFY also logs performance on the automatic leverage holdout
 within the training+validation pool. New GENERATE models reuse their saved row
 partition, including PFI variants. This diagnostic is separate from the flawed-model

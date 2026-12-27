@@ -1,20 +1,24 @@
 # ROBERT environment. Create it with:
 # Run from the repository root: conda env create -f environment/env_robert.yaml
-# Optional AQME setup: https://aqme.readthedocs.io/en/latest/Quickstart/setup.html
+# Includes AQME 2.1.0 and its native descriptor-generation dependencies.
 name: robert
 channels:
   - conda-forge
-  - defaults
+  - nodefaults
 dependencies:
-  - python=3.12
+  - python=3.14
+  - openbabel=3.2.1
+  - xtb=6.8.0
+  - tblite=0.8.0
+  - tblite-python=0.8.0
+  # Use one BLAS/OpenMP runtime for the scientific and chemistry stacks.
+  - libblas=*=*openblas
+  - libcblas=*=*openblas
   - openssl
   - pkg-config
-  - glib
-  - gtk3
-  - pango
-  - mscorefonts
   - pip
   - pip:
       - "robert[full]"
-      - plotly==6.9.0
-      - pypdf==6.21.4
+      - aqme==2.1.0
+      - plotly==7.3.0
+      - pypdf==7.4.2

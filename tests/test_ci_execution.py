@@ -287,14 +287,18 @@ def test_disposable_workspace_contains_required_inputs_and_excludes_outputs(ci_m
     source, staged = tmp_path / 'source', tmp_path / 'staged'
     source.mkdir()
     staged.mkdir()
-    for relative in ['robert/module.py', 'tests/data.csv', 'tests/test_example.py', 'docs/README.rst',
+    for relative in ['robert/module.py', 'tests/data.csv', 'tests/test_example.py', 'docs/index.md', 'README.md',
+                     'pyproject.toml', 'LICENSE',
                      '.circleci/ci_bins.py', 'tests/test-easyrob-output/log.txt', 'robert/__pycache__/x.pyc']:
         path = source / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('fixture')
     ci_modules[1].stage_workspace(source, staged)
     assert (staged / 'tests/data.csv').read_text() == 'fixture'
-    assert (staged / 'docs/README.rst').is_file()
+    assert (staged / 'docs/index.md').is_file()
+    assert (staged / 'README.md').read_text() == 'fixture'
+    assert (staged / 'pyproject.toml').read_text() == 'fixture'
+    assert (staged / 'LICENSE').read_text() == 'fixture'
     assert not (staged / 'tests/test-easyrob-output').exists()
     assert not (staged / 'robert/__pycache__').exists()
 
@@ -303,6 +307,9 @@ def test_runner_executes_exact_planned_tests_in_disposable_checkout(ci_modules, 
     """Run actual collection, argument-file selection, JUnit and branch coverage."""
     import shutil
     bins, runner, _ = ci_modules
+    # This synthetic project has no desktop bootstrap and needs only coverage.
+    monkeypatch.setenv('PYTEST_DISABLE_PLUGIN_AUTOLOAD', '1')
+    monkeypatch.setenv('PYTEST_PLUGINS', 'pytest_cov.plugin')
     monkeypatch.setenv('OPENBLAS_NUM_THREADS', '16')
     dependency = tmp_path / 'dependencies'
     dependency.mkdir()

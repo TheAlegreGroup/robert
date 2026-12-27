@@ -178,6 +178,15 @@ def _parse_boundary_block(text: str) -> dict | None:
         return None
 
     lines = _normalize_boundary_lines(text)
+    cumulative = re.search(r'\bCumulative\s+score\s+(\d+(?:\.\d+)?)\s*/\s*10\b',
+                           ' '.join(lines), re.IGNORECASE)
+    if cumulative:
+        return {
+            "title": "Boundary robustness",
+            "score": round_checkml_score(cumulative.group(1)),
+            "model_line": next((line for line in lines if "Scaled RMSE (Low" in line), ""),
+            "points_line": next((line for line in lines if "Scaled RMSE (High" in line), ""),
+        }
     title_line = next(
         (line for line in lines if "Boundary robustness" in line and re.search(r"\bScore\s+\d+(?:\.\d+)?\b", line, re.IGNORECASE)),
         None,
@@ -226,6 +235,16 @@ def _parse_robert_score_block(text: str) -> dict | None:
     lines = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines() if line.strip()]
     if not lines:
         return None
+
+    cumulative = re.search(r'\bCumulative\s+score\s+(\d+(?:\.\d+)?)\s*/\s*10\b',
+                           ' '.join(lines), re.IGNORECASE)
+    if cumulative:
+        return {
+            "title": "Interpolation",
+            "score": round_checkml_score(cumulative.group(1)),
+            "model_line": _extract_robert_model_line(lines, "Interpolation"),
+            "points_line": _extract_robert_points_line(lines, "Interpolation"),
+        }
 
     title_line = next((line for line in lines if re.search(r"\bScore\s+\d+(?:\.\d+)?\b", line, re.IGNORECASE)), None)
     if not title_line:
@@ -435,7 +454,7 @@ def evaluate_model_scenario(score: int | None, predictions_identical: bool | Non
 
     if score is None:
         result["messages"].append("No valid CheckML score was detected. Model reliability cannot be evaluated.")
-        result["recommendations"].append("You may verify that CheckML_report_No_PFI.pdf was generated correctly.")
+        result["recommendations"].append("Verify that the CheckML PDF report was generated correctly.")
         return result
 
     if predictions_identical is True:

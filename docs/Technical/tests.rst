@@ -1,4 +1,4 @@
-.. include:: ../README.rst
+.. include:: ../_guide_details.rstinc
    :start-after: tests-start
    :end-before: tests-end
 

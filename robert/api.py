@@ -451,7 +451,7 @@ class RobertModel(BaseEstimator):
         oof = np.empty((len(self._training_y_), repeats))
         for repeat in range(repeats):
             cv = make_cv(self._training_y_, self.problem_type_, folds,
-                         random_state=repeat, context='API training pool')
+                         repeats=None, random_state=repeat, context='API training pool')
             for train, valid in cv.split(self._training_X_, self._training_y_):
                 model = clone(self.estimator_)
                 try:

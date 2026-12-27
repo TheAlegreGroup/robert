@@ -4794,6 +4794,7 @@ class EasyROB(QMainWindow):
         output_text = self.console_output.toPlainText()
         reports_created = (
             "CheckML_report_No_PFI.pdf was created successfully" in output_text
+            or "CheckML_report.pdf was created successfully" in output_text
             or re.search(
                 r"\bAll\s+\d+\s+model PDFs were moved to REPORT_models/",
                 output_text,

@@ -43,7 +43,8 @@ def test_pfi_models_preserve_control_and_ignore_test(tmp_path, kind, model, poli
     data = utils.prepare_sets(owner, frame, X, y, list(range(8)), 'Name', None,None,None, BO_opt=True)
     metric = 'rmse' if kind == 'reg' else 'mcc'
     base = dict(model=model,type=kind,params=params,error_type=metric,kfold=3,repeat_kfolds=1,
-                seed=0,y='target',names='Name',X_descriptors=list(X))
+                seed=0,y='target',names='Name',X_descriptors=list(X),
+                generation=json.dumps(dict(schema_version=1)))
     base = utils.BO_metrics(owner,base,data)
     discarded, ranked = utils.PFI_filter(owner,data,base)
     # Force a meaningful candidate membership while leaving the CV fits real.
@@ -58,6 +59,10 @@ def test_pfi_models_preserve_control_and_ignore_test(tmp_path, kind, model, poli
     assert audit['mode'] == selection_mode(args, base)
     assert audit['importance'] == importance_mode(args, base)
     assert audit['retune_budget'] == args.pfi_retune
+    history = json.loads(selected['generation'])['pfi']
+    assert history['selected_origin'] == audit['selected_origin']
+    assert history['evaluations'] == len(audit['candidates'])
+    assert history['retuned_candidates'] == sum(row['origin'] == 'pruned_retuned' for row in audit['candidates'])
     if policy == 'auto':
         assert len(audit['candidates']) == 2  # No automatic extra tuning fits.
     sign = 1 if kind == 'reg' else -1

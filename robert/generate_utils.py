@@ -56,6 +56,9 @@ def BO_workflow(self, Xy_data, csv_df, ML_model):
                 'time_column': self.args.time_column,
                 'X_descriptors': Xy_data['X_descriptors']}
 
+    from robert._internal._provenance import generation_record
+    bo_data['generation'] = generation_record(self, model_key, Xy_data)
+
     from robert._internal._nn_objective import enabled, NN_WEIGHTS, PROTOCOL
     if enabled(bo_data):
         bo_data['objective_weights'] = list(NN_WEIGHTS)
@@ -100,6 +103,7 @@ def BO_workflow(self, Xy_data, csv_df, ML_model):
     bo_data_to_save = bo_data.copy()
     if 'params' in bo_data_to_save:
         bo_data_to_save['params'] = json.dumps(bo_data_to_save['params'])
+    bo_data_to_save['generation'] = json.dumps(bo_data_to_save['generation'])
     if 'X_descriptors' in bo_data_to_save:
         bo_data_to_save['X_descriptors'] = json.dumps(bo_data_to_save['X_descriptors'])
     

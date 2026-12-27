@@ -1,20 +1,49 @@
-"""Dependency additions are inherited; unused feature groups stay optional."""
+"""The shared backend and optional features retain their packaging contract."""
 from pathlib import Path
-import runpy
+import tomllib
 
-CATALOG = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'packaging_dependencies.py'))
+from packaging.requirements import Requirement
+
+with (Path(__file__).resolve().parents[1] / 'pyproject.toml').open('rb') as source:
+    PROJECT = tomllib.load(source)['project']
 
 
-def test_base_inherits_future_requirements_without_a_checkml_dependency_copy():
-    requirements = [*CATALOG['ALL_REQUIREMENTS'], 'future-shared-library==7.0']
-    base, extras = CATALOG['dependency_groups'](requirements)
-    assert 'future-shared-library==7.0' in base
-    optional = set().union(*CATALOG['OPTIONAL_FEATURES'].values())
-    assert not optional.intersection(map(CATALOG['requirement_name'], base))
-    assert 'checkml>=0.1,<1' in base
-    assert 'reporting' not in extras
-    assert set(extras['optimization']).issubset(extras['full'])
-    assert set(extras['desktop']).issubset(extras['full'])
+def feature_requirements(feature):
+    requirements = set()
+    for item in PROJECT['optional-dependencies'][feature]:
+        requirement = Requirement(item)
+        if requirement.name == PROJECT['name']:
+            for included in requirement.extras:
+                requirements.update(feature_requirements(included))
+        else:
+            requirements.add(item)
+    return requirements
+
+
+def test_shared_backend_keeps_unused_features_optional():
+    base = {Requirement(item).name.lower() for item in PROJECT['dependencies']}
+    assert {'checkml', 'shap', 'numba', 'pymupdf', 'python-docx', 'reportlab'} <= base
+    assert 'weasyprint' not in base
+    extras = PROJECT['optional-dependencies']
+    assert set(extras) == {'optimization', 'desktop', 'chemistry', 'full'}
+    features = {name: feature_requirements(name) for name in extras}
+    optional = {Requirement(item).name.lower() for item in features['full']}
+    assert not base.intersection(optional)
+    assert {'bayesian-optimization', 'pyside6', 'rdkit'} <= optional
+    assert features['chemistry'] <= features['desktop']
+    assert features['full'] == set().union(*(features[name] for name in extras if name != 'full'))
+    # Each pin has one authoritative declaration, even when extras include others.
+    declarations = [*PROJECT['dependencies'], *(item for group in extras.values() for item in group)]
+    names = [Requirement(item).name.lower() for item in declarations
+             if Requirement(item).name != PROJECT['name']]
+    assert len(names) == len(set(names))
+
+
+def test_desktop_keyring_remains_optional_on_windows():
+    keyring = next(Requirement(item) for item in feature_requirements('desktop')
+                   if Requirement(item).name == 'keyring')
+    assert not keyring.marker.evaluate({'sys_platform': 'win32'})
+    assert keyring.marker.evaluate({'sys_platform': 'linux'})
 
 
 def test_backend_and_cli_help_do_not_eagerly_import_checkml():

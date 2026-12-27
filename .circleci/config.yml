@@ -5,7 +5,7 @@ commands:
   install_system_deps:
     steps:
       - run:
-          name: Install system dependencies for Qt/PySide6 and WeasyPrint
+          name: Install system dependencies for Qt/PySide6 and legacy rendering checks
           command: |
             apt-get update
             apt-get install -y \
@@ -98,7 +98,7 @@ commands:
             eval "$(conda shell.bash hook)"
 
             # Create and activate project-specific environment
-            conda create -n cheminf python=3.12 -y
+            conda create -n cheminf -c conda-forge python=3.14 -y
             conda activate cheminf
 
             # ------------------------------------------------------------------
@@ -107,31 +107,26 @@ commands:
             python -m pip install --upgrade pip
 
             # Core scientific and native dependencies from conda-forge:
-            # - openbabel / xtb / libgfortran: chemistry-related tooling
-            # - glib / gtk3 / pango / mscorefonts: required by WeasyPrint for PDF generation
+            # PDF reports use pip-installed ReportLab/PyMuPDF and bundled fonts.
             # - libxkbcommon: required by Qt for keyboard handling
             conda install -y -c conda-forge \
-              openbabel=3.1.1 \
-              xtb=6.7.1 \
-              libgfortran=14.2.0 \
+              'libblas=*=*openblas' \
+              'libcblas=*=*openblas' \
               libgcc-ng \
-              glib \
-              gtk3 \
-              pango \
               libxkbcommon \
-              mscorefonts \
               fonts-conda-forge
 
             # Ensure the dynamic linker can find native libraries installed inside the conda environment.
-            # WeasyPrint loads GLib/Pango/Cairo through dlopen(), and without this path the loader may miss
+            # Keep conda's native scientific/GUI libraries visible; without this path the loader may miss
             # libraries such as libgobject-2.0.so.0 that live in $CONDA_PREFIX/lib.
             export LD_LIBRARY_PATH="$CONDA_PREFIX/lib:${LD_LIBRARY_PATH}"
 
             # AQME (external dependency used in some workflows)
-            pip install aqme==2.0.1
+            conda install -y -c conda-forge openbabel=3.2.1 xtb=6.8.0 tblite=0.8.0 tblite-python=0.8.0
+            pip install aqme==2.1.0
 
             # Install ROBERT/easyROB from the current repository as a package.
-            # This also installs WeasyPrint==63.1 from PyPI via setup.py (install_requires).
+            # PDF reports use pip-installed ReportLab/PyMuPDF and bundled fonts.
             python .circleci/install_checkml.py
 
             # Do NOT uninstall robert here - GUI tests import it as an installed package.
@@ -187,11 +182,11 @@ jobs:
       - checkout
       - restore_cache:
           keys:
-            - robert-pip-v1-py312-{{ arch }}-{{ checksum "setup.py" }}
+            - robert-pip-v3-py314-{{ arch }}-{{ checksum "pyproject.toml" }}
       - install_system_deps
       - setup_conda_env
       - save_cache:
-          key: robert-pip-v1-py312-{{ arch }}-{{ checksum "setup.py" }}
+          key: robert-pip-v3-py314-{{ arch }}-{{ checksum "pyproject.toml" }}
           paths:
             - /root/.cache/pip
       - run_ci_bin:
@@ -209,11 +204,11 @@ jobs:
       - checkout
       - restore_cache:
           keys:
-            - robert-pip-v1-py312-{{ arch }}-{{ checksum "setup.py" }}
+            - robert-pip-v3-py314-{{ arch }}-{{ checksum "pyproject.toml" }}
       - install_system_deps
       - setup_conda_env
       - save_cache:
-          key: robert-pip-v1-py312-{{ arch }}-{{ checksum "setup.py" }}
+          key: robert-pip-v3-py314-{{ arch }}-{{ checksum "pyproject.toml" }}
           paths:
             - /root/.cache/pip
       - run_ci_bin:
@@ -223,7 +218,7 @@ jobs:
 
   coverage-gate:
     docker:
-      - image: cimg/python:3.12
+      - image: cimg/python:3.14
     steps:
       - checkout
       - attach_workspace:
@@ -263,24 +258,40 @@ jobs:
             set -euo pipefail
             conda update -y conda
             eval "$(conda shell.bash hook)"
-            conda create -y -n cheminf python=3.12
+            conda create -y -n cheminf -c conda-forge python=3.14
             conda activate cheminf
             python -m pip install --upgrade pip
-            conda install -y -c conda-forge openbabel=3.1.1
-            conda install -y -c conda-forge xtb=6.7.1
-            conda install -y -c conda-forge glib
-            pip install weasyprint
-            conda install -y -c conda-forge gtk3
-            conda install -y -c conda-forge pango
-            pip install aqme==2.0.1
+            conda install -y -c conda-forge openbabel=3.2.1 xtb=6.8.0 tblite=0.8.0 tblite-python=0.8.0 'libblas=*=*openblas' 'libcblas=*=*openblas'
+            pip install aqme==2.1.0
             python .circleci/install_checkml.py
             pip install pytest
             pip install "pytest-cov>=7"
             python -m pytest -v --durations=20 --cov=robert --cov-report=xml --cov-report=term
 
+  dependency-compatibility:
+    docker:
+      - image: continuumio/miniconda3
+    steps:
+      - checkout
+      - install_system_deps
+      - setup_conda_env
+      - run:
+          name: Validate dependencies and workflows on Python 3.14
+          command: |
+            eval "$(conda shell.bash hook)"
+            conda activate cheminf
+            export LD_LIBRARY_PATH="$CONDA_PREFIX/lib:${LD_LIBRARY_PATH:-}"
+            export QT_QPA_PLATFORM=offscreen
+            python -m pip check
+            python -m pytest -q \
+              tests/test_package_dependencies.py tests/test_categorical_prediction.py \
+              tests/test_api_schema.py tests/test_performance_shap.py \
+              tests/test_aqme_output_paths.py tests/test_api_checkml.py \
+              tests/test_dependency_runtime.py
+
   publish-to-pypi:
     docker:
-      - image: cimg/python:3.12
+      - image: cimg/python:3.14
     steps:
       - checkout
       - run:
@@ -299,7 +310,7 @@ jobs:
 
   check-pr-version:
     docker:
-      - image: cimg/python:3.12
+      - image: cimg/python:3.14
     steps:
       - checkout
       - run:
@@ -316,6 +327,7 @@ workflows:
     jobs:
       - build-and-test-core
       - build-and-test-gui
+      - dependency-compatibility
       - coverage-gate:
           requires:
             - build-and-test-core
@@ -328,5 +340,6 @@ workflows:
             - build-and-test-core
             - build-and-test-gui
             - coverage-gate
+            - dependency-compatibility
           filters: pipeline.git.branch == "master" and pipeline.event.name == "push"
           serial-group: << pipeline.project.slug >>/pypi-publish

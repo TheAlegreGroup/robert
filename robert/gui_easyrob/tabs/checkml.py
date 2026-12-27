@@ -192,6 +192,15 @@ def _constructor_params(model_cls):
     return params
 
 
+def _checkml_report_path(run_dir):
+    """Find the newest standalone report, accepting older backend filenames."""
+    candidates = [Path(run_dir) / name for name in (
+        "CheckML_report.pdf", "CheckML_report_No_PFI.pdf",
+    )]
+    return max((path for path in candidates if path.is_file()),
+               key=lambda path: path.stat().st_mtime_ns, default=candidates[0])
+
+
 class CheckMLTab(QWidget):
     """Tab dedicated to running CHECKML."""
 
@@ -792,7 +801,7 @@ class CheckMLTab(QWidget):
 
         command = self._build_command()
         run_dir = os.path.dirname(self.csv_path)
-        report_path = Path(run_dir) / "CheckML_report_No_PFI.pdf"
+        report_path = _checkml_report_path(run_dir)
         report_stat = report_path.stat() if report_path.is_file() else None
         self._report_before_run = (
             (report_stat.st_mtime_ns, report_stat.st_size) if report_stat else None
@@ -856,7 +865,7 @@ class CheckMLTab(QWidget):
         # ROBERT also exits with code 0 when it stops on a bad input (i.e. an invalid option or a
         # CSV name with spaces), so success also needs the report the run is supposed to produce
         run_dir = os.path.dirname(self.csv_path) if self.csv_path else ""
-        report_path = Path(run_dir) / "CheckML_report_No_PFI.pdf"
+        report_path = _checkml_report_path(run_dir)
         report_stat = report_path.stat() if report_path.is_file() else None
         report_created = report_stat is not None and (
             self._report_before_run is None

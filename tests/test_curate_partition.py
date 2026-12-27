@@ -2,6 +2,7 @@
 
 import ast
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -41,6 +42,8 @@ def test_curate_filters_and_pearson_ignore_test_rows(tmp_path, monkeypatch, mode
                kfold=3, repeat_kfolds=1, output_mode='scores', ml_workers=1,
                destination=destination)
         result = pd.read_csv(destination / f'input_CURATE_{model}.csv').sort_values('Name').reset_index(drop=True)
+        history = json.loads((destination / 'curation_methods.json').read_text())
+        assert history['options']['partition_strategy'] == 'USER_SET'
         outputs.append(result.loc[result.Set.eq('Training')].reset_index(drop=True))
         assert result.Set.value_counts().to_dict() == {'Training': 36, 'Test': 9}
         assert not result.isna().any().any()
@@ -56,6 +59,8 @@ def test_generate_reuses_curate_partition_and_pfi_subset(tmp_path, monkeypatch):
     options = dict(names='Name', model=['MVL'], kfold=3, repeat_kfolds=1,
                    output_mode='scores', ml_workers=1)
     curate(csv_name='input.csv', y='target', **options)
+    history = json.loads(Path('CURATE/curation_methods.json').read_text())
+    assert history['options']['partition_strategy'] == 'EVEN'
     before = pd.read_csv('CURATE/input_CURATE_MVL.csv').set_index('Name').Set.sort_index()
     generate(seed=19, test_set=.4, pfi_epochs=1, **options)
     for variant, stem in [('No_PFI', 'MVL'), ('PFI', 'MVL_PFI')]:
@@ -75,3 +80,20 @@ def test_generate_reuses_curate_partition_and_pfi_subset(tmp_path, monkeypatch):
 def test_invalid_saved_partitions_fail(labels):
     with pytest.raises(Exception, match='Set must'):
         saved_test_points(pd.DataFrame({'Set': labels}))
+
+
+def test_curate_preserves_matching_aqme_descriptor_generation_history(tmp_path, monkeypatch):
+    from robert._internal._provenance import record_feature_generation
+    monkeypatch.chdir(tmp_path)
+    frame = pd.DataFrame(dict(Name=[f'mol-{i}' for i in range(30)],
+                              HOMO=np.arange(30.), target=np.arange(30.) * 2))
+    source = Path('AQME-ROBERT_interpret_input.csv')
+    frame.to_csv(source, index=False)
+    origin = record_feature_generation(source, version='2.1.0',
+        commands=[['python', '-m', 'aqme', '--qdescp', '--input', 'AQME_indiv.csv']],
+        options={'descriptor_level': 'interpret'})
+    curate(csv_name=str(source), y='target', names='Name', model=['MVL'],
+           kfold=3, repeat_kfolds=1, output_mode='scores', ml_workers=1, rfecv_filter=False)
+    history = json.loads(Path('CURATE/curation_methods.json').read_text())
+    assert history['feature_generation'] == origin
+    assert history['options']['partition_strategy'] == 'EVEN'

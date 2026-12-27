@@ -130,7 +130,8 @@ def _workflow_outputs(root):
                 f'{path.name} contains Python package source, not disposable results. '
                 'Run the workflow in a separate working directory.')
     for pattern in ('CheckML_report*.pdf', 'CheckML_report*_methods.docx',
-                    'report_debug*.txt', 'AQME-ROBERT*.csv', 'report.css', '_robert_train.csv'):
+                    'report_debug*.txt', 'AQME-ROBERT*.csv', 'AQME-ROBERT*.aqme_methods.json',
+                    'report.css', '_robert_train.csv'):
         paths.update(root.glob(pattern))
     return paths
 

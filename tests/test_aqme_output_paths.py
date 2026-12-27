@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import subprocess
 from types import SimpleNamespace
 
@@ -6,6 +7,34 @@ import pandas as pd
 import pytest
 
 import robert.aqme as aqme_module
+
+
+def test_aqme_optimizations_move_with_other_raw_outputs(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / 'AQME').mkdir()
+    for stage in ('CSEARCH', 'CMIN', 'QDESCP'):
+        (tmp_path / stage).mkdir()
+        (tmp_path / stage / 'calculation.dat').write_text(stage)
+    source = tmp_path / 'molecules.csv'
+    source.write_text('code_name,SMILES\na,CO\n')
+    aqme_module.move_aqme()
+    for stage in ('CSEARCH', 'CMIN', 'QDESCP'):
+        assert not (tmp_path / stage).exists()
+        assert (tmp_path / 'AQME' / stage / 'calculation.dat').read_text() == stage
+    assert source.is_file()
+
+
+def test_atomic_list_descriptors_are_filtered_with_pandas_string_columns(tmp_path):
+    source = pd.DataFrame({'code_name': ['a', 'b'], 'SMILES': ['CO', 'CCO'],
+                           'notes': ['[keep original metadata]', 'second molecule']})
+    result = source.assign(HOMO=[-1.0, -2.0], atomic_charges=['[0.1, -0.1]', '[0.2, -0.2]'])
+    path = tmp_path / 'descriptors.csv'
+    result.to_csv(path, index=False)
+    aqme_module.filter_atom_prop(path, source)
+    filtered = pd.read_csv(path)
+    assert 'atomic_charges' not in filtered
+    assert filtered['notes'].tolist() == source['notes'].tolist()
+    assert filtered['HOMO'].tolist() == [-1.0, -2.0]
 
 
 def test_aqme_output_uses_csv_name_when_input_path_is_absolute(tmp_path, monkeypatch):
@@ -205,3 +234,48 @@ def test_failed_aqme_subprocess_is_propagated(monkeypatch):
     monkeypatch.setattr(aqme_module.subprocess, 'run', failed_run)
     with pytest.raises(subprocess.CalledProcessError):
         runner.run_aqme(['python', '-m', 'aqme'], '--nprocs 1')
+
+
+def test_successful_descriptor_generation_records_version_and_executed_commands(tmp_path, monkeypatch):
+    import importlib.metadata
+    import sys
+    from robert._internal._provenance import find_feature_generation
+    monkeypatch.chdir(tmp_path)
+    pd.DataFrame(dict(code_name=['a', 'b'], SMILES=['CO', 'CCO'], target=[1., 2.])).to_csv('input.csv', index=False)
+    monkeypatch.setattr(aqme_module, 'load_database', lambda _runner, path, *_args, **_kwargs:
+                        (pd.read_csv(path), None, None))
+    monkeypatch.setattr(importlib.metadata, 'version', lambda package: '2.0.1')
+    monkeypatch.setitem(sys.modules, 'aqme', SimpleNamespace(__version__='2.1.0'))
+    monkeypatch.setattr(sys, 'argv', ['robert', '--aqme', '--csv_name', 'input.csv', '--y', 'target'])
+    calls = []
+    def fake_subprocess(command, **kwargs):
+        assert kwargs['check'] is True
+        calls.append(list(command))
+        assert command[-2:] == ['--sample', '7']
+        input_path = Path(command[command.index('--input') + 1])
+        frame = pd.read_csv(input_path).assign(HOMO=[-1., -2.])
+        frame.to_csv(f'AQME-ROBERT_interpret_{input_path.stem}.csv', index=False)
+    monkeypatch.setattr(aqme_module.subprocess, 'run', fake_subprocess)
+    runner = object.__new__(aqme_module.aqme)
+    runner.args = SimpleNamespace(descp_lvl='interpret', ignore=[], nprocs=1,
+                                  qdescp_keywords='--sample 7', command_line=True,
+                                  log=SimpleNamespace(write=lambda _message: None))
+    runner.run_csearch_qdescp('input.csv')
+    path = Path('AQME-ROBERT_interpret_input.csv')
+    history = find_feature_generation(path)
+    assert history['version'] == '2.1.0'
+    assert history['commands'] == calls
+    assert history['workflow_command'] == sys.argv
+    assert history['options']['smiles_columns'] == ['SMILES']
+    assert history['options']['descriptor_level'] == 'interpret'
+
+
+def test_aqme_provenance_sidecar_rolls_back_with_its_descriptor_csv(tmp_path):
+    from robert._internal._output import preserve_outputs
+    path = tmp_path / 'AQME-ROBERT_interpret_input.aqme_methods.json'
+    path.write_text(json.dumps({'previous': True}))
+    with pytest.raises(RuntimeError, match='failed'):
+        with preserve_outputs(tmp_path):
+            path.write_text(json.dumps({'incomplete': True}))
+            raise RuntimeError('failed')
+    assert json.loads(path.read_text()) == {'previous': True}

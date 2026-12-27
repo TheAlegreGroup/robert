@@ -16,6 +16,7 @@ preserving saved preprocessing objects and shared runtime caches.
 All new report PDFs use the ``CheckML_report`` prefix, including full ROBERT
 workflows, standalone CheckML, and model-specific reports.
 
-.. include:: ../README.rst
-   :start-after: developers-start
-   :end-before: developers-end
+.. include:: ../../README.md
+   :parser: myst_parser.sphinx_
+   :start-after: ## Developers and help desk
+   :end-before: ## License

@@ -78,7 +78,33 @@ def find_curation(csv_path, columns, roots=()):
     return None
 
 
-def record_curation(folder, *, version, options, initial_count, training_count, test_count):
+def record_feature_generation(csv_path, *, version, commands, workflow_command=None, options=None):
+    """Bind the actual AQME invocation/version to its completed descriptor CSV."""
+    csv_path = Path(csv_path)
+    record = dict(schema_version=1, software='AQME', version=version,
+                  file=csv_path.name, sha256=hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+                  commands=commands, workflow_command=workflow_command, options=dict(options or {}))
+    csv_path.with_suffix('.aqme_methods.json').write_text(
+        json.dumps(record, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    return record
+
+
+def find_feature_generation(csv_path):
+    """Do not infer descriptor origins from an AQME-looking filename alone."""
+    csv_path = Path(csv_path)
+    try:
+        record = json.loads(csv_path.with_suffix('.aqme_methods.json').read_text(encoding='utf-8'))
+        if (isinstance(record, dict) and record.get('schema_version') == 1 and record.get('software') == 'AQME'
+                and record.get('file') == csv_path.name
+                and record.get('sha256') == hashlib.sha256(csv_path.read_bytes()).hexdigest()):
+            return record
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
+def record_curation(folder, *, version, options, initial_count, training_count, test_count,
+                    feature_generation=None, selection=None):
     """Record actual CURATE settings and bind them to its exported CSVs."""
     folder = Path(folder)
     record = {
@@ -89,8 +115,35 @@ def record_curation(folder, *, version, options, initial_count, training_count, 
         "datasets": [{"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
                      for path in sorted(folder.glob("*_CURATE*.csv"))],
     }
+    if feature_generation:
+        record['feature_generation'] = feature_generation
+    if selection:
+        record['selection'] = selection
     (folder / "curation_methods.json").write_text(
         json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return record
+
+
+def generation_record(owner, model, data):
+    """Keep development-search settings with each selected model, including PFI copies."""
+    from robert._version import ROBERT_VERSION
+    args = owner.args
+    record = dict(schema_version=1, robert_version=ROBERT_VERSION,
+                  models=list(getattr(args, 'model', [model])), seed=args.seed,
+                  kfold=args.kfold, repeat_kfolds=args.repeat_kfolds, split=args.split,
+                  training_count=len(data['y_train']), test_count=len(data['y_test']))
+    if model == 'MVL':
+        record['method'] = ('bounded deterministic descriptor-subset search '
+                            '(no estimator hyperparameter tuning)' if getattr(args, 'mvl_search', True)
+                            else 'fixed ordinary least squares (no hyperparameter tuning)')
+    else:
+        from robert.utils import BO_hyperparams
+        record.update(method='Bayesian optimization initialized by Latin hypercube sampling',
+                      init_points=args.init_points, n_iter=args.n_iter,
+                      search_space={name: dict(lower=bounds[0], upper=bounds[1],
+                                              type='integer' if len(bounds) > 2 and bounds[2] is int else 'float',
+                                              **({'step': bounds[3]} if len(bounds) > 3 else {}))
+                                    for name, bounds in BO_hyperparams(model).items()})
     return record
 
 
@@ -106,6 +159,13 @@ def load_evaluation_artifacts(root, *, parameters_path=None, metadata=None):
     if parameters_path is not None:
         parameters_path = Path(parameters_path)
         parameters = next(iter(_read_csv(parameters_path)), {})
+        try:
+            generation = json.loads(parameters.get('generation', 'null'))
+        except (ValueError, TypeError):
+            # Candidate manifests can pass through pandas' literal-dict format.
+            generation = _literal(parameters.get('generation'))
+        if isinstance(generation, dict) and generation.get('schema_version') == 1:
+            metadata['generation'] = generation
         db = parameters_path.with_name(parameters_path.stem + "_db.csv")
         if db.exists():
             rows = _read_csv(db)
@@ -118,6 +178,17 @@ def load_evaluation_artifacts(root, *, parameters_path=None, metadata=None):
             curation = find_curation(db, columns, [root / "CURATE"])
             if curation:
                 metadata["curation"] = curation
+            # Older GENERATE exports predate the embedded search record. Only
+            # identify them as development runs when the GENERATE log exists;
+            # standalone CheckML also writes parameter CSVs into GENERATE.
+            if ('generation' not in metadata and (root / 'GENERATE/GENERATE_data.dat').is_file()
+                    and not (root / 'CHECKML/CHECKML_data.dat').exists()
+                    and parameters_path.resolve().is_relative_to((root / 'GENERATE').resolve())):
+                metadata['generation'] = dict(
+                    models=[parameters.get('model', 'not recorded')],
+                    method='ROBERT development search (detailed search history not recorded)',
+                    **{key: parameters.get(key) for key in ('seed', 'kfold', 'repeat_kfolds', 'split')},
+                    training_count=metadata.get('cv_count'), test_count=metadata.get('test_count'))
     saved_curation = root / "CHECKML" / "curation_methods.json"
     if saved_curation.exists():
         metadata["curation"] = json.loads(saved_curation.read_text(encoding="utf-8"))

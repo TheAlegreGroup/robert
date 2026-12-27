@@ -59,6 +59,7 @@ from robert._internal._cv import make_cv, validate_cv
 from robert._internal._csv import read_csv, csv_header, csv_delimiter
 from robert._internal._metrics import finite_metric
 from robert._internal._presentation import figures_enabled, validate_presentation
+from robert._internal._plot_export import save_plot
 from robert._internal._data_policy import HOLDOUTS, metadata_columns, metadata_holdout, validate_policy
 from sklearn.cluster import KMeans
 from sklearn.inspection import permutation_importance
@@ -283,9 +284,16 @@ def command_line_args(exe_type,sys_args):
             available_args.append(f"{arg}=")
 
     try:
-        opts, _ = getopt.getopt(sys.argv[1:], "h", available_args)
+        for token in sys.argv[1:]:
+            if token.startswith('--') and token != '--':
+                option = token[2:].split('=', 1)[0]
+                if option not in var_dict and option != 'help':
+                    raise getopt.GetoptError(f'option --{option} not recognized')
+        opts, remaining = getopt.getopt(sys.argv[1:], "h", available_args)
+        if remaining:
+            raise getopt.GetoptError(f'Unexpected argument(s): {" ".join(remaining)}')
     except getopt.GetoptError as err:
-        print(err)
+        print(f'Error: {err}', file=sys.stderr)
         # a nonzero exit code (bare sys.exit() defaults to 0, i.e. "success") so callers that
         # check the exit code - e.g. easyROB's RobertWorker - correctly detect this as a failed
         # run instead of reporting it as finished successfully
@@ -317,6 +325,7 @@ o How to evaluate an existing model with CheckML?
 -------------------------------------------------
 
 * MVL (linear regression): checkml --csv_name "FILENAME.csv" --names "names_COL" --y "y_COL"
+* Standard model defaults: add --model NN (also RF, GB, GP, ADAB, RIDGE or LOGISTIC); brackets are optional.
 * Other scikit-learn models: add --model_params "model_params.csv" (columns param,value;
   include model,RandomForestRegressor and one row for each hyperparameter).
 * Saved scikit-learn model: add --model_file "model.joblib" (trusted files only).
@@ -423,6 +432,14 @@ For more information, see the complete documentation in https://robert.readthedo
 
                 kwargs[arg_name] = value
 
+    # CheckML evaluates one supplied estimator; GENERATE's default model list
+    # must never silently replace an explicit CLI selection.
+    if kwargs.get('checkml') and 'model' in kwargs:
+        selected = kwargs['model']
+        if len(selected) != 1:
+            raise ValueError('CheckML --model requires exactly one model, for example --model NN.')
+        kwargs['eval_model'] = checkml_model_name(selected[0], kwargs.get('type', 'reg'))
+
     # Second, load all the default variables as an "add_option" object
     args = load_variables(kwargs, "command")
 
@@ -446,6 +463,9 @@ def format_lists(value):
             value = value.replace('[',']').replace(',',']').replace("'",']').split(']')
             while('' in value):
                 value.remove('')
+
+    if not isinstance(value, (list, tuple)):
+        value = [value]
 
     # remove extra spaces that sometimes are included by mistake
     value = [ele.strip() if isinstance(ele, str) else ele for ele in value]
@@ -876,6 +896,7 @@ def correlation_filter(self, csv_df):
     """
 
     txt_corr = ''
+    self._curate_selection = {}
     
     # Sort columns alphabetically and rows by y value for reproducibility
     validate_policy(self.args, csv_df)
@@ -1025,6 +1046,8 @@ def correlation_filter(self, csv_df):
                 # Keep the CV-fitted correlation filters, but let GENERATE's
                 # bounded MVL search see the complete post-correlation pool.
                 csv_df_per_model[model] = csv_df_filtered.copy()
+                self._curate_selection[model.upper()] = dict(method='light MVL curation; RFECV skipped',
+                                                             descriptor_count=n_descps)
                 txt_corr += f'\n   - {model}: {n_descps} descriptors retained; light MVL curation skips RFECV'
                 continue
             # Load the parameters of the minimalist model used for RFECV
@@ -1127,6 +1150,9 @@ def correlation_filter(self, csv_df):
                 descriptors_used[model] = sorted(descriptors_used[model])
                 
                 txt_corr += f'\n   - {model}: {len(descriptors_used[model])} descriptors selected (using RFECV)'
+            self._curate_selection[model.upper()] = dict(
+                method='PFI' if model.upper() in ('NN', 'GP') else 'RFECV',
+                descriptor_count=len(descriptors_used[model]), descriptor_limit=num_descriptors)
             
             # Create model-specific dataframe with sorted columns for reproducibility
             keep_cols = descriptors_used[model] + [self.args.y] + self.args.ignore
@@ -1347,8 +1373,9 @@ def sanity_checks(self, type_checks, module, csv_df):
                 # of model_obj/model_file/model_params are given - those resolve (and validate) an
                 # arbitrary scikit-learn model instead, see checkml.py's resolve_eval_model()
                 using_custom_model = bool(self.model_obj is not None or self.model_file or self.model_params)
-                if not using_custom_model and self.eval_model.lower() not in ['mvl']:
-                    self.log.write(f"\nx  The eval_model option used is not valid! Options: 'MVL', or provide model_obj/model_file/model_params for an arbitrary scikit-learn model (i.e., --model_file model.pkl or --model_params model_params.csv)")
+                if (not using_custom_model and self.eval_model.lower() != 'mvl'
+                        and resolve_sklearn_estimator(self.eval_model, self.type) is None):
+                    self.log.write(f"\nx  Invalid CheckML model {self.eval_model!r} for type={self.type!r}. Use --model NN (or RF, GB, GP, ADAB, RIDGE, LOGISTIC, MVL), an exact scikit-learn estimator class, or provide model_obj/model_file/model_params.")
                     curate_valid = False
 
     if type_checks == 'initial' and module.lower() in ['generate','verify','predict','report','checkml']:
@@ -2121,6 +2148,8 @@ def BO_optimizer(self,bo_data,Xy_data):
     from robert._internal._nn_objective import single_layer_control
     best_params, best_target = single_layer_control(
         self, bo_data, Xy_data, optimizer.max['params'], float(optimizer.max['target']))
+    if isinstance(bo_data.get('generation'), dict):
+        bo_data['generation']['evaluations'] = len(optimizer.res)
     if bo_data['error_type'].upper() in ['RMSE','MAE']:
         BO_target = -best_target
     else:
@@ -2244,6 +2273,22 @@ def BO_metrics(self, bo_data, Xy_data):
 
 
 _SKLEARN_ESTIMATOR_CACHE = {}
+
+
+def checkml_model_name(model_name, pred_type):
+    """Expand a single CLI shorthand without starting a hyperparameter search."""
+    name = str(model_name).strip()
+    aliases = {
+        'MVL': 'MVL', 'RIDGE': 'Ridge', 'LOGISTIC': 'LogisticRegression',
+        'NN': 'MLP', 'RF': 'RandomForest', 'GB': 'GradientBoosting',
+        'ADAB': 'AdaBoost', 'GP': 'GaussianProcess',
+    }
+    key = name.upper()
+    if key not in aliases:
+        return name
+    if key in {'MVL', 'RIDGE', 'LOGISTIC'}:
+        return aliases[key]
+    return aliases[key] + ('Classifier' if str(pred_type).lower() == 'clas' else 'Regressor')
 
 
 def resolve_sklearn_estimator(model_name, pred_type):
@@ -2813,7 +2858,7 @@ def kfold_cv(y_global,y_pred_global,
                 X_external = np.array(Xy_data['X_external_scaled'])
 
     cv = make_cv(y_init, model_data['type'], int(model_data['kfold']),
-                 shuffle=shuffle, random_state=random_state,
+                 repeats=None, shuffle=shuffle, random_state=random_state,
                  context=f'{kfold_cv_type.capitalize()} CV pool')
 
     ix_training, ix_valid = [], []
@@ -3279,7 +3324,7 @@ def _williams_plot(path_n_suffix,leverage_train,resid_train,leverage_test,resid_
     Standard QSAR "Williams plot": leverage (x) vs standardized residual (y), marking the
     warning leverage h* and the +-3 SD bounds that define the applicability domain.
     print_fun=False skips the in-image title - used for the small (270px-wide) Section B
-    thumbnails, where the container height crops it anyway (see print_img_tag()) and the
+    thumbnails, where the report omits figure headings (see print_img_tag()) and the
     surrounding item text already says what the plot shows
     '''
 
@@ -3294,7 +3339,7 @@ def _williams_plot(path_n_suffix,leverage_train,resid_train,leverage_test,resid_
 
         if print_fun:
             plt.text(0.5, 1.08, f'Applicability domain (Williams plot) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-                fontsize=14, fontweight='bold', transform = ax.transAxes)
+                fontsize=14, fontweight='bold', transform = ax.transAxes, gid='robert-plot-title')
 
         _ = ax.scatter(leverage_train, resid_train,
                     c = graph_style['color_train'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
@@ -3321,7 +3366,7 @@ def _williams_plot(path_n_suffix,leverage_train,resid_train,leverage_test,resid_
         plt.ylim(-y_max, y_max)
 
         williams_plot_file = f'{os.path.dirname(path_n_suffix)}/Results_boundary_williams_{os.path.basename(path_n_suffix)}.png'
-        plt.savefig(f'{williams_plot_file}', dpi=300, bbox_inches='tight')
+        save_plot(f'{williams_plot_file}', dpi=300, bbox_inches='tight')
         plt.close()
     if point_ids is not None:
         williams_plot_file = f'{os.path.dirname(path_n_suffix)}/Results_boundary_williams_{os.path.basename(path_n_suffix)}.png'
@@ -3343,7 +3388,7 @@ def _boundary_scatter(self,model_data,path_n_suffix,file_prefix,y_rest,y_pred_re
     Shared plotting logic for boundary_plot()'s High and Low scatter plots: "rest" of the
     data in blue, the highlighted extreme fold in red.
     print_fun=False skips the in-image title - used for the small (270px-wide) Section B
-    thumbnails, where the container height crops it anyway (see print_img_tag()) and the
+    thumbnails, where the report omits figure headings (see print_img_tag()) and the
     surrounding item text already says what the plot shows
     '''
 
@@ -3359,7 +3404,7 @@ def _boundary_scatter(self,model_data,path_n_suffix,file_prefix,y_rest,y_pred_re
 
     if print_fun:
         plt.text(0.5, 1.08, f'{title} of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-            fontsize=14, fontweight='bold', transform = ax.transAxes)
+            fontsize=14, fontweight='bold', transform = ax.transAxes, gid='robert-plot-title')
 
     _ = ax.scatter(y_rest, y_pred_rest,
                 c = graph_style['color_train'], s = graph_style['dot_size'], edgecolor = 'k', linewidths = 0.8, alpha = graph_style['alpha'], zorder=2)
@@ -3388,7 +3433,7 @@ def _boundary_scatter(self,model_data,path_n_suffix,file_prefix,y_rest,y_pred_re
     plt.ylim(min_value_graph, max_value_graph)
 
     boundary_plot_file = f'{os.path.dirname(path_n_suffix)}/Results_boundary_{file_prefix}{os.path.basename(path_n_suffix)}.png'
-    plt.savefig(f'{boundary_plot_file}', dpi=300, bbox_inches='tight')
+    save_plot(f'{boundary_plot_file}', dpi=300, bbox_inches='tight')
     plt.close()
 
     path_reduced = '/'.join(f'{boundary_plot_file}'.replace('\\','/').split('/')[-2:])
@@ -3535,7 +3580,7 @@ def create_heatmap(self,csv_df,suffix,path_raw):
     plt.title(title_fig, y=1.04, fontsize = fontsize, fontweight="bold")
     sb.despine(top=False, right=False)
     name_fig = '_'.join(title_fig.split())
-    plt.savefig(f'{path_raw.joinpath(name_fig)}.png', dpi=300, bbox_inches='tight')
+    save_plot(f'{path_raw.joinpath(name_fig)}.png', dpi=300, bbox_inches='tight')
     plt.close()
 
     path_reduced = '/'.join(f'{path_raw}'.replace('\\','/').split('/')[-2:])
@@ -3572,7 +3617,7 @@ def create_score_heatmap(csv_df,save_path):
     # right above it (see print_generate() in report.py), so a second, redundant title would
     # just eat into the image's vertical space
     sb.despine(top=False, right=False)
-    plt.savefig(f'{save_path}', dpi=300, bbox_inches='tight')
+    save_plot(f'{save_path}', dpi=300, bbox_inches='tight')
     plt.close()
 
 
@@ -3584,7 +3629,7 @@ def graph_reg(self,Xy_data,params_dict,set_types,path_n_suffix,graph_style,csv_t
     train+validation, used for Interpolation item 6's train+validation SD sub-metric).
     show_title=False skips the in-image title only (print_fun still controls the "Graph in:"
     log line independently) - used for the small (270px-wide) Section B thumbnails, where the
-    container height crops the title anyway (see print_img_tag()) and the surrounding item
+    report omits figure headings (see print_img_tag()) and the surrounding item
     text already says what the plot shows
     '''
 
@@ -3604,7 +3649,7 @@ def graph_reg(self,Xy_data,params_dict,set_types,path_n_suffix,graph_style,csv_t
 
     if show_title:
         plt.text(0.5, 1.08, f'{title_graph} of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-            fontsize=14, fontweight='bold', transform = ax.transAxes)
+            fontsize=14, fontweight='bold', transform = ax.transAxes, gid='robert-plot-title')
 
     # Plot the data (also used for the train/out-of-fold ± SD variant, sd_set='train' - same
     # blue "10x 5-fold CV" dots as the regular plot, with the ± SD error bars added on top
@@ -3695,7 +3740,7 @@ def graph_reg(self,Xy_data,params_dict,set_types,path_n_suffix,graph_style,csv_t
     plt.ylim(min_value_graph, max_value_graph)
 
     # save graph
-    plt.savefig(f'{reg_plot_file}', dpi=300, bbox_inches='tight')
+    save_plot(f'{reg_plot_file}', dpi=300, bbox_inches='tight')
     plt.close()
     if print_fun:
         self.args.log.write(f"      -  Graph in: {path_reduced}")
@@ -3831,7 +3876,7 @@ def graph_clas(self,Xy_data,params_dict,set_type,path_n_suffix,csv_test=False,pr
         else:
             title_set = set_type
         plt.text(0.5, 1.08, f'{title_set} of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-            fontsize=14, fontweight='bold', transform = ax.transAxes)
+            fontsize=14, fontweight='bold', transform = ax.transAxes, gid='robert-plot-title')
 
     plt.xlabel(f'Predicted {params_dict["y"]}', fontsize=14)
     plt.ylabel(f'{params_dict["y"]}', fontsize=14)
@@ -3852,7 +3897,7 @@ def graph_clas(self,Xy_data,params_dict,set_type,path_n_suffix,csv_test=False,pr
         clas_plot_file = f'{folder_graph}/Results_{os.path.basename(path_n_suffix)}_{set_type}.png'
         path_reduced = '/'.join(f'{clas_plot_file}'.replace('\\','/').split('/')[-3:])
 
-    plt.savefig(f'{clas_plot_file}', dpi=300, bbox_inches='tight')
+    save_plot(f'{clas_plot_file}', dpi=300, bbox_inches='tight')
     plt.close()
 
     if print_fun:
@@ -3887,7 +3932,8 @@ def linear_equation(self,Xy_data,model_data,loaded_model):
     # (population SD, and SD = 1 for constant columns)
     X_all = pd.concat([Xy_data['X_train'][descriptors], Xy_data['X_test'][descriptors]])
     means = X_all.mean().to_numpy(dtype=float)
-    sds = X_all.std(ddof=0).to_numpy(dtype=float)
+    # pandas 3 returns read-only views under copy-on-write; constants need editing.
+    sds = X_all.std(ddof=0).to_numpy(dtype=float, copy=True)
     sds[sds == 0] = 1.0
     coefs_orig = coefs/sds
     intercept_orig = intercept - float(np.sum(coefs*means/sds))
@@ -3967,7 +4013,7 @@ def shap_analysis(self,Xy_data,model_data,path_n_suffix,loaded_model):
         plt.gcf().axes[-1].set_aspect(aspect_shap)
         plt.gcf().axes[-1].set_box_aspect(aspect_shap)
     
-        plt.savefig(f'{shap_plot_file}', dpi=300, bbox_inches='tight')
+        save_plot(f'{shap_plot_file}', dpi=300, bbox_inches='tight')
         plt.close()
 
 
@@ -4007,10 +4053,10 @@ def PFI_plot(self,Xy_data,model_data,path_n_suffix,loaded_model):
         ax.barh(desc_list_plot, PFI_values_plot)
         ax.set_yticks(y_ticks,labels=desc_list_plot,fontsize=14)
         plt.text(0.5, 1.08, f'Permutation feature importances (PFIs) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-            fontsize=14, fontweight='bold', transform = ax.transAxes)
+            fontsize=14, fontweight='bold', transform = ax.transAxes, gid='robert-plot-title')
         ax.set(ylabel=None, xlabel='PFI')
 
-        plt.savefig(f'{pfi_plot_file}', dpi=300, bbox_inches='tight')
+        save_plot(f'{pfi_plot_file}', dpi=300, bbox_inches='tight')
         plt.close()
 
     path_reduced = '/'.join(f'{pfi_plot_file}'.replace('\\','/').split('/')[-2:])
@@ -4045,7 +4091,7 @@ def outlier_plot(self,Xy_data,path_n_suffix,name_points,graph_style):
 
         _, ax = plt.subplots(figsize=(7.45,6))
         plt.text(0.5, 1.08, f'Outlier analysis of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-        fontsize=14, fontweight='bold', transform = ax.transAxes)
+        fontsize=14, fontweight='bold', transform = ax.transAxes, gid='robert-plot-title')
 
         plt.grid(linestyle='--', linewidth=1)
         _ = ax.scatter(outliers_data['train_scaled'], outliers_data['train_scaled'],
@@ -4077,7 +4123,7 @@ def outlier_plot(self,Xy_data,path_n_suffix,name_points,graph_style):
         ax.add_patch(Rectangle_bottom)
 
         # save plot and print results
-        plt.savefig(f'{outliers_plot_file}', dpi=300, bbox_inches='tight')
+        save_plot(f'{outliers_plot_file}', dpi=300, bbox_inches='tight')
         plt.close()
     
     path_reduced = '/'.join(f'{outliers_plot_file}'.replace('\\','/').split('/')[-2:])
@@ -4197,7 +4243,7 @@ def distribution_plot(self,Xy_data,path_n_suffix,params_dict):
 
         _, ax = plt.subplots(figsize=(7.45,6))
         plt.text(0.5, 1.08, f'y-values distribution (CV + test) of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-        fontsize=14, fontweight='bold', transform = ax.transAxes)
+        fontsize=14, fontweight='bold', transform = ax.transAxes, gid='robert-plot-title')
 
         plt.grid(linestyle='--', linewidth=1)
 
@@ -4230,7 +4276,7 @@ def distribution_plot(self,Xy_data,path_n_suffix,params_dict):
 
         # save plot and print results
         orig_distrib_file = f'y_distribution_{os.path.basename(path_n_suffix)}.png'
-        plt.savefig(f'{orig_distrib_file}', dpi=300, bbox_inches='tight')
+        save_plot(f'{orig_distrib_file}', dpi=300, bbox_inches='tight')
         plt.close()
         # for a VERY weird reason, I need to save the figure in the working directory and then move it into PREDICT
         shutil.move(orig_distrib_file, final_distrib_file)
@@ -4851,7 +4897,7 @@ def pearson_map(self,csv_df_pearson,module,params_dir=None,suffix_title=None):
             heatmap_name = f'Pearson_heatmap_{suffix_title}.png'
 
         heatmap_path = self.args.destination.joinpath(heatmap_name)
-        plt.savefig(f'{heatmap_path}', dpi=300, bbox_inches='tight')
+        save_plot(f'{heatmap_path}', dpi=300, bbox_inches='tight')
         plt.close()
 
         path_reduced = '/'.join(f'{heatmap_path}'.replace('\\','/').split('/')[-2:])
@@ -4864,152 +4910,106 @@ def pearson_map(self,csv_df_pearson,module,params_dir=None,suffix_title=None):
 
 
 def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_title=True,destination=None):
-    '''
-    Creates a plot with the results of the flawed models in VERIFY.
-    show_title=False skips the in-image title - used for the small (270px-wide) Section B
-    thumbnail, where the container height crops it anyway (see print_img_tag()) and the
-    surrounding item text already says what the plot shows
-    '''
-
-    importlib.reload(plt) # needed to avoid threading issues
+    """Draw scored flawed tests separately from the unscored constant/linear baselines."""
+    importlib.reload(plt)
     sb.reset_defaults()
     sb.set(style="ticks")
-    _, ax = plt.subplots(figsize=(7.45,6))
-
-    # define names
+    _, ax = plt.subplots(figsize=(8.6, 6))
     csv_name = os.path.basename(model_data['model']).split('_db.csv')[0]
-    base_csv_path = str(Path(destination or Path.cwd() / 'VERIFY') / csv_name)
-    path_n_suffix = f'{base_csv_path}_{suffix_title}'
-
-    # unscored MVL baseline bar (see verify.mvl_baseline_test()), drawn apart from the tests
-    baseline = verify_metrics.get('baseline')
-    all_vals = list(verify_metrics['metrics']) + ([baseline['value']] if baseline else [])
-
-    # axis limits
-    max_val = max(all_vals)
-    min_val = min(all_vals)
-    range_vals = np.abs(max_val - min_val)
-    if verify_results['error_type'].lower() in ['mae','rmse']:
-        max_lim = 1.2*max_val
-        min_lim = 0
-    else:
-        max_lim = max_val + (0.2*range_vals)
-        min_lim = min_val - (0.1*range_vals)
-    plt.ylim(min_lim, max_lim)
-    plt.ylim(min_lim, max_lim)
-
-    # adjust number of significative numbers shown
+    path_n_suffix = str(Path(destination or Path.cwd() / 'VERIFY') / f'{csv_name}_{suffix_title}')
+    baselines = verify_metrics.get('baselines')
+    if baselines is None:
+        baseline = verify_metrics.get('baseline')
+        baselines = [baseline] if baseline else []
+    values = list(verify_metrics['metrics'])
+    names = list(verify_metrics['test_names'])
+    colors = list(verify_metrics['colors'])
+    n_scored = len(values)
+    lower_is_better = verify_results['error_type'].lower() in ('mae', 'rmse')
+    pass_limit = verify_metrics['higher_thres' if lower_is_better else 'lower_thres']
+    unclear_limit = verify_metrics['unclear_higher_thres' if lower_is_better else 'unclear_lower_thres']
+    finite_values = [value for value in [*values, *[b['value'] for b in baselines], pass_limit, unclear_limit]
+                     if np.isfinite(value)]
+    if np.isfinite(values[0]):
+        for baseline in baselines:
+            if baseline.get('band') is not None:
+                band = baseline['band'] * abs(values[0])
+                finite_values.extend((values[0] - band, values[0] + band))
+    minimum, maximum = (min(finite_values), max(finite_values)) if finite_values else (0., 1.)
+    spread = max(maximum - minimum, abs(maximum) * .2, .1)
+    ax.set_ylim((0., max(maximum * 1.25, .1)) if lower_is_better
+                else (minimum - .18 * spread, maximum + .3 * spread))
     ax.yaxis.set_major_formatter(FormatStrFormatter('%.2f'))
+    states = {'#1f77b4': 'pass', '#cd5c5c': 'fail', '#c5c57d': 'unclear', '#a9a9a9': 'N/A'}
+    cv_score = values[0]
 
-    width_bar = 0.55
-    label_count = 0
-    for test_metric,test_name,test_color in zip(verify_metrics['metrics'],verify_metrics['test_names'],verify_metrics['colors']):
-        rects = ax.bar(test_name, test_metric, label=test_name, 
-                width=width_bar, linewidth=1, edgecolor='k', 
-                color=test_color, zorder=2)
-        # plot whether the tests pass or fail
-        if test_name != 'Model':
-            if test_metric >= 0:
-                offset_txt = test_metric+(0.05*range_vals)
-            else:
-                offset_txt = test_metric-(0.05*range_vals)
-            if test_color == '#1f77b4':
-                txt_bar = 'pass'
-            elif test_color == '#cd5c5c':
-                txt_bar = 'fail'
-            elif test_color == '#c5c57d':
-                txt_bar = 'unclear'
-            elif test_color == '#a9a9a9':
-                txt_bar = 'N/A'
-            ax.text(label_count, offset_txt, txt_bar, color=test_color,
-                    fontstyle='italic', horizontalalignment='center')
-        label_count += 1
-    n_scored_bars = label_count
+    def annotate(position, value, label, color, floor=None):
+        finite = np.isfinite(value)
+        height = value if finite else 0.
+        if floor is not None and height >= 0:
+            height = max(height, floor)
+        above = height >= 0
+        ax.text(position, height + (.05 if above else -.05) * spread,
+                label if finite else 'N/A', color=color, fontsize=11,
+                fontstyle='italic', ha='center', va='bottom' if above else 'top', linespacing=1.1)
 
-    if baseline:
-        # dotted divider: the MVL bar isn't a flawed-model test and isn't scored. Its reference
-        # is the model's own score +-band (shaded), not the dashed pass/unclear limits
-        ax.axvline(n_scored_bars - 0.5, color='#7f7f7f', ls=':', linewidth=1.5, zorder=1)
-        cv_score = verify_metrics['metrics'][0]
-        band = baseline['band']*abs(cv_score)
-        ax.fill_between([n_scored_bars - 0.42, n_scored_bars + 0.42], cv_score - band, cv_score + band,
-                        color='#7f7f7f', alpha=0.18, linewidth=0, zorder=1)
-        ax.hlines(cv_score, n_scored_bars - 0.42, n_scored_bars + 0.42, colors='#7f7f7f',
-                  linestyles='-', linewidth=1, zorder=1)
-        ax.bar(baseline['name'], baseline['value'], width=width_bar, linewidth=1, edgecolor='k',
-               color=baseline['color'], hatch='//' if baseline['label'] == 'N/A' else None, zorder=2)
-        base_val = baseline['value']
-        base_offset = base_val + (0.05*range_vals) if base_val >= 0 else base_val - (0.05*range_vals)
-        ax.text(n_scored_bars, max(base_offset, cv_score + band + 0.03*range_vals) if base_val >= 0 else base_offset,
-                baseline['label'], color=baseline['color'], fontstyle='italic', horizontalalignment='center',
-                verticalalignment='bottom', linespacing=1.0)
+    for position, (value, name, color) in enumerate(zip(values, names, colors)):
+        measured = value if color != '#a9a9a9' else float('nan')
+        ax.bar(position, measured if np.isfinite(measured) else 0., width=.55,
+               linewidth=1, edgecolor='k', color=color, zorder=2)
+        if name != 'Model':
+            label = states.get(color, 'N/A')
+            if np.isfinite(value) and np.isfinite(cv_score) and cv_score != 0 and label != 'N/A':
+                difference = ((value / cv_score - 1) if lower_is_better else
+                              (value - cv_score) / abs(cv_score)) * 100
+                label += f'\n{difference:+.0f}%'
+            annotate(position, measured, label, color)
 
-    # Set tick sizes
-    plt.xticks(fontsize=14)
-    plt.yticks(fontsize=14)
-
-    # title and labels of the axis
-    plt.ylabel(f'{verify_results["error_type"].upper()}', fontsize=14)
-
+    if baselines:
+        ax.axvline(n_scored - .5, color='#7f7f7f', ls=':', linewidth=1.5, zorder=1)
+        for offset, baseline in enumerate(baselines):
+            position, value = n_scored + offset, baseline['value']
+            floor = None
+            if baseline.get('band') is not None and np.isfinite(cv_score):
+                band = baseline['band'] * abs(cv_score)
+                ax.fill_between([position - .42, position + .42], cv_score - band, cv_score + band,
+                                color='#7f7f7f', alpha=.18, linewidth=0, zorder=1)
+                ax.hlines(cv_score, position - .42, position + .42, colors='#7f7f7f', linewidth=1, zorder=1)
+                floor = cv_score + band
+            ax.bar(position, value if np.isfinite(value) else 0., width=.55,
+                   linewidth=1, edgecolor='k', color=baseline['color'], zorder=2)
+            annotate(position, value, baseline['label'], baseline['color'], floor)
+            names.append(baseline['name'])
+        ax.text((n_scored + len(names) - 1) / 2, 1.025, 'Baselines (not scored)',
+                transform=ax.get_xaxis_transform(), ha='center', fontsize=11)
+    if n_scored > 1:
+        ax.text(n_scored / 2, 1.025, 'Scored tests', transform=ax.get_xaxis_transform(), ha='center', fontsize=11)
+    ax.set_xticks(range(len(names)), names)
+    ax.set_xlim(-.5, len(names) - .5)
+    ax.tick_params(axis='both', labelsize=12)
+    ax.set_ylabel(verify_results['error_type'].upper(), fontsize=14)
     if show_title:
-        plt.text(0.5, 1.08, f'VERIFY tests of {os.path.basename(path_n_suffix)}', horizontalalignment='center',
-            fontsize=14, fontweight='bold', transform = ax.transAxes)
-
-    # add threshold line and arrow indicating passed test direction
-    arrow_length = np.abs(max_lim-min_lim)/11
-    
-    if verify_results['error_type'].lower() in ['mae','rmse']:
-        thres_line = verify_metrics['higher_thres']
-        unclear_thres_line = verify_metrics['unclear_higher_thres']  
-    else:
-        thres_line = verify_metrics['lower_thres']
-        unclear_thres_line = verify_metrics['unclear_lower_thres']
-        arrow_length = -arrow_length
-
-    width = 2
-    if baseline:
-        # limits only over the scored tests (from between Model/y_mean to the MVL divider)
-        thres = ax.hlines(thres_line, 0.5, n_scored_bars - 0.5, color='black', ls='--', label='thres', zorder=0)
-        thres = ax.hlines(unclear_thres_line, 0.5, n_scored_bars - 0.5, color='black', ls='--', label='thres', zorder=0)
-        ax.set_xlim(-0.5, n_scored_bars + 0.5)
-    else:
-        xmin = 0.237
-        thres = ax.axhline(thres_line,xmin=xmin, color='black',ls='--', label='thres', zorder=0)
-        thres = ax.axhline(unclear_thres_line,xmin=xmin, color='black',ls='--', label='thres', zorder=0)
-
-    x_arrow = 0.5
-    style = mpatches.ArrowStyle('simple', head_length=4.5*width, head_width=3.5*width, tail_width=width)
-    arrow = mpatches.FancyArrowPatch((x_arrow, thres_line), (x_arrow, thres_line+arrow_length), 
-                            arrowstyle=style, color='k')  # (x1,y1), (x2,y2) vector direction                   
-    ax.add_patch(arrow)
-
-    # invisible "dummy" arrows to make the graph wider so the real arrows fit in the right place
-    ax.arrow(x_arrow, thres_line, 0, 0, width=0, fc='k', ec='k') # x,y,dx,dy format
-
-    # legend with the "pass test" arrow
-    def make_legend_arrow(legend, orig_handle,
-                        xdescent, ydescent,
-                        width, height, fontsize):
-        p = mpatches.FancyArrow(0, 0.5*height, width, 0, width=1.5, length_includes_head=True, head_width=0.58*height )
-        return p
-
-    arrow = plt.arrow(0, 0, 0, 0, label='arrow', width=0, fc='k', ec='k') # arrow for the legend
-    plt.figlegend([thres,arrow], [f'Limits: {thres_line:.2} (pass), {unclear_thres_line:.2} (unclear)','Pass test'], handler_map={mpatches.FancyArrow : HandlerPatch(patch_func=make_legend_arrow),},
-                    loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.05),
-                    fancybox=True, shadow=True, fontsize=14)
-
-    # Add gridlines
+        ax.text(.5, 1.115, f'VERIFY tests of {os.path.basename(path_n_suffix)}', ha='center',
+                fontsize=14, fontweight='bold', transform=ax.transAxes, gid='robert-plot-title')
+    # Thresholds and pass direction apply to the scored tests on the left.
+    for limit in (pass_limit, unclear_limit):
+        ax.hlines(limit, .5, n_scored - .5, color='black', ls='--', zorder=0)
+    if np.isfinite(pass_limit):
+        direction = 1 if lower_is_better else -1
+        ax.annotate('', xy=(.5, pass_limit + direction * .09 * spread), xytext=(.5, pass_limit),
+                    arrowprops=dict(arrowstyle='-|>', color='black', lw=1.5))
+    from matplotlib.lines import Line2D
+    handles = [Line2D([0], [0], color='black', ls='--'), Line2D([0], [0], color='#7f7f7f', lw=5, alpha=.3)]
+    ax.legend(handles, [f'Scored-test limits: {pass_limit:.2g} (pass), {unclear_limit:.2g} (unclear)',
+                        'Linear baseline: model metric +/-15%'],
+              loc='upper center', bbox_to_anchor=(.5, -.17), fontsize=10, frameon=True)
     ax.grid(linestyle='--', linewidth=1)
-
-    # save plot
     verify_plot_file = f'{os.path.dirname(path_n_suffix)}/VERIFY_tests_{os.path.basename(path_n_suffix)}.png'
-    plt.savefig(verify_plot_file, dpi=300, bbox_inches='tight')
+    save_plot(verify_plot_file, dpi=300, bbox_inches='tight')
     plt.close()
+    path_reduced = '/'.join(verify_plot_file.replace('\\', '/').split('/')[-2:])
+    return f'\n   o  VERIFY plot saved in {path_reduced}'
 
-    path_reduced = '/'.join(f'{verify_plot_file}'.replace('\\','/').split('/')[-2:])
-    print_ver = f"\n   o  VERIFY plot saved in {path_reduced}"
-
-    return print_ver
 
 
 _PICKLED_PARAM_KEY = '__robert_pickled_param__'

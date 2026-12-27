@@ -56,7 +56,7 @@ def validation_importance(owner, data, model):
     y = np.asarray(data['y_train'])
     scoring = get_scoring_key(model['type'], model['error_type'])
     scorer = get_scorer(scoring)
-    cv = make_cv(y, model['type'], owner.args.kfold, random_state=owner.args.seed,
+    cv = make_cv(y, model['type'], owner.args.kfold, repeats=None, random_state=owner.args.seed,
                  context='PFI validation folds')
     values, baselines, weights = [], [], []
     for train, valid in cv.split(X, y):
@@ -161,6 +161,14 @@ def select_candidate(owner, base, proposed, data, proposed_data=None):
                     {'params': row['model']['params']} for row in candidates])
     path = args.destination / f'Raw_data/PFI/{base["model"]}_pfi_selection.json'
     path.write_text(json.dumps(audit, indent=2, allow_nan=False)+'\n', encoding='utf-8')
+    generation = chosen['model'].get('generation')
+    if generation:
+        generation = json.loads(generation) if isinstance(generation, str) else copy.deepcopy(generation)
+        generation['pfi'] = {key: audit[key] for key in (
+            'mode', 'importance', 'retune_budget', 'selected_origin')}
+        generation['pfi']['evaluations'] = len(candidates)
+        generation['pfi']['retuned_candidates'] = sum(row['origin'] == 'pruned_retuned' for row in candidates)
+        chosen['model']['generation'] = json.dumps(generation)
     args.log.write(f'   o {base["model"]} PFI: {len(candidates)} CV candidates compared; '
                    f'{chosen["origin"]}, {len(chosen["columns"])} descriptors retained.')
     # Keep the already evaluated model/data pair; selecting it needs no extra fits.

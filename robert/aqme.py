@@ -49,7 +49,9 @@ def require_aqme():
         raise RobertError(
             "The --aqme option requires a working AQME installation. Install AQME "
             "and all its descriptor-generation dependencies, including Open Babel "
-            "and xTB, in the active ROBERT environment, following the installation "
+            "and xTB, in the active ROBERT environment. AQME 2.1.0 requires Python "
+            "3.14, Open Babel 3.2.1, xTB 6.8.0, TBLITE 0.8.0 and tblite-python "
+            "0.8.0. Follow the installation "
             "instructions at https://aqme.readthedocs.io/en/latest/Quickstart/setup.html."
         ) from error
 
@@ -126,6 +128,7 @@ class aqme:
         csv_result = csv_df.copy()
         csv_result.index = pd.Index(names, name='code_name')
         descriptor_blocks = 0
+        commands = []
 
          # avoid running calcs with special signs (i.e. *)
         for name_csv_indiv in csv_df['code_name']:
@@ -162,6 +165,7 @@ class aqme:
                 python_executable = sys.executable or 'python'
                 cmd_qdescp = [python_executable,'-u', '-m', 'aqme', '--qdescp', '--input', f'{aqme_indv_name}.csv', '--program', 'xtb', '--csv_name', f'{aqme_indv_name}.csv', '--nprocs', f'{self.args.nprocs}', '--robert']
                 _ = self.run_aqme(cmd_qdescp, self.args.qdescp_keywords)
+                commands.append(list(cmd_qdescp))
 
                 descriptors = self.load_aqme_descriptors(csv_temp, output_path)
                 if smi_suffix is not None:
@@ -197,6 +201,22 @@ class aqme:
 
         # remove arguments from CSV inputs in AQME
         _ = filter_aqme_args(aqme_db)
+
+        from importlib.metadata import PackageNotFoundError, version
+        from robert._internal._provenance import record_feature_generation
+        aqme_version = getattr(sys.modules.get('aqme'), '__version__', None)
+        if not aqme_version:
+            try:
+                aqme_version = version('aqme')
+            except PackageNotFoundError:
+                aqme_version = 'not recorded'
+        record_feature_generation(
+            aqme_db, version=aqme_version, commands=commands,
+            workflow_command=['robert', *sys.argv[1:]] if getattr(self.args, 'command_line', False) else None,
+            options=dict(descriptor_level=self.args.descp_lvl, qdescp_keywords=self.args.qdescp_keywords,
+                         source_csv=Path(csv_target).name,
+                         smiles_columns=[col for col in csv_df if is_smiles_column(col)]),
+        )
         
         # delete AQME_indiv*.csv files
         for file in glob.glob('*QME_indiv*.csv'):
@@ -273,7 +293,8 @@ def filter_atom_prop(aqme_db, csv_df):
         if column == 'DBSTEP_Vbur':
             aqme_df = aqme_df.drop(column, axis=1)
         # remove lists of atomic properties (skip columns from AQME arguments)
-        elif aqme_df[column].dtype == object and column.lower() not in aqme_args:
+        elif (pd.api.types.is_object_dtype(aqme_df[column].dtype)
+              or pd.api.types.is_string_dtype(aqme_df[column].dtype)) and column.lower() not in aqme_args:
             # use the first non-missing value instead of row 0, since AQME can fail for the
             # first molecule specifically and leave a NaN there (not iterable, unlike a string)
             first_valid = aqme_df[column].dropna()
@@ -298,11 +319,11 @@ def filter_aqme_args(aqme_db):
 
 def move_aqme():
     '''
-    Move raw data from AQME-CSEARCH and -QDESCP runs into the AQME folder
+    Move raw data from AQME-CSEARCH, -CMIN and -QDESCP into the AQME folder.
     '''
     
     for file in glob.glob(f'*'):
-        if 'CSEARCH' in file or 'QDESCP' in file:
+        if any(stage in file for stage in ('CSEARCH', 'CMIN', 'QDESCP')):
             if os.path.exists(f'AQME/{file}'):
                 if os.path.isdir(f'AQME/{file}'):
                     shutil.rmtree(f'AQME/{file}')

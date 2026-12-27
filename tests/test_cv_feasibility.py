@@ -26,7 +26,7 @@ def test_incompatible_actual_pool_has_actionable_error(kind, y, folds):
 
 @pytest.mark.parametrize('kind,y', [('reg', range(4)), ('clas', [0, 0, 1, 1])])
 def test_small_feasible_pools_are_not_rejected_by_a_fixed_five_row_rule(kind, y):
-    assert len(list(make_cv(y, kind, 2).split(np.zeros((4, 1)), y))) == 2
+    assert len(list(make_cv(y, kind, 2, repeats=None).split(np.zeros((4, 1)), y))) == 2
 
 
 def test_feasibility_is_checked_after_the_internal_test_split():

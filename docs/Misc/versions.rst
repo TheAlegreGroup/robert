@@ -6,6 +6,11 @@ Versions
 
 Version 2.3.0 (changes since 2.2.3)
 
+- Made the y-mean/majority comparison an unscored baseline alongside MVL/Logistic,
+  avoiding an additional penalty for predictive weakness already reflected in RMSE/Q2.
+  A failed constant-baseline comparison now produces a severe warning. The flawed-model
+  penalty range is -6 to 0 for regression and -4 to 0 for classification.
+
 - Accelerated workflows with bounded parallel workers (up to four by default),
   cached CV evaluations, faster RFECV, and reused PDF-rendering resources.
 - Improved GENERATE with benchmark-informed RF/NN objectives, MVL descriptor

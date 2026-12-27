@@ -109,6 +109,7 @@ class curate:
                     self.args.smiles_column, self.args.time_column]
             ])
             self._curate_rfecv_applied = False
+            self._curate_selection = {}
             from robert._internal._curate_partition import partition, prepare_columns
             # Resolve replicates and freeze membership before fitted transforms.
             if 'Set' not in self.args.ignore:
@@ -148,7 +149,7 @@ class curate:
             else:
                 _ = self.save_curate(csv_df)
 
-            from robert._internal._provenance import record_curation
+            from robert._internal._provenance import record_curation, find_feature_generation
             from robert._version import ROBERT_VERSION
             record_curation(
                 self.args.destination, version=ROBERT_VERSION,
@@ -158,8 +159,12 @@ class curate:
                 options={**{key: getattr(self.args, key) for key in (
                     'categorical', 'auto_fill', 'corr_filter_x', 'corr_filter_y',
                     'rfecv_filter', 'thres_x', 'thres_y', 'mvl_curation',
-                    'kfold', 'repeat_kfolds', 'seed', 'split', 'test_set')},
+                    'kfold', 'repeat_kfolds', 'seed', 'split', 'test_set',
+                    'error_type', 'pfi_epochs', 'replicate_policy')},
+                    'partition_strategy': self._curate_partition_strategy,
                     'RFECV/PFI stage triggered': self._curate_rfecv_applied},
+                selection=self._curate_selection,
+                feature_generation=find_feature_generation(self.args.csv_name),
             )
 
         # create Pearson heatmap (use the general filtered dataframe)

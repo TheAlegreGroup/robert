@@ -89,6 +89,9 @@ def single_layer_control(owner, model_data, data, params, best_target):
     trial['params'] = adjusted
     control_target = float(utils.load_n_predict(owner, trial, training, BO_opt=True))
     selected = bool(control_target > best_target + 1e-12)
+    if isinstance(model_data.get('generation'), dict):
+        model_data['generation']['additional_control'] = dict(
+            method='regularized single-layer NN', params=adjusted, selected=selected)
     owner.args.log.write(f'   o NN regularized single-layer control: objective={control_target:.8g}; '
                          f'selected={selected}')
     path = Path(owner.args.destination) / 'Raw_data' / 'No_PFI' / 'NN_control.json'

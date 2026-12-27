@@ -26,6 +26,7 @@ def partition(owner, frame):
     if 'Set' not in args.ignore:
         args.ignore.append('Set')
     test = saved_test_points(frame)
+    supplied = test is not None
     if test is None:
         test = []
         fraction = args.test_set
@@ -43,6 +44,8 @@ def partition(owner, frame):
     result = frame.copy()
     result['Set'] = np.where(result.index.isin(test), 'Test', 'Training')
     training = result['Set'].eq('Training')
+    owner._curate_partition_strategy = ('USER_SET' if supplied else
+                                        args.split.upper() if test else 'NO_HOLDOUT')
     validate_cv(result.loc[training, args.y], args.type, args.kfold,
                 args.repeat_kfolds, context='CURATE CV pool after the test split')
     owner.args.log.write(f'\no  Persistent CURATE partition: {training.sum()} CV rows; '

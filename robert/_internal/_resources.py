@@ -16,8 +16,8 @@ def _affinity_count():
     try:
         return len(os.sched_getaffinity(0))
     except (AttributeError, OSError):
-        # psutil is an existing ROBERT dependency and also covers Windows on
-        # Python 3.12, where os.process_cpu_count is not yet available.
+        # psutil is an existing ROBERT dependency and also covers Windows,
+        # where os.sched_getaffinity is unavailable.
         try:
             import psutil
             return len(psutil.Process().cpu_affinity())

@@ -1,30 +1,30 @@
 """The first paired release must resolve both source packages in one transaction."""
 
-from contextlib import nullcontext
 from pathlib import Path
 import runpy
 import subprocess
-from urllib.error import HTTPError
-import urllib.request
+import shutil
 
 import pytest
 
 
-@pytest.mark.parametrize('source', ['released', 'unpublished', 'override'])
-def test_ci_installs_local_robert_and_checkml_together(monkeypatch, source):
-    root = Path(__file__).resolve().parents[1]
+@pytest.mark.parametrize('source', ['released', 'local', 'override'])
+def test_ci_installs_local_robert_and_checkml_together(monkeypatch, tmp_path, source):
+    repository = Path(__file__).resolve().parents[1]
+    root = tmp_path / 'robert'
+    (root / '.circleci').mkdir(parents=True)
+    (root / 'robert').mkdir()
+    shutil.copy2(repository / '.circleci/install_checkml.py', root / '.circleci/install_checkml.py')
+    shutil.copy2(repository / 'pyproject.toml', root / 'pyproject.toml')
+    shutil.copy2(repository / 'robert/_version.py', root / 'robert/_version.py')
     calls = []
     monkeypatch.delenv('ROBERT_CHECKML_SOURCE', raising=False)
     override = 'checkml @ git+https://github.com/TheAlegreGroup/checkml.git@reviewed-ref'
     if source == 'override':
         monkeypatch.setenv('ROBERT_CHECKML_SOURCE', override)
-
-    def index(url, **kwargs):
-        assert url == 'https://pypi.org/pypi/checkml/0.1/json'
-        if source == 'unpublished':
-            raise HTTPError(url, 404, 'not published', {}, None)
-        assert source != 'override'
-        return nullcontext()
+    if source == 'local':
+        (tmp_path / 'checkml-package').mkdir()
+        (tmp_path / 'checkml-package/pyproject.toml').write_text('[project]\nname="checkml"\n')
 
     def install(command, *, check):
         assert check
@@ -34,14 +34,13 @@ def test_ci_installs_local_robert_and_checkml_together(monkeypatch, source):
         else:
             calls.append((command, None))
 
-    monkeypatch.setattr(urllib.request, 'urlopen', index)
     monkeypatch.setattr(subprocess, 'run', install)
     runpy.run_path(str(root/'.circleci/install_checkml.py'))
     assert len(calls) == 2
     command, constraints = calls[0]
     assert f'{root}[optimization,desktop]' in command
-    expected = ('checkml>=0.1,<1' if source == 'released' else override if source == 'override'
-                else 'checkml @ git+https://github.com/TheAlegreGroup/checkml.git@split-checkml-package')
+    expected = ('checkml==1.0.0' if source == 'released' else override if source == 'override'
+                else str(tmp_path / 'checkml-package'))
     assert command[-1] == expected
     assert constraints == 'robert==2.4.0\n'
     assert calls[1][0][1:] == ['-m', 'pip', 'check']
