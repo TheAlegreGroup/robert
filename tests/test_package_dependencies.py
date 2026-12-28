@@ -66,3 +66,13 @@ cli()
 """
     process = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True)
     assert process.returncode == 0, process.stdout + process.stderr
+
+
+def test_python_module_cli_uses_the_cli_instead_of_the_public_api_function():
+    import subprocess
+    import sys
+
+    process = subprocess.run([sys.executable, '-m', 'robert', '--help'],
+                             capture_output=True, text=True, timeout=30)
+    assert process.returncode == 0, process.stdout + process.stderr
+    assert 'ROBERT' in process.stdout
