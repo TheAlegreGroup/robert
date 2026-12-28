@@ -11,6 +11,11 @@ from robert._internal._errors import RobertError
 from robert._internal.argument_parser import DEFAULT_CV_FOLDS, DEFAULT_CV_REPEATS
 
 
+def cv_repeat_seeds(repeats=DEFAULT_CV_REPEATS):
+    """Ordinary CV uses each repeat's index as its fold-shuffling seed."""
+    return tuple(range(repeats))
+
+
 def validate_cv(y, problem_type, folds, repeats=1, context='CV training pool'):
     """Reject infeasible partitions before fitting, using the actual pool labels."""
     if isinstance(folds, bool) or not isinstance(folds, Integral) or folds < 2:

@@ -28,9 +28,13 @@ from robert._internal._output import staged_output
 import os
 import time
 import copy
+import json
 import numpy as np
 from statistics import mode
 from sklearn.cluster import KMeans
+from robert._internal._randomization import (
+    RANDOMIZATION_SEEDS, RANDOMIZATION_LOG_PREFIX, evaluate_control,
+)
 from robert.utils import (load_variables,
     load_db_n_params,
     load_n_predict,
@@ -142,6 +146,7 @@ class verify:
         current_model = None
         model_time_start = None
         model_durations = {}
+        randomization_records = {}
         for (params_dir,suffix,suffix_title,model_name) in zip(params_dirs,suffixes,suffix_titles,model_names):
             if os.path.exists(params_dir):
 
@@ -202,6 +207,9 @@ class verify:
                 # calculate scores for the y-shuffle test
                 verify_results = self.yshuffle_test(verify_results,copy.deepcopy(Xy_data_pristine),model_data)
 
+                # Independently shuffled columns: an unscored random-descriptor baseline.
+                verify_results = self.xshuffle_test(verify_results, Xy_data_pristine, model_data)
+
                 # one-hot test (check that if a value isnt 0, the value assigned is 1)
                 verify_results = self.onehot_test(verify_results,copy.deepcopy(Xy_data_pristine),model_data)
 
@@ -217,6 +225,8 @@ class verify:
 
                 # analysis of results
                 results_print,verify_results,verify_metrics = self.analyze_tests(verify_results)
+                randomization_records.setdefault(model_name or 'best', {})[
+                    suffix_title.replace('_', ' ')] = verify_results['randomization_controls']
 
                 # Export the complete chart without a redundant in-image heading.
                 from robert._internal._presentation import figures_enabled
@@ -226,6 +236,10 @@ class verify:
 
                 # print and save results
                 _ = self.print_verify(results_print,verify_results,print_ver,model_data)
+
+        (self.args.destination / 'randomization_diagnostics.json').write_text(
+            json.dumps({'schema_version': 1, 'models': randomization_records}, indent=2, allow_nan=False),
+            encoding='utf-8')
 
         # --all_models: each model gets its own "Time VERIFY" line reflecting only the time
         # spent processing that model (not the cumulative time for every model), since each
@@ -269,17 +283,25 @@ class verify:
 
 
     def yshuffle_test(self,verify_results,Xy_data,model_data):
-        '''
-        Calculate the accuracy of the model when the y values are randomly shuffled in the validation set
-        For example, a y array of 1.3, 2.1, 4.0, 5.2 might become 2.1, 1.3, 5.2, 4.0.
-        '''
+        """Use the mean of five target permutations for the single existing penalty."""
+        return self.randomization_test(verify_results, Xy_data, model_data, 'y_shuffle')
 
-        Xy_yshuffle = Xy_data.copy()
-        Xy_yshuffle['y_train'] = Xy_yshuffle['y_train'].sample(frac=1,random_state=model_data['seed'],axis=0)
-        Xy_yshuffle = load_n_predict(self, model_data, Xy_yshuffle, BO_opt=False)
 
-        verify_results['y_shuffle'] = Xy_yshuffle[f'{verify_results["error_type"]}_train']
+    def xshuffle_test(self, verify_results, Xy_data, model_data):
+        """Five independent-column permutations; diagnostic comparison, no score penalty."""
+        return self.randomization_test(verify_results, Xy_data, model_data, 'x_shuffle')
 
+
+    def randomization_test(self, verify_results, Xy_data, model_data, kind):
+        measured = evaluate_control(self, Xy_data, model_data, kind)
+        verify_results[kind] = measured['mean']
+        verify_results[f'{kind}_sd'] = measured['sd']
+        verify_results[f'{kind}_values'] = measured['values']
+        controls = verify_results.setdefault('randomization_controls', {
+            'seeds': list(RANDOMIZATION_SEEDS), 'metric': verify_results['error_type'],
+            'cv_score': float(verify_results['CV_score']),
+        })
+        controls[kind] = {**measured, 'scored': kind == 'y_shuffle'}
         return verify_results
 
 
@@ -538,6 +560,8 @@ class verify:
         # Preserve the four diagnostic log rows for old readers. The first is
         # now an unscored baseline; only the remaining three are flawed tests.
         results_print[0] += ' Baseline comparison only (not scored).'
+        if 'y_shuffle_sd' in verify_results:
+            results_print[1] += f' Mean of 5 seeds; SD = {verify_results["y_shuffle_sd"]:.8g}.'
         constant_baseline = {
             'name': 'y-mean' if verify_results['error_type'] in ('rmse', 'mae', 'r2') else 'majority',
             'value': metrics[0], 'color': colors[0],
@@ -568,6 +592,29 @@ class verify:
 
         linear_baseline = {'name': base_name, 'value': verify_results.get('mvl', float('nan')),
                            'color': mvl_info[0], 'label': mvl_info[1], 'band': thres_mvl_baseline}
+        baselines = [constant_baseline, linear_baseline]
+        if 'x_shuffle' in verify_results:
+            value = verify_results['x_shuffle']
+            if not np.isfinite(value):
+                status, color = 'N/A', gray_color
+            elif verify_results['error_type'].lower() in ('rmse', 'mae'):
+                status, color = (('failed', red_color) if value <= verify_results['unclear_higher_thres'] else
+                                 ('unclear', yellow_color) if value <= verify_results['higher_thres'] else
+                                 ('passed', blue_color))
+            else:
+                status, color = (('failed', red_color) if value >= verify_results['unclear_lower_thres'] else
+                                 ('unclear', yellow_color) if value >= verify_results['lower_thres'] else
+                                 ('passed', blue_color))
+            verify_results['x_shuffle_status'] = status
+            sd = verify_results.get('x_shuffle_sd', 0.)
+            baselines.insert(1, {'name': 'X-shuffle', 'value': value, 'color': color,
+                                 'label': {'passed': 'pass', 'failed': 'fail'}.get(status, status), 'sd': sd})
+            verify_results['x_shuffle_print'] = (
+                f'\n         - X-shuffle baseline (not scored): {status.upper()}, '
+                f'{err} = {value:.8g}, SD = {sd:.8g} (5 seeds).')
+            controls = verify_results.get('randomization_controls', {})
+            if 'x_shuffle' in controls:
+                controls['x_shuffle']['status'] = status
         verify_metrics = {'test_names': test_names,
                           'colors': colors,
                           'metrics': metrics,
@@ -577,7 +624,9 @@ class verify:
                           'unclear_lower_thres': verify_results['unclear_lower_thres'],
                           # Always drawn as a separate, unscored bar (see plot_metrics()).
                           'baseline': linear_baseline,
-                          'baselines': [constant_baseline, linear_baseline],
+                          'baselines': baselines,
+                          'distributions': ({'y_shuffle': {'sd': verify_results['y_shuffle_sd']}}
+                                            if 'y_shuffle_sd' in verify_results else {}),
                           }
 
         return results_print,verify_results,verify_metrics
@@ -620,5 +669,9 @@ class verify:
                 print_ver += f"\n         - Sorted CV : Accuracy = {verify_results['acc_train_sorted_CV']}, F1 score = {verify_results['f1_train_sorted_CV']}, MCC = {verify_results['mcc_train_sorted_CV']}"
         # Keep after validation: REPORT reads the four diagnostic rows by position.
         print_ver += verify_results.get('mvl_print','')
+        print_ver += verify_results.get('x_shuffle_print', '')
+        if 'randomization_controls' in verify_results:
+            print_ver += '\n      - ' + RANDOMIZATION_LOG_PREFIX + json.dumps(
+                verify_results['randomization_controls'], allow_nan=False, separators=(',', ':'))
 
         self.args.log.write(print_ver)

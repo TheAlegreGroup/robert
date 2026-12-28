@@ -19,10 +19,7 @@ instructions on that page, then open the installed application. The installer
 prepares its runtime, so initial setup may require an internet connection and
 take a few minutes. Once installed, evaluations run locally.
 
-.. _easyrob-checkml-release: https://github.com/MiguelMartzFdez/easyROB/releases/tag/v.2.2.0
-
-.. Maintainer note: replace easyrob-checkml-release after the easyROB repository
-   migrates from MiguelMartzFdez to the TheAlegreGroup organization.
+.. _easyrob-checkml-release: https://github.com/TheAlegreGroup/easyROB/releases/tag/v.2.2.0
 
 .. list-table:: Choose the installer for your system
    :header-rows: 1

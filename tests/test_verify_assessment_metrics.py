@@ -82,6 +82,17 @@ def test_verify_assesses_saved_models_with_canonical_metrics(tmp_path, monkeypat
     # VERIFY must not change the stored optimization objective or data partitions.
     assert params_path.read_bytes() == original_params
     assert (folder / 'model_db.csv').read_bytes() == original_database
+    stored = json.loads((tmp_path / 'VERIFY/randomization_diagnostics.json').read_text(encoding='utf-8'))
+    controls = stored['models']['best']['custom']
+    assert controls['seeds'] == [0, 1, 2, 3, 4]
+    assert controls['metric'] == canonical.lower()
+    assert controls['cv_score'] == pytest.approx(expected)
+    for kind in ('x_shuffle', 'y_shuffle'):
+        measured = controls[kind]
+        assert len(measured['values']) == 5
+        assert measured['mean'] == pytest.approx(np.mean(measured['values']))
+        assert measured['sd'] == pytest.approx(np.std(measured['values'], ddof=1))
+        assert measured['scored'] == (kind == 'y_shuffle')
 
 
 def _legacy_log(problem_type, objective, suffix, cv_score=None, **overrides):

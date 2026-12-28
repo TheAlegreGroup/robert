@@ -220,8 +220,8 @@ there is a **ready-to-use program** available for:
 This version includes a complete preinstalled environment, allowing you to launch easyROB directly — no setup required.  
 It’s ideal for users who are not familiar with conda or command lines.
 
-- Project page: `easyROB Repository <https://github.com/MiguelMartzFdez/easyROB>`_
-- Downloads for each system: `Releases <https://github.com/MiguelMartzFdez/easyROB/releases>`_
+- Project page: `easyROB Repository <https://github.com/TheAlegreGroup/easyROB>`_
+- Downloads for each system: `Releases <https://github.com/TheAlegreGroup/easyROB/releases>`_
 
 .. warning::
 

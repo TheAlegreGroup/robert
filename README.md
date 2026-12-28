@@ -21,17 +21,13 @@ For a pip installation in an environment with Python 3.14 or later:
 python -m pip install "robert[full]"
 ```
 
-PDF reports include their renderer and fonts through pip on Linux, macOS and
-Windows; no separate Pango/GLib installation is needed. The environment file
-below also supplies AQME and its native chemistry dependencies.
-
-1. Download the [environment file](environment/env_robert.yaml) and execute: 
+Alternatively, download the [environment file](environment/env_robert.yaml) and execute:
 
 ```shell
 conda env create -f environment/env_robert.yaml
 ```
 
-* Inexperienced users should visit the *Users with no Python experience* section in [Read the Docs](https://robert.readthedocs.io).
+* Inexperienced users should visit the *Users with no Python experience* section in [Read the Docs](https://robert.readthedocs.io/en/latest/Install/note.html).
 
 ## Terminal commands and Python API
 
@@ -47,7 +43,6 @@ List of main developers and contact emails:
   - [ ] [Juan V. Alegre-Requena](https://orcid.org/0000-0002-0769-7168). Contact: [jv.alegre@csic.es](mailto:jv.alegre@csic.es)  
   - [ ] [David Dalmau Ginesta](https://orcid.org/0000-0002-2506-6546). Contact: [ddalmau@unizar.es](mailto:ddalmau@unizar.es)
   - [ ] [Miguel Martinez Fernandez](https://orcid.org/0009-0002-8538-7250). Contact [miguel.martinez@csic.es](mailto:miguel.martinez@csic.es)
-  - [ ] [Luis Giner Tendero](https://github.com/LlGinerT/). Contact [lginertendero@gmail.com](mailto:lginertendero@gmail.com)
 
 For suggestions and improvements of the code (greatly appreciated!), please reach out through the issues and pull requests options of Github.  
 

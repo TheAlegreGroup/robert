@@ -645,7 +645,7 @@ class WorkflowBridge(QObject):
         elif action == "openYouTube":
             window.open_external_url("https://www.youtube.com/@thealegregroup4964/videos")
         elif action == "openAlmos":
-            window.open_external_url("https://github.com/MiguelMartzFdez/almos")
+            window.open_external_url("https://github.com/TheAlegreGroup/almos")
         elif action == "openClassic":
             window.show_classic_panel(value)
         elif action == "openResult" and value in {"Report", "Predictions", "Images", "Interactive plots"}:

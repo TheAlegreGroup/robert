@@ -448,7 +448,7 @@ def extract_prediction_info(df: pd.DataFrame) -> dict:
 
 def evaluate_model_scenario(score: int | None, predictions_identical: bool | None) -> dict:
     """Evaluate the model scenario based on CheckML score and predictions."""
-    almos_link = "https://github.com/MiguelMartzFdez/almos"
+    almos_link = "https://github.com/TheAlegreGroup/almos"
     almos_html = f'<a href="{almos_link}">ALMOS</a>'
     result = {"state": "UNKNOWN", "messages": [], "recommendations": []}
 

@@ -35,7 +35,7 @@ Version 2.3.0 (changes since 2.2.3)
 - Moved implementation helpers into ``robert/_internal`` and developer utilities
   into ``robert/tools``, retaining compatibility with older imports and saved models.
 
-Version 2.2.2 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.2.2>`__]
+Version 2.2.2 [`PyPI <https://pypi.org/project/robert/2.2.2/>`__]
 
 - Added complete CheckML evaluations from Python/Jupyter with ``checkml(...)`` and
   from the command line with ``checkml --OPTIONS``. Running ``checkml`` without
@@ -51,14 +51,14 @@ Version 2.2.2 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.2.2
 - Corrected correlation-threshold logging and updated repository and badge links
   following the migration to TheAlegreGroup.
 
-Version 2.2.1 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.2.1>`__]
+Version 2.2.1
 
 - Fixed CURATE so RFECV/PFI descriptor selection can run when both correlation
   filters are disabled (``corr_filter_x=False`` and ``corr_filter_y=False``).
   Selection still requires ``rfecv_filter=True`` and more descriptors than
   one-third of the data points.
 
-Version 2.2.0 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.2.0>`__]
+Version 2.2.0 [`PyPI <https://pypi.org/project/robert/2.2.0/>`__]
 
 **Default models in classification**
 
@@ -362,7 +362,7 @@ that don't apply to classification**
   ``python_requires`` is now ``>=3.12,<3.14`` (only 3.12/3.13 are actually installable with
   the current pinned dependencies), and the classifiers/docs were updated to match
 
-Version 2.1.1 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.1.1>`__]
+Version 2.1.1 [`PyPI <https://pypi.org/project/robert/2.1.1/>`__]
 
 - Adding RMSE values for each fold to calculate t- and Wilconxon tests
 - Add code for BO function
@@ -415,7 +415,7 @@ Version 2.0.0 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/2.0.0
 - This version does not work with classification problems and the AQME and CHECKML modules were disabled until v2.0.1.
 - Updated ROBERT score, which is more robust towards small data problems
 
-Version 1.3.0 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.3.0>`__]
+Version 1.3.0
 
 - Fixing a bug in the KNN imputer (it was incorrectly placing values in the target variable)
 - Adding a new way of splitting data (stratified) to ensure that the validation points are taken throughout the range of the target values
@@ -530,11 +530,11 @@ Version 1.0.3 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.0.3
   --qdescp_keywords)
 - Fixed length of outlier names for long words
 
-Version 1.0.2 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.0.2>`__]
+Version 1.0.2 [`PyPI <https://pypi.org/project/robert/1.0.2/>`__]
 
 - Adding the REPORT module
 - Adding the ReadTheDocs documentation
 
-Version 1.0.0 [`url <https://github.com/TheAlegreGroup/robert/releases/tag/1.0.0>`__]
+Version 1.0.0 [`PyPI <https://pypi.org/project/robert/1.0.0/>`__]
 
 - First estable version of the program

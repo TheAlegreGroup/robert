@@ -45,12 +45,16 @@ source_suffix = {'.rst': 'restructuredtext', '.md': 'markdown'}
 # web app and earlier easyROB versions point to them).
 redirects = {
     'README': 'index.html',
-    'Tutorials/checkml_database': '../CheckML/checkml_database.html',
-    'Tutorials/checkml_evaluation': '../CheckML/checkml_evaluation.html',
-    **{f'Report/{page}': f'../CheckML/{page}.html' for page in (
+    'Tutorials/checkml_database': 'https://checkml.readthedocs.io/en/latest/CheckML/checkml_database.html',
+    'Tutorials/checkml_evaluation': 'https://checkml.readthedocs.io/en/latest/#use-checkml',
+    **{f'{folder}/{page}': (
+        'https://checkml.readthedocs.io/en/latest/#use-checkml'
+        if page == 'checkml_evaluation' else
+        f'https://checkml.readthedocs.io/en/latest/CheckML/{page}.html'
+    ) for folder in ('Report', 'CheckML') for page in (
         'score', 'checkml_database', 'checkml_evaluation', 'checkml_privacy',
         'repro', 'checkml_command_line', 'checkml_desktop', 'checkml_python',
-        'checkml_web',
+        'checkml_web', 'checkml_data_leakage', 'checkml_improve',
     )},
 }
 # Generate the redirects with Sphinx's built-in HTML templates, without an extra extension.
@@ -77,7 +81,9 @@ html_css_files = ['custom.css']
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
 # This pattern also affects html_static_path and html_extra_path.
-exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
+# The old CheckML sources remain available to source-based tools; their published
+# URLs redirect to the independently maintained CheckML documentation.
+exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store', 'CheckML/*.rst']
 
 # Disable  smartquotes which might transform '--' into a different character
 smartquotes = False

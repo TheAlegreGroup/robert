@@ -3,7 +3,7 @@
 .. note::
 
    CheckML is now an independent package. See the `CheckML documentation
-   <https://checkml.readthedocs.io/en/latest/CheckML/score.html>`_ for current instructions.
+   <https://checkml.readthedocs.io/en/latest/CheckML/overview.html>`_ for current instructions.
 
 .. _robert-score-start:
 

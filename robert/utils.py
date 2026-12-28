@@ -55,7 +55,7 @@ from sklearn.linear_model import LinearRegression, Ridge, LogisticRegression
 from sklearn.impute import KNNImputer
 from sklearn.base import clone
 from sklearn.model_selection import train_test_split, cross_val_score, StratifiedShuffleSplit
-from robert._internal._cv import make_cv, validate_cv
+from robert._internal._cv import cv_repeat_seeds, make_cv, validate_cv
 from robert._internal._csv import read_csv, csv_header, csv_delimiter
 from robert._internal._metrics import finite_metric
 from robert._internal._presentation import figures_enabled, validate_presentation
@@ -2743,12 +2743,13 @@ def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt,reuse=True):
     from robert._internal._cv_execution import run_repeat, worthwhile
     workers = worker_budget(Xy_data.get('_ml_workers', 1))
     repeats = int(model_data['repeat_kfolds'])
+    repeat_seeds = cv_repeat_seeds(repeats)
     if workers > 1 and repeats > 1 and worthwhile(loaded_model):
         input_keys = ('X_train_scaled', 'y_train', 'X_test_scaled', 'y_test',
                       'X_external', 'X_external_scaled')
         inputs = {key: Xy_data[key] for key in input_keys if key in Xy_data}
         jobs = [(loaded_model, model_data, inputs, repeat, BO_opt, retained_models is not None)
-                for repeat in range(repeats)]
+                for repeat in repeat_seeds]
         results = ordered_map(run_repeat, jobs, workers)
         for result, models in results:
             for destination, values in zip((y_global, y_pred_global, y_pred_global_test,
@@ -2758,7 +2759,7 @@ def repeated_kfold_cv(model_data,loaded_model,Xy_data,BO_opt,reuse=True):
             if retained_models is not None:
                 retained_models.extend(models)
     else:
-        for CV_repeat in range(repeats):
+        for CV_repeat in repeat_seeds:
             _,y_pred_global,y_pred_global_test,y_pred_global_external,y_pred_global_train_infold = kfold_cv(y_global,y_pred_global,
                                         y_pred_global_test,
                                         y_pred_global_external,
@@ -4911,7 +4912,7 @@ def pearson_map(self,csv_df_pearson,module,params_dir=None,suffix_title=None):
 
 
 def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_title=True,destination=None):
-    """Draw scored flawed tests separately from the unscored constant/linear baselines."""
+    """Separate scored tests and baselines; randomized controls show mean +/- SD."""
     importlib.reload(plt)
     sb.reset_defaults()
     sb.set(style="ticks")
@@ -4926,11 +4927,20 @@ def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_titl
     names = list(verify_metrics['test_names'])
     colors = list(verify_metrics['colors'])
     n_scored = len(values)
+    distributions = verify_metrics.get('distributions', {})
     lower_is_better = verify_results['error_type'].lower() in ('mae', 'rmse')
     pass_limit = verify_metrics['higher_thres' if lower_is_better else 'lower_thres']
     unclear_limit = verify_metrics['unclear_higher_thres' if lower_is_better else 'unclear_lower_thres']
     finite_values = [value for value in [*values, *[b['value'] for b in baselines], pass_limit, unclear_limit]
                      if np.isfinite(value)]
+    for name, value in zip(names, values):
+        sd = distributions.get(name, {}).get('sd')
+        if sd is not None and np.isfinite([value, sd]).all():
+            finite_values.extend((value - sd, value + sd))
+    for baseline in baselines:
+        sd = baseline.get('sd')
+        if sd is not None and np.isfinite([baseline['value'], sd]).all():
+            finite_values.extend((baseline['value'] - sd, baseline['value'] + sd))
     if np.isfinite(values[0]):
         for baseline in baselines:
             if baseline.get('band') is not None:
@@ -4938,15 +4948,17 @@ def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_titl
                 finite_values.extend((values[0] - band, values[0] + band))
     minimum, maximum = (min(finite_values), max(finite_values)) if finite_values else (0., 1.)
     spread = max(maximum - minimum, abs(maximum) * .2, .1)
-    ax.set_ylim((0., max(maximum * 1.25, .1)) if lower_is_better
+    ax.set_ylim((min(0., minimum - .08 * spread), max(maximum + .25 * spread, .1)) if lower_is_better
                 else (minimum - .18 * spread, maximum + .3 * spread))
     ax.yaxis.set_major_formatter(FormatStrFormatter('%.2f'))
     states = {'#1f77b4': 'pass', '#cd5c5c': 'fail', '#c5c57d': 'unclear', '#a9a9a9': 'N/A'}
     cv_score = values[0]
 
-    def annotate(position, value, label, color, floor=None):
+    def annotate(position, value, label, color, floor=None, sd=None):
         finite = np.isfinite(value)
         height = value if finite else 0.
+        if finite and sd is not None and np.isfinite(sd):
+            height += sd if height >= 0 else -sd
         if floor is not None and height >= 0:
             height = max(height, floor)
         above = height >= 0
@@ -4954,17 +4966,28 @@ def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_titl
                 label if finite else 'N/A', color=color, fontsize=11,
                 fontstyle='italic', ha='center', va='bottom' if above else 'top', linespacing=1.1)
 
+    def draw(position, value, color, sd=None):
+        if sd is not None and np.isfinite([value, sd]).all():
+            return ax.errorbar(position, value, yerr=sd, fmt='o', color=color, ecolor='gray',
+                               markerfacecolor=color, markeredgecolor='k', markeredgewidth=1,
+                               markersize=7, capsize=4, capthick=1.3, elinewidth=1.5, zorder=3)
+        ax.bar(position, value if np.isfinite(value) else 0., width=.55,
+               linewidth=1, edgecolor='k', color=color, zorder=2)
+        return None
+
+    uncertainty_handle = None
+
     for position, (value, name, color) in enumerate(zip(values, names, colors)):
         measured = value if color != '#a9a9a9' else float('nan')
-        ax.bar(position, measured if np.isfinite(measured) else 0., width=.55,
-               linewidth=1, edgecolor='k', color=color, zorder=2)
+        sd = distributions.get(name, {}).get('sd')
+        uncertainty_handle = draw(position, measured, color, sd) or uncertainty_handle
         if name != 'Model':
             label = states.get(color, 'N/A')
             if np.isfinite(value) and np.isfinite(cv_score) and cv_score != 0 and label != 'N/A':
                 difference = ((value / cv_score - 1) if lower_is_better else
                               (value - cv_score) / abs(cv_score)) * 100
                 label += f'\n{difference:+.0f}%'
-            annotate(position, measured, label, color)
+            annotate(position, measured, label, color, sd=sd)
 
     if baselines:
         ax.axvline(n_scored - .5, color='#7f7f7f', ls=':', linewidth=1.5, zorder=1)
@@ -4977,9 +5000,9 @@ def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_titl
                                 color='#7f7f7f', alpha=.18, linewidth=0, zorder=1)
                 ax.hlines(cv_score, position - .42, position + .42, colors='#7f7f7f', linewidth=1, zorder=1)
                 floor = cv_score + band
-            ax.bar(position, value if np.isfinite(value) else 0., width=.55,
-                   linewidth=1, edgecolor='k', color=baseline['color'], zorder=2)
-            annotate(position, value, baseline['label'], baseline['color'], floor)
+            sd = baseline.get('sd')
+            uncertainty_handle = draw(position, value, baseline['color'], sd) or uncertainty_handle
+            annotate(position, value, baseline['label'], baseline['color'], floor, sd)
             names.append(baseline['name'])
         ax.text((n_scored + len(names) - 1) / 2, 1.025, 'Baselines (not scored)',
                 transform=ax.get_xaxis_transform(), ha='center', fontsize=11)
@@ -4992,18 +5015,26 @@ def plot_metrics(model_data,suffix_title,verify_metrics,verify_results,show_titl
     if show_title:
         ax.text(.5, 1.115, f'VERIFY tests of {os.path.basename(path_n_suffix)}', ha='center',
                 fontsize=14, fontweight='bold', transform=ax.transAxes, gid='robert-plot-title')
-    # Thresholds and pass direction apply to the scored tests on the left.
+    # X-shuffle uses the same thresholds, although its comparison is unscored.
+    threshold_end = next((n_scored + index + .5 for index, baseline in enumerate(baselines)
+                          if baseline['name'] == 'X-shuffle'), n_scored - .5)
     for limit in (pass_limit, unclear_limit):
-        ax.hlines(limit, .5, n_scored - .5, color='black', ls='--', zorder=0)
+        ax.hlines(limit, .5, threshold_end, color='black', ls='--', zorder=0)
     if np.isfinite(pass_limit):
         direction = 1 if lower_is_better else -1
         ax.annotate('', xy=(.5, pass_limit + direction * .09 * spread), xytext=(.5, pass_limit),
                     arrowprops=dict(arrowstyle='-|>', color='black', lw=1.5))
     from matplotlib.lines import Line2D
     handles = [Line2D([0], [0], color='black', ls='--'), Line2D([0], [0], color='#7f7f7f', lw=5, alpha=.3)]
-    ax.legend(handles, [f'Scored-test limits: {pass_limit:.2g} (pass), {unclear_limit:.2g} (unclear)',
-                        'Linear baseline: model metric +/-15%'],
-              loc='upper center', bbox_to_anchor=(.5, -.17), fontsize=10, frameon=True)
+    labels = [f'Test limits: {pass_limit:.2g} (pass), {unclear_limit:.2g} (unclear)',
+              'Linear baseline: model metric +/-15%']
+    if uncertainty_handle is not None:
+        handles.append(uncertainty_handle)
+        labels.append('Mean ± SD (5 seeds)')
+    # Column-major layout: the existing two keys stay left; the short SD key sits right.
+    ax.legend(handles, labels, ncols=2 if uncertainty_handle is not None else 1,
+              columnspacing=1.1, loc='upper center', bbox_to_anchor=(.5, -.17),
+              fontsize=9 if uncertainty_handle is not None else 10, frameon=True)
     ax.grid(linestyle='--', linewidth=1)
     verify_plot_file = f'{os.path.dirname(path_n_suffix)}/VERIFY_tests_{os.path.basename(path_n_suffix)}.png'
     save_plot(verify_plot_file, dpi=300, bbox_inches='tight')

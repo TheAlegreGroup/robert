@@ -75,8 +75,9 @@ def _independent_verification(folder):
     result = {'cv': repeated(X, y)}
     constant = pool[saved.y].mode().iloc[0] if classification else y.mean()
     result['y_mean'] = metric(y, np.full(len(y), constant))
-    shuffled = pool[saved.y].sample(frac=1, random_state=int(saved.seed)).to_numpy()
-    result['y_shuffle'] = repeated(X, shuffled)
+    result['y_shuffle'] = np.mean([
+        repeated(X, np.random.default_rng(seed).permutation(y)) for seed in range(5)
+    ])
     binary = {column for column in columns if raw[column].nunique() == 2}
     result['binary'] = binary
     binarized = raw.ge(raw.median()).astype(int)

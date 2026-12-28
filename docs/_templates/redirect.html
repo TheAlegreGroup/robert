@@ -7,7 +7,10 @@
     <meta name="robots" content="noindex">
     <link rel="canonical" href="{{ redirect_target | e }}">
     <script>
-      window.location.replace({{ redirect_target | tojson }} + window.location.search + window.location.hash);
+      const target = new URL({{ redirect_target | tojson }}, window.location.href);
+      if (window.location.search) target.search = window.location.search;
+      if (window.location.hash && !target.hash) target.hash = window.location.hash;
+      window.location.replace(target.href);
     </script>
     <title>Page moved</title>
   </head>

@@ -8,7 +8,7 @@ import shutil
 import pytest
 
 
-@pytest.mark.parametrize('source', ['released', 'local', 'override'])
+@pytest.mark.parametrize('source', ['paired-source', 'local', 'override', 'released-override'])
 def test_ci_installs_local_robert_and_checkml_together(monkeypatch, tmp_path, source):
     repository = Path(__file__).resolve().parents[1]
     root = tmp_path / 'robert'
@@ -22,6 +22,8 @@ def test_ci_installs_local_robert_and_checkml_together(monkeypatch, tmp_path, so
     override = 'checkml @ git+https://github.com/TheAlegreGroup/checkml.git@reviewed-ref'
     if source == 'override':
         monkeypatch.setenv('ROBERT_CHECKML_SOURCE', override)
+    if source == 'released-override':
+        monkeypatch.setenv('ROBERT_CHECKML_SOURCE', 'checkml==1.0.0')
     if source == 'local':
         (tmp_path / 'checkml-package').mkdir()
         (tmp_path / 'checkml-package/pyproject.toml').write_text('[project]\nname="checkml"\n')
@@ -39,8 +41,9 @@ def test_ci_installs_local_robert_and_checkml_together(monkeypatch, tmp_path, so
     assert len(calls) == 2
     command, constraints = calls[0]
     assert f'{root}[optimization,desktop]' in command
-    expected = ('checkml==1.0.0' if source == 'released' else override if source == 'override'
-                else str(tmp_path / 'checkml-package'))
+    expected = ('checkml==1.0.0' if source == 'released-override' else override if source == 'override'
+                else str(tmp_path / 'checkml-package') if source == 'local' else
+                'checkml @ git+https://github.com/TheAlegreGroup/checkml.git@split-checkml-package')
     assert command[-1] == expected
     assert constraints == 'robert==2.4.0\n'
     assert calls[1][0][1:] == ['-m', 'pip', 'check']

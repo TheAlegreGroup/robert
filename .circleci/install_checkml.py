@@ -5,7 +5,6 @@ import runpy
 import subprocess
 import sys
 import tempfile
-import tomllib
 
 root = Path(__file__).resolve().parents[1]
 version = runpy.run_path(str(root/'robert/_version.py'))['ROBERT_VERSION']
@@ -15,9 +14,11 @@ if not source:
     if (local / 'pyproject.toml').is_file():
         source = str(local)
     else:
-        with (root / 'pyproject.toml').open('rb') as metadata:
-            dependencies = tomllib.load(metadata)['project']['dependencies']
-        source = next(item for item in dependencies if item.startswith('checkml=='))
+        # Temporary paired-release bootstrap: PyPI currently has only CheckML
+        # 0.1, which excludes Python 3.14. Keep release metadata unchanged and
+        # test the coordinated CheckML source until version 1.0.0 is published.
+        source = ('checkml @ git+https://github.com/TheAlegreGroup/checkml.git'
+                  '@split-checkml-package')
 with tempfile.TemporaryDirectory() as temporary:
     constraints = Path(temporary)/'backend.txt'
     constraints.write_text(f'robert=={version}\n', encoding='utf-8')
