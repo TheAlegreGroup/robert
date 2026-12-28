@@ -14,10 +14,10 @@ tables and targets.
 
 .. code-block:: python
 
-   from robert.api import RobertModel
+   from robert import robert
 
-   model = RobertModel(ml_workers=4, seed=17)
-   model.fit(X, y)
+   model = robert(csv_name="training.csv", names="Name", y="response",
+                  ml_workers=4, seed=17)
 
 GENERATE runs independent model searches in separate processes. Each search
 keeps its adaptive Bayesian optimization steps in order, followed by its PFI
@@ -56,7 +56,7 @@ your own data. More workers also require more memory.
 
 For standalone Python scripts calling module classes with parallel workers,
 put workflow calls inside ``if __name__ == '__main__':`` so spawned processes
-do not rerun your script. The CLI and ``RobertModel.fit`` manage their entry
+do not rerun your script. The CLI and ``robert(csv_name=...)`` manage their entry
 points internally.
 
 PDFs share fonts, parsed stylesheets and an image cache within each REPORT call.
@@ -151,18 +151,13 @@ Choose the outputs you need
       .. code-block:: python
 
          import pandas as pd
-         from robert import RobertModel
+         from robert import robert
 
-         training = pd.read_csv("data.csv")
-         X = training.drop(columns=["response"])
-         y = training["response"]
-         new_X = pd.read_csv("new_data.csv")
-
-         model = RobertModel(names="Name", workdir="robert_run", checkml=False,
+         model = robert(csv_name="data.csv", y="response", names="Name", workdir="robert_run", checkml=False,
                              output_mode="scores", ml_workers=2, seed=17)
-         model.fit(X, y)
-         predictions = model.predict(new_X)
-         new_X.assign(predicted_response=predictions).to_csv("predictions.csv", index=False)
+         predictions = model.predict(csv_test="new_data.csv")
+         new_data = pd.read_csv("new_data.csv")
+         new_data.assign(predicted_response=predictions).to_csv("predictions.csv", index=False)
 
       Here ``data.csv`` contains ``Name``, ``response``, and your predictor
       columns. ``new_data.csv`` contains the same predictors for new rows.
@@ -189,7 +184,7 @@ Choose the outputs you need
       feature-relevance warning cannot be assessed. Structured results mark
       ``explanations_assessed=False`` and list the unavailable diagnostic.
       This option requires scores mode, so a full PDF cannot silently omit
-      its explanation figures. ``RobertModel(checkml=True)`` requires full mode.
+      its explanation figures. ``robert(checkml=True, ...)`` requires full mode.
 
       To create a complete PDF later, rerun PREDICT in full mode and then
       CheckML; scores-mode output intentionally does not contain its pictures.

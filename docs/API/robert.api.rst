@@ -14,46 +14,51 @@ the target (``Target_values``), and the original predictor columns.
 
 .. code-block:: python
 
-   import pandas as pd
-   from robert import RobertModel
+   from robert import robert
 
-   training = pd.read_csv("Robert_example.csv")
-   X = training.drop(columns=["Target_values"])
-   y = training["Target_values"]
-
-   model = RobertModel(names="Name")
-   model.fit(X, y)
+   model = robert(
+       csv_name="Robert_example.csv", names="Name", y="Target_values",
+   )
 
    print(model.best_model_info())
    print("Selected descriptors:", model.selected_features_)
    print("Workflow outputs:", model.workdir_)
 
-``X`` contains the original predictors and identifier; ``y`` contains the known
-target for each corresponding row. ROBERT treats ``Name`` as metadata rather
-than a predictor. If your data have no identifier column, omit ``names``.
+Pass the CSV path and the names of its identifier/target columns in the same
+call, as in the ROBERT terminal workflow. Descriptor columns are inferred from
+the table; the identifier and target are metadata, not predictors. Additional
+ROBERT options such as ``model``, ``type``, ``seed`` and ``ml_workers`` are supplied
+in this same call. If no identifier column exists, omit ``names``.
 
 This is the standard workflow with no search or model overrides:
 **CURATE → GENERATE → VERIFY → PREDICT → CheckML**. The API defaults to
 ``checkml=True``, so it also generates PDF and editable Word methods reports.
-The installation's native PDF libraries are required.
+The pip installation includes the PDF renderer and report fonts.
 
 ``best_model_info()`` returns the selected model's settings and descriptors.
 ``model.workdir_`` points to the workflow logs, curated data, fitted model
 settings, prediction tables, figures, PDF reports and Word methods reports.
-By default this is a managed temporary folder; copy any files you want to keep
-before calling ``model.cleanup()`` or closing the session. For a permanent
-output folder, optionally use ``workdir="robert_run"`` when constructing the
-model. A successful fit replaces module outputs in that folder, so use a
-different folder for each run you want to retain.
+By default outputs are kept in the current working directory, matching the CLI.
+Set ``workdir="robert_run"`` (or ``destination="robert_run"``) in the same call to
+use another output folder. Each run replaces its module outputs, so use a separate
+folder for each run you want to retain. The input CSV is read without modification.
 
 Read the CheckML evaluation in Python
 -------------------------------------
 
-The same run returns CheckML's result objects through
-``model.checkml_results_``. Use them directly in another Python workflow without
+The full workflow automatically exposes a CheckML object as ``model.checkml_``.
+It contains the evaluation already performed for the selected model/filter;
+accessing it does not rerun CheckML. The complete model/variant mapping is also
+available through ``model.checkml_results_``. Use them directly in another Python workflow without
 rerunning the evaluation or reading numbers from the PDF:
 
 .. code-block:: python
+
+   import pandas as pd
+
+   evaluation = model.checkml_
+   print(evaluation.score_interpolation, evaluation.score_boundary)
+   print(evaluation.warnings)
 
    score_rows = []
    for model_name, variants in model.checkml_results_.items():
@@ -119,7 +124,7 @@ or run a later stage on outputs already produced by an earlier stage:
 
 These are file-based module APIs. They write their own stage folders and do not
 return a fitted ``RobertModel``. See :doc:`../Examples/modules/modules` for the
-required inputs and outputs of each stage. The ``RobertModel`` workflow above
+required inputs and outputs of each stage. The ``robert(csv_name=...)`` workflow above
 is the convenient choice when you also want predictions from a fitted model
 held in memory.
 
@@ -133,8 +138,9 @@ ROBERT applies its fitted encoding, descriptor selection and scaling for you:
 
 .. code-block:: python
 
+   predictions = model.predict(csv_test="Robert_example_test.csv")
+   # Reading the table here is only for formatting the exported results.
    new_data = pd.read_csv("Robert_example_test.csv")
-   predictions = model.predict(new_data)
    results = new_data.copy()
    results["predicted_target"] = predictions
    results.to_csv("my_predictions.csv", index=False)
@@ -144,12 +150,24 @@ Predictions preserve row order and reuse the fitted model without retraining.
 The identifier and target columns are optional at prediction time. Keep the
 original predictor columns even if ROBERT selected only some of them.
 
+To include new predictions during the full workflow, provide both files:
+
+.. code-block:: python
+
+   run = robert(
+       csv_name="Robert_example.csv", csv_test="Robert_example_test.csv",
+       names="Name", y="Target_values", workdir="training_and_predictions",
+   )
+
+``csv_name`` always identifies the training/evaluation table; ``csv_test`` always
+identifies new prediction rows. The target column may be absent from ``csv_test``.
+
 .. rubric:: Add uncertainty to a regression result
 
 .. code-block:: python
 
    predictions, sd_cv, half_width = model.predict(
-       new_data, return_uncertainty="both"
+       csv_test="Robert_example_test.csv", return_uncertainty="both"
    )
    results["predicted_target"] = predictions
    results["cv_standard_deviation"] = sd_cv
@@ -179,21 +197,18 @@ Use the same standard workflow, specifying only the identifier and target data:
 
 .. code-block:: python
 
-   classification_data = pd.read_csv("Robert_example_clas.csv")
-   X_class = classification_data.drop(columns=["Target_values"])
-   y_class = classification_data["Target_values"]
-
-   classifier = RobertModel(names="Name")
-   classifier.fit(X_class, y_class)
+   classifier = robert(
+       csv_name="Robert_example_clas.csv", names="Name", y="Target_values",
+   )
    print(classifier.best_model_info())
    print("Detected task:", classifier.problem_type_)
-   class_predictions = classifier.predict(X_class.iloc[:3])
+   class_predictions = classifier.predict(csv_test="Robert_example_clas.csv")
    print(class_predictions)
 
 Predictions use the original class labels, including text labels. Predicting
 training rows here illustrates the API call; assess predictive ability using
 the saved validation/test results. For a multiclass target, explicitly set
-``problem_type="clas"``. CheckML runs by default for classification too; read
+``type="clas"``. CheckML runs by default for classification too; read
 ``classifier.checkml_results_`` using the same loop shown above.
 
 4. Train a specific model
@@ -203,13 +218,13 @@ To train only MVL (linear regression) and use the model without PFI filtering:
 
 .. code-block:: python
 
-   linear_model = RobertModel(
-       names="Name", model=["MVL"], filter_mode="no_pfi", pfi_filter=False,
+   linear_model = robert(
+       csv_name="Robert_example.csv", names="Name", y="Target_values",
+       model="MVL", filter_mode="no_pfi", pfi_filter=False,
    )
-   linear_model.fit(X, y)
    print(linear_model.best_model_info())
 
-``model=["MVL"]`` restricts the model family, ``pfi_filter=False`` disables the
+``model="MVL"`` restricts the model family, ``pfi_filter=False`` disables the
 PFI selection stage, and ``filter_mode="no_pfi"`` selects the unfiltered winning
 model for API predictions. CURATE's normal descriptor filters still apply.
 CheckML remains enabled by default, with results in

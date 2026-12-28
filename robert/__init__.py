@@ -5,12 +5,11 @@ _install_import_aliases()
 del _install_import_aliases
 configure_environment()
 
-__all__ = ("RobertModel",)
+__all__ = ("robert", "RobertRun")
 
 
 def __getattr__(name: str):
-    if name == "RobertModel":
-        from robert.api import RobertModel
-
-        return RobertModel
+    if name in {"robert", "RobertRun", "RobertModel"}:
+        from robert import api
+        return getattr(api, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

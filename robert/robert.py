@@ -174,3 +174,16 @@ def set_aqme_args(args):
 
 if __name__ == "__main__":
     main()
+
+
+# Python's child-module import sets robert.robert on the parent package. Keep
+# that name callable even when a client imported the CLI module first.
+if __name__ != '__main__':
+    import types as _types
+
+    class _CallableCLI(_types.ModuleType):
+        def __call__(self, *args, **kwargs):
+            from robert.api import robert as run_csv_workflow
+            return run_csv_workflow(*args, **kwargs)
+
+    sys.modules[__name__].__class__ = _CallableCLI

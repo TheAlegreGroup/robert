@@ -339,7 +339,8 @@ o How to evaluate an existing model with CheckML?
 o Python API (scripts and Jupyter notebooks):
 --------------------------------------------
 
-* Train/select models: from robert import RobertModel; use model.fit(X, y).
+* Train/select models: from robert import robert; run = robert(csv_name="training.csv", names="Name", y="Target_values").
+* Predict new rows: run.predict(csv_test="new_data.csv"). The full run exposes its CheckML object as run.checkml_.
 * Evaluate a supplied model: from checkml import checkml; use checkml(csv_name="data.csv", names="Name", y="Target_values").
 * Use Python keyword arguments in the API; use --options only in terminal commands.
 * API guide: https://robert.readthedocs.io/en/latest/API/robert.api.html

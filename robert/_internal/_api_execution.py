@@ -20,7 +20,7 @@ def run_discovery(workdir, train_path, target, names, options, checkml):
         request = Path(directory) / 'request.json'
         result = Path(directory) / 'result.joblib'
         error_file = Path(directory) / 'error.json'
-        config = dict(options=options, csv_name=Path(train_path).name, y=target, names=names, checkml=checkml)
+        config = dict(options=options, csv_name=str(Path(train_path).resolve()), y=target, names=names, checkml=checkml)
         request.write_text(serialize(config), encoding='utf-8')
         environment = dict(os.environ)
         environment['PYTHONPATH'] = os.pathsep.join(filter(None, [str(Path(__file__).resolve().parents[2]),
