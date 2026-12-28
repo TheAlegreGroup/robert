@@ -284,11 +284,18 @@ def command_line_args(exe_type,sys_args):
             available_args.append(f"{arg}=")
 
     try:
-        for token in sys.argv[1:]:
+        tokens = iter(sys.argv[1:])
+        for token in tokens:
+            if token == '--':
+                break
             if token.startswith('--') and token != '--':
                 option = token[2:].split('=', 1)[0]
                 if option not in var_dict and option != 'help':
                     raise getopt.GetoptError(f'option --{option} not recognized')
+                if '=' not in token and option not in bool_args and option != 'help':
+                    # A required value can itself start with '--', as with
+                    # quoted AQME keywords. Validate options, not their values.
+                    next(tokens, None)
         opts, remaining = getopt.getopt(sys.argv[1:], "h", available_args)
         if remaining:
             raise getopt.GetoptError(f'Unexpected argument(s): {" ".join(remaining)}')

@@ -33,11 +33,14 @@ def randomized_data(data, kind, seed):
         for key in ('X_train', 'X_train_scaled'):
             if key not in data:
                 continue
-            original = np.asarray(data[key])
-            for column, order in enumerate(orders):
-                if hasattr(result[key], 'iloc'):
-                    result[key].iloc[:, column] = original[order, column]
-                else:
+            if hasattr(result[key], 'iloc'):
+                for column, order in enumerate(orders):
+                    # Preserve each column's dtype instead of forming a mixed
+                    # object array, which Pandas 3 rejects for numeric columns.
+                    result[key].isetitem(column, data[key].iloc[order, column].array.copy())
+            else:
+                original = np.asarray(data[key])
+                for column, order in enumerate(orders):
                     result[key][:, column] = original[order, column]
     else:
         raise ValueError(f'Unknown randomization control: {kind}')
