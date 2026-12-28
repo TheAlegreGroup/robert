@@ -2447,7 +2447,7 @@ def test_checkml_tab_custom_sklearn_model_and_user_split(easyrob_window, qtbot, 
         assert "- Training points: 22" in predict_content
         assert "- Test points: 15" in predict_content
 
-        assert (work_dir / "CheckML_report_No_PFI.pdf").is_file()
+        assert (work_dir / "CheckML_report.pdf").is_file()
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
 
