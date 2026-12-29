@@ -304,7 +304,9 @@ def test_AQME(test_job, aqme_workspace):
         assert os.path.exists(f"{path_aqme}/CSEARCH")
         assert os.path.exists(f"{path_aqme}/QDESCP")
         assert len(glob.glob(f"{path_aqme}/*.csv")) == 0
-        assert len(glob.glob(f"{path_aqme}/*.dat")) == 3
+        assert {Path(path).name for path in glob.glob(f"{path_aqme}/*.dat")} == {
+            "AQME_data.dat", "CSEARCH_data.dat", "CMIN_data.dat", "QDESCP_data.dat",
+        }
 
     if test_job == "2smiles_columns":
         assert os.path.exists(
