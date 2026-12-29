@@ -258,6 +258,11 @@ Users can choose between different modes for data splitting using the "split" op
 
 20% of the data (with a minimum of 4 points) is used as a test set before hyperoptimization. With the default split, this ensures an even distribution of test points across the range of y values (regression) or across the classes (classification), facilitating a balanced evaluation of the predictions.
 
+EVEN uses a fixed internal quantile-binning rule. It preserves the established
+handling of tied targets, extreme values, representative rows and seeded filling
+when fewer bins are available. Frozen tests check the exact selected row IDs so
+changes in pandas' quantile routines cannot silently redefine this split.
+
 Regression optimizes RMSE by default. Its objective averages repeated-CV error
 and the worse of the lowest/highest target folds in sorted CV. This regression
 procedure is unchanged. ``error_type`` also supports MAE and R2 for regression.

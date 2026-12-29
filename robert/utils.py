@@ -1987,16 +1987,18 @@ def test_select(self,X_scaled,csv_y,csv_df=None):
                 test_points = csv_y_capped.index[test_idx].tolist()
 
     elif self.args.split.upper() == 'EVEN':
+        from robert._internal._even_split import even_quantile_bins
+
         # Remove the max and min values so they don't end up in the training set
         csv_y_capped = csv_y.drop([csv_y.idxmin(), csv_y.idxmax()])
         # Calculate the number of bins based on the number of points
-        y_binned = pd.qcut(csv_y_capped, q=selected_size, labels=False, duplicates='drop')
+        y_binned = even_quantile_bins(csv_y_capped, selected_size)
 
         # Adjust bin count if any bin has fewer than two elements (happens in imbalanced data, see comment below)
         temp_size = selected_size
         while y_binned.value_counts().min() < 2 and temp_size > 2:
             temp_size -= 1
-            y_binned = pd.qcut(csv_y_capped, q=temp_size, labels=False, duplicates='drop')
+            y_binned = even_quantile_bins(csv_y_capped, temp_size)
 
         # Determine central validation points for each bin
         test_points = []
@@ -2008,7 +2010,7 @@ def test_select(self,X_scaled,csv_y,csv_df=None):
         # in umbalanced databases, the points cannot be selected entirely even (i.e., if a database
         # contains 10 points in th 0-10 range, and 1000 points in the 10-90 range, choosing 100
         # points might cause that all the 10 points in the 0-10 range are selected as test)
-        # For this issue, the points discarded in pd.qcut() are selected randomly to complete the target
+        # For this issue, the points discarded during binning are selected randomly to complete the target
         # amount of points in the test set
         random_seed = self.args.seed
         while len(test_points) < selected_size:
