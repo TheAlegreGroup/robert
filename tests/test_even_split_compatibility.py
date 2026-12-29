@@ -111,3 +111,29 @@ def test_numeric_dtypes_retain_pinned_quantile_labels(dtype):
                 even_quantile_bins(y, count)
         else:
             pd.testing.assert_series_equal(even_quantile_bins(y, count), pd.qcut(y, q=count, labels=False, duplicates='drop'))
+
+
+@pytest.mark.parametrize('count', [0, -2, 1.5, '4', True, np.bool_(False)])
+def test_invalid_bin_counts_are_rejected(count):
+    y = pd.Series([1., 2., 3., 4.])
+    with pytest.raises(ValueError, match='positive integer'):
+        even_quantile_bins(y, count)
+
+
+def test_nonnumeric_targets_are_rejected():
+    y = pd.Series(['low', 'middle', 'high'], dtype=object)
+    with pytest.raises(TypeError, match='numeric target values'):
+        even_quantile_bins(y, 2)
+
+
+@pytest.mark.parametrize('dtype', ['float64', 'Float64'])
+@pytest.mark.parametrize('values', [[], [np.nan] * 6], ids=['empty', 'all_missing'])
+@pytest.mark.parametrize('count', [1, 2, 7])
+def test_absent_targets_never_receive_a_bin(values, dtype, count):
+    index = pd.Index([5 + i*2 for i in range(len(values))], name='source_row')
+    y = pd.Series(values, dtype=dtype, index=index, name='target')
+    before = y.copy(deep=True)
+    expected = pd.Series(np.nan, index=index, dtype='float64', name='target') if values else pd.Series(
+        [], index=index, dtype='int64', name='target')
+    pd.testing.assert_series_equal(even_quantile_bins(y, count), expected)
+    pd.testing.assert_series_equal(y, before)
