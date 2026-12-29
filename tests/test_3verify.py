@@ -118,8 +118,12 @@ def _assert_verification(lines, reference, classification):
             assert f'{label}: N/A' in line
             if label == 'onehot':
                 if reference['binary']:
-                    reported = set(line.rsplit('(', 1)[1].rstrip(')\n').split(', '))
-                    assert reported == reference['binary']
+                    reported = line.rsplit('(', 1)[1].rstrip(')\n').split(', ')
+                    truncated = reported[-1] == '...'
+                    displayed = set(reported[:-1] if truncated else reported)
+                    assert displayed <= reference['binary']
+                    assert len(displayed) == min(3, len(reference['binary']))
+                    assert truncated == (len(reference['binary']) > 3)
                 else:
                     assert 'all descriptors collapse to a constant' in line
             else:
@@ -210,8 +214,8 @@ def test_VERIFY(test_job):
         ):  # focus on the PFI since there is an unclear test
             start_reading = True
         if start_reading:
-            if ("Results of flawed models and sorted cross-validation:" in line
-                    or (test_job == "clas" and "Results of flawed models and leverage validation:" in line)):
+            if ("Results of flawed models, unscored baselines and sorted cross-validation:" in line
+                    or (test_job == "clas" and "Results of flawed models, unscored baselines and leverage validation:" in line)):
                 results_line = True
                 reference = _independent_verification(Path(path_main) / 'GENERATE/Best_model/PFI')
                 _assert_verification(outlines[i+1:i+7], reference, test_job == 'clas')

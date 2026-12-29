@@ -219,10 +219,10 @@ def test_dat_parser_separates_pfi_baselines_and_retains_boundary_scores(legacy_c
         assert scores[f'full_cv_diff_{metric}_No PFI'] == pytest.approx(expected)
     assert scores['full_cv_diff_cv_PFI'] == pytest.approx(42.5)
     callout = unescape(report.section_a_callouts(scores, 'No PFI'))
-    assert 'Pass</strong> · Interpolation: 15.0%' in callout
-    assert 'Unclear</strong> · Extrapol. high y values: 30.0%' in callout
-    assert 'Warning</strong> · Extrapol. low y values: 40.0%' in callout
-    assert 'Pass</strong> · Extrapol. descriptor-space: 10.0%' in callout
+    assert 'Pass</strong> · Interpolation (1-6): 15.0%' in callout
+    assert 'Unclear</strong> · Extrapolation to higher y values (1): 30.0%' in callout
+    assert 'Warning</strong> · Extrapolation to lower y values (2): 40.0%' in callout
+    assert 'Pass</strong> · Descriptor-space extrapolation (3): 10.0%' in callout
     assert 'CV RMSE difference vs. full-data CV' in callout
 
 
@@ -382,7 +382,7 @@ def test_classification_parser_and_callout_use_mcc(mcc, baseline, expected, stat
     assert scores['full_cv_diff_cv_No PFI'] == pytest.approx(expected)
     html = unescape(report.section_a_callouts(scores, 'No PFI', 'clas'))
     assert 'MCC difference vs. full-data CV' in html
-    assert f'{status}</strong> · Interpolation:' in html
+    assert f'{status}</strong> · Interpolation (1-6):' in html
     assert ('unbounded' if math.isinf(expected) else f'{expected:.1f}%') in html
     assert 'scaled RMSE' not in html
     assert 'High y values' not in html and 'Applicab. domain' not in html

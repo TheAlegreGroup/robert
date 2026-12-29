@@ -46,6 +46,7 @@ commands:
               libfontconfig1 \
               libfreetype6 \
               libharfbuzz0b \
+              libharfbuzz-subset0 \
               libpango-1.0-0 \
               libpangocairo-1.0-0 \
               libcairo2 \
@@ -134,7 +135,8 @@ commands:
             # ------------------------------------------------------------------
             # Test tooling
             # ------------------------------------------------------------------
-            pip install pytest 'pytest-cov>=7' pytest-qt
+            # The optional version-comparison utility still renders with WeasyPrint.
+            pip install pytest 'pytest-cov>=7' pytest-qt 'weasyprint==70.0'
 
   run_ci_bin:
     parameters:

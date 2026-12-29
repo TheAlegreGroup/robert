@@ -113,7 +113,7 @@ def metadata_holdout(frame, options, size):
         candidates = [np.flatnonzero(np.asarray(ordered >= cutoff)) for cutoff in unique[1:]]
     else:
         groups = scaffold_groups(values) if mode == 'scaffold' else values.astype(str).tolist()
-        codes, unique = pd.factorize(groups, sort=True)
+        codes, unique = pd.factorize(pd.Index(groups), sort=True)
         order = np.random.default_rng(options.seed).permutation(len(unique))
         candidates = []
         for count in range(1, len(unique)):
