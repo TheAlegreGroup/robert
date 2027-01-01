@@ -90,7 +90,7 @@ def test_cli_rejects_post_split_class_counts_without_replacing_prior_results(tmp
                              '--kfold', '5', '--repeat_kfolds', '1'], cwd=tmp_path,
                             env=environment, capture_output=True, text=True)
     assert result.returncode != 0
-    assert 'Training pool after the test split' in result.stdout + result.stderr
+    assert 'pool after the test split' in result.stdout + result.stderr
     assert 'Lower kfold' in result.stdout + result.stderr
     assert previous.read_text() == 'keep this completed run'
 

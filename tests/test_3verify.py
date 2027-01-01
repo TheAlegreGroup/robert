@@ -93,9 +93,16 @@ def _independent_verification(folder):
         result['pool_size'] = len(y)
     else:
         # Reporting assesses boundary CV across all rows; optimization uses only CV rows.
-        ordered = pd.concat([pool, database.loc[database.Set.eq('Test')]])
+        # Boundary geometry uses the full internal dataset, independently of
+        # the primary holdout's membership, scaling and tie order.
+        ordered = database.sort_values(
+            [saved.names, saved.y, *columns], kind='stable',
+            key=lambda values: values.astype(str) if values.name == saved.names else values)
         order = np.argsort(ordered[saved.y].to_numpy(), kind='stable')
-        all_X = scaler.transform(ordered[columns])[order]
+        # Match the canonical row-major numerical layout before scaling; tiny
+        # summation-order differences can change nonlinear optimizer stopping.
+        full_matrix = np.ascontiguousarray(ordered[columns].to_numpy(dtype=float))
+        all_X = StandardScaler().fit_transform(full_matrix)[order]
         all_y = ordered[saved.y].to_numpy()[order]
         values = []
         for fit, hold in KFold(n_splits=int(saved.kfold), shuffle=False).split(all_X):

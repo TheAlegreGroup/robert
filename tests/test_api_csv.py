@@ -29,6 +29,7 @@ def csv_run(tmp_path, monkeypatch):
                     checkml_results=results, retained_models={})
 
     def retain(self, workdir, encoder, retained):
+        self.filter_mode_ = self.filter_mode
         self.problem_type_ = 'reg'
         self.model_data_ = {'model': 'MVL'}
         self.y_col_ = 'target'

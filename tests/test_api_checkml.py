@@ -61,7 +61,8 @@ def test_fit_routes_checkml_separately_and_exposes_its_results(tmp_path, monkeyp
                     checkml_results=results, retained_models={})
 
     monkeypatch.setattr(api, '_run_discovery', discover)
-    monkeypatch.setattr(model, '_retain_fitted_model', lambda *args: None)
+    monkeypatch.setattr(model, '_retain_fitted_model',
+                        lambda *args: setattr(model, 'filter_mode_', model.filter_mode))
     monkeypatch.setattr(model, '_fit_cv_models', lambda: None)
     model.fit(pd.DataFrame({'x': [1., 2., 3.]}), np.array([2., 4., 6.]))
     assert model.is_fitted_

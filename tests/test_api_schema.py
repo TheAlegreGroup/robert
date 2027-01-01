@@ -25,7 +25,10 @@ def fitted_array(tmp_path_factory):
     y = 5*X[:, 10] + 2*X[:, 2]
     model = RobertModel(
         workdir=tmp_path_factory.mktemp('array'), model=['MVL'], auto_type=False,
-        corr_filter_x=False, rfecv_filter=False, pfi_max=2, kfold=3, repeat_kfolds=2,
+        # Keep the full No PFI pool so this schema/order check exercises a
+        # two-feature strict reduction independently of MVL subset search.
+        corr_filter_x=False, rfecv_filter=False, mvl_search=False, pfi_max=2,
+        kfold=3, repeat_kfolds=2,
         checkml=False, output_mode='scores', ml_workers=1,
     ).fit(X, y)
     return model, X, y
