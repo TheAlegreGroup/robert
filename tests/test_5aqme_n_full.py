@@ -424,7 +424,7 @@ def test_AQME(test_job, aqme_workspace):
                 pred_test_ability.append(line)
             if "4. Train vs validation gap</a>" in line:
                 train_val_gap_models.append(line)
-            if "5. CV vs test consistency</a>" in line:
+            if "5. CV vs. test gap</a>" in line:
                 cv_vs_test_models.append(line)
             if "6. Prediction stability</a>" in line:
                 cv_sd_models.append(line)
@@ -495,7 +495,7 @@ def test_AQME(test_job, aqme_workspace):
             # advanced analysis, train vs validation gap, item 4
             assert "2.0 / 2" in train_val_gap_models[0]
             assert 'aria-label="2.0 out of 2"' in train_val_gap_models[0]
-            # advanced analysis, CV vs test consistency, item 5
+            # advanced analysis, CV vs. test gap, item 5
             assert "2.0 / 2" in cv_vs_test_models[0]
             assert 'aria-label="2.0 out of 2"' in cv_vs_test_models[0]
             # advanced analysis, prediction stability, item 6
@@ -551,7 +551,7 @@ def test_AQME(test_job, aqme_workspace):
             # homogenizes with regression, which already had this item)
             assert "2.0 / 2" in train_val_gap_models[0]
             assert 'aria-label="2.0 out of 2"' in train_val_gap_models[0]
-            # advanced analysis, CV vs test consistency, item 5
+            # advanced analysis, CV vs. test gap, item 5
             assert "2.0 / 2" in cv_vs_test_models[0]
             assert 'aria-label="2.0 out of 2"' in cv_vs_test_models[0]
             assert "1.3 / 2" in cv_sd_models[0]

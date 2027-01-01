@@ -277,7 +277,7 @@ CheckML score
              Tests marked N/A remain unscored.
            - Inspect class-specific predictions and the confusion matrices. Check whether
              the model only predicts the majority class, and improve predictive ability before
-             interpreting consistency or stability scores as evidence of model quality.
+             interpreting gap or stability scores as evidence of model quality.
          * - No meaningful improvement over the constant baseline (Section B.1)
            - Regression and classification
            - **Severe.** The unscored y-mean/majority comparison is FAILED. In regression,
@@ -299,7 +299,7 @@ CheckML score
              duplicates. Select parameters within CV and repeat the standardized evaluation.
          * - Inconsistent results between CV and test (Section B.5)
            - Regression and classification
-           - **Severe.** The CV/test consistency score is 0/2. Regression
+           - **Severe.** The CV vs. test gap score is 0/2. Regression
              test error is much larger than CV error, or classification CV and test MCC differ substantially.
              The CV result may not represent performance on held-out data.
            - Compare coverage and errors across the CV and test pools. Check data consistency and leakage,
@@ -820,8 +820,13 @@ CheckML score
                   * **Section 4. Train vs validation gap:** in regression, compares out-of-fold validation RMSE with
                     in-fold training RMSE, averaged across CV folds and repeats. In classification, it compares the
                     training MCC with the out-of-fold CV MCC.
-                  * **Section 5. CV vs test consistency:** in regression, compares test-set scaled RMSE with CV scaled
+                  * **Section 5. CV vs. test gap:** in regression, compares test-set scaled RMSE with CV scaled
                     RMSE. In classification, it compares test MCC with CV MCC.
+
+                  For regression, the ratio is test scaled RMSE divided by CV scaled RMSE.
+                  A smaller test scaled RMSE is not penalized; the component detects higher
+                  test error rather than symmetric disagreement. Classification uses the
+                  absolute MCC difference.
 
                   For regression, each comparison uses its ratio on the same 0-2 scale:
 

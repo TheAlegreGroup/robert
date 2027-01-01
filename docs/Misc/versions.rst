@@ -6,6 +6,10 @@ Versions
 
 Unreleased
 
+- Renamed the CheckML component to "CV vs. test gap" across reports and documentation.
+  Scoring is unchanged: regression penalizes higher test scaled RMSE, rather than
+  symmetric disagreement; classification uses the absolute MCC difference.
+
 - Made regression boundary holdouts and CV folds independent of primary split
   membership and input row order, including tied targets. Stabilized classical
   leverage using a direct descriptor-matrix SVD and documented its generalized
@@ -157,8 +161,8 @@ revised for ROBERT's typical (small) dataset sizes.*
   against that same fold's own in-fold training RMSE (scaled RMSE (test) <= 1.25x train:
   +2, <= 1.5x: +1), to catch a model that fits its own training folds much better than it
   generalizes to their held-out validation fold - a form of overfitting that a validation-only
-  metric can miss. The existing "CV vs test" comparison (now item 5) was retitled "CV vs
-  test consistency" to disambiguate it from this new item, since both compare two error
+  metric can miss. The existing "CV vs test" comparison (now item 5, "CV vs. test gap")
+  is separate from this new item, since both compare two error
   values but on different axes (fold-internal train/validation vs. overall CV/test)
 
 **Interpolation item 6 redesigned into three stability facets**
