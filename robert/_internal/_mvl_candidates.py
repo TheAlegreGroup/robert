@@ -64,6 +64,12 @@ def save_pfi(owner, data, base, proposed):
             model[f'combined_{metric}'] = -cached['loss'] if metric == 'r2' else cached['loss']
         else:
             model = evaluate(owner, model, subset_data(selected_data, model['X_descriptors']))
+    from robert._internal._pfi_search import reduced_subset
+    if not reduced_subset(model['X_descriptors'], base['X_descriptors']):
+        # Preserve the original reduced proposal when full-pool ranking leaves the native support.
+        model = copy.deepcopy(proposed)
+    if not reduced_subset(model['X_descriptors'], base['X_descriptors']):
+        return
     payload['candidates'] = [row for row in payload['candidates'] if row['role'] != 'pfi']
     payload['candidates'].append(dict(role='pfi', variant='PFI', model=model))
     _write(path, payload)
@@ -194,6 +200,11 @@ def assess(owner):
             raise ValueError('Invalid screening candidate model.')
         if (family, variant) not in references or (variant == 'PFI' and not owner.args.pfi_filter):
             continue
+        if variant == 'PFI':
+            from robert._internal._pfi_search import reduced_subset
+            base = references.get((family, 'No_PFI'))
+            if base is None or not reduced_subset(model['X_descriptors'], base['X_descriptors']):
+                continue
         if family == 'MVL' and not enabled(owner.args):
             continue
         if family == 'NN' and not getattr(owner.args, 'nn_control', True):

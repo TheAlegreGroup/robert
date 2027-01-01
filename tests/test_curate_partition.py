@@ -82,6 +82,63 @@ def test_invalid_saved_partitions_fail(labels):
         saved_test_points(pd.DataFrame({'Set': labels}))
 
 
+def test_missing_test_descriptors_do_not_change_curate_or_generate(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    rng = np.random.default_rng(61)
+    frame = pd.DataFrame(rng.normal(size=(48, 4)), columns=list('abcd'))
+    frame['target'] = 3*frame.a - 2*frame.b + rng.normal(0, .1, len(frame))
+    frame['Name'] = [f'p{i:03}' for i in range(len(frame))]
+    frame['Set'] = ['Training']*36 + ['Test']*12
+    frame.loc[2, 'c'] = np.nan
+    options = dict(names='Name', y='target', model=['MVL'], auto_type=False,
+                   corr_filter_x=False, corr_filter_y=False, rfecv_filter=False,
+                   screening_controls=False, kfold=3, repeat_kfolds=1,
+                   output_mode='scores', ml_workers=1)
+    snapshots = []
+    for iteration in range(2):
+        changed = frame.copy()
+        if iteration:
+            changed.loc[changed.Set.eq('Test'), list('abcd')] = np.nan
+            changed.loc[changed.Set.eq('Test'), 'target'] = -100000.
+        changed.to_csv('input.csv', index=False)
+        curate(csv_name='input.csv', **options)
+        curated = pd.read_csv('CURATE/input_CURATE.csv')
+        assert curated.Set.value_counts().to_dict() == {'Training': 36, 'Test': 12}
+        generate(csv_name='CURATE/input_CURATE.csv', **options)
+        snapshots.append((curated.loc[curated.Set.eq('Training')].reset_index(drop=True),
+                          Path('GENERATE/Raw_data/PFI/MVL_pfi_selection.json').read_bytes()))
+    pd.testing.assert_frame_equal(snapshots[0][0], snapshots[1][0])
+    assert snapshots[0][1] == snapshots[1][1]
+
+
+@pytest.mark.parametrize('auto_fill', [True, False])
+def test_generate_loader_learns_missingness_and_imputation_from_training_only(tmp_path, auto_fill):
+    from types import SimpleNamespace
+    from robert import utils
+    from robert._internal.argument_parser import set_options
+    frame = pd.DataFrame({'a': np.arange(30.), 'b': np.arange(30.)**2,
+                          'target': np.arange(30.), 'Name': [f'p{i:03}' for i in range(30)],
+                          'Set': ['Training']*24 + ['Test']*6})
+    if auto_fill:
+        frame.loc[1, 'b'] = np.nan
+    args = set_options(dict(y='target', names='Name', ignore=['Name', 'Set'],
+                            auto_type=False, auto_fill=auto_fill, kfold=3, repeat_kfolds=1))
+    args.log = SimpleNamespace(write=lambda message: None)
+    obj = SimpleNamespace(args=args)
+    outputs = []
+    for iteration in range(2):
+        changed = frame.copy()
+        if iteration:
+            changed.loc[24:, ['a', 'b']] = np.nan
+        path = tmp_path / f'input-{iteration}.csv'
+        changed.to_csv(path, index=False)
+        result, X, y = utils.load_database(obj, path, 'generate', print_info=False)
+        assert len(result) == len(frame)
+        assert list(X) == ['a', 'b']
+        outputs.append(X.iloc[:24])
+    pd.testing.assert_frame_equal(outputs[0], outputs[1])
+
+
 def test_curate_preserves_matching_aqme_descriptor_generation_history(tmp_path, monkeypatch):
     from robert._internal._provenance import record_feature_generation
     monkeypatch.chdir(tmp_path)

@@ -49,6 +49,14 @@ def test_partition_metadata_prevents_merging_different_experiments(tmp_path):
     assert len(curate_replicates(owner, frame)) == 2
 
 
+@pytest.mark.parametrize('policy', ['drop_exact', 'mean', 'error'])
+def test_fixed_test_rows_cannot_define_training_replicates(tmp_path, policy):
+    frame = pd.DataFrame({'name': ['a', 'b', 'c'], 'x': [1., 1., 1.],
+                          'y': [2., 2., 2.], 'Set': ['Training', 'Test', 'Test']})
+    result = curate_replicates(_owner(tmp_path, replicate_policy=policy), frame)
+    pd.testing.assert_frame_equal(result, frame)
+
+
 @pytest.mark.parametrize('mode,column,values', [
     ('group', 'group_column', ['A']*7+['B']*4+['C']*9),
     ('time', 'time_column', [3]*7+[1]*4+[2]*9),

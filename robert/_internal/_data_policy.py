@@ -34,14 +34,19 @@ def validate_policy(options, frame=None):
 def curate_replicates(owner, frame):
     options = owner.args
     validate_policy(options, frame)
-    descriptors = [c for c in frame if c not in options.ignore + options.discard + [options.y, options.names]]
+    descriptors = [c for c in frame if c not in options.ignore + options.discard + [options.y, options.names, 'Set']]
     # Keep experiments from different explicit groups/times separate. Identifiers
     # and other ignored metadata never decide whether measurements are replicates.
     keys = list(dict.fromkeys(descriptors + metadata_columns(options)))
     if not keys:
         raise RobertError('Replicate handling requires at least one predictor.')
-    repeated = frame.duplicated(keys, keep=False)
-    exact = frame.duplicated(keys + [options.y], keep='first')
+    # A supplied holdout is immutable; its measurements cannot define training replicates.
+    fixed_holdout = ('Set' in frame and not getattr(options, 'checkml', False))
+    training = (~frame.Set.astype(str).str.strip().str.lower().eq('test') if fixed_holdout
+                else pd.Series(True, index=frame.index))
+    development = frame.loc[training]
+    repeated = development.duplicated(keys, keep=False).reindex(frame.index, fill_value=False)
+    exact = development.duplicated(keys + [options.y], keep='first').reindex(frame.index, fill_value=False)
     policy = options.replicate_policy
     if policy == 'mean' and options.type.lower() != 'reg':
         raise RobertError('replicate_policy="mean" requires regression; classification labels cannot be averaged.')
@@ -59,7 +64,10 @@ def curate_replicates(owner, frame):
         result = frame.loc[~exact].copy()
     elif policy == 'mean':
         aggregations = {c: 'mean' if c == options.y else 'first' for c in frame if c not in keys}
-        result = frame.groupby(keys, dropna=False, sort=False, as_index=False).agg(aggregations)[frame.columns]
+        result = development.groupby(keys, dropna=False, sort=False, as_index=False).agg(aggregations)[frame.columns]
+        if fixed_holdout:
+            result.index = development.drop_duplicates(keys).index
+            result = pd.concat([result, frame.loc[~training]]).sort_index()
     else:
         result = frame.copy()
     removed = len(frame) - len(result)

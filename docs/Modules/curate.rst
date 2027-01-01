@@ -27,7 +27,11 @@ Missing-column decisions, numeric imputation, category mappings, correlation
 filters and descriptor selection are fitted on the CV pool. Selected columns
 and fitted transformations are applied to the held-out rows. The Pearson plot
 also uses CV rows only, and the RFECV descriptor cap is based on the CV-pool
-size. Replicate handling and row eligibility checks precede partitioning.
+size. Replicate handling and row eligibility checks precede an automatic split.
+When a ``Set`` partition is supplied, those checks operate on development rows;
+held-out rows remain intact and cannot define training replicates. GENERATE
+also fits missing-column exclusions and numeric imputation on development rows,
+including when it is run directly without CURATE.
 With ``auto_fill=False``, a retained descriptor that is complete in CV but
 missing in the holdout produces a validation error; fill those values before
 running, rather than learning column exclusions from the holdout.

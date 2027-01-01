@@ -62,6 +62,47 @@ def test_unseeded_or_stateful_estimators_bypass_cache():
     assert repeatable(RandomForestRegressor(random_state=17))
 
 
+def test_development_objective_cache_ignores_holdouts_but_not_training_protocol(monkeypatch):
+    from robert._internal.argument_parser import set_options
+    rng = np.random.default_rng(815)
+    X = pd.DataFrame(rng.normal(size=(36, 2)), columns=list('ab'))
+    y = X.a - 2*X.b
+    args = set_options(dict(y='target', names='Name', kfold=3, repeat_kfolds=1))
+    args.log = SimpleNamespace(write=lambda message: None)
+    owner = SimpleNamespace(args=args)
+    frame = X.assign(target=y, Name=[f'p{i:03}' for i in range(len(X))])
+    data = utils.prepare_sets(owner, frame, X, y, list(range(6)), 'Name', None, None, None)
+    model = dict(model='MVL', type='reg', error_type='rmse', params={},
+                 X_descriptors=list(X), kfold=3, repeat_kfolds=1, seed=0)
+    calls = []
+    original = utils.load_n_predict
+    def evaluate(*args, **kwargs):
+        calls.append(True)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(utils, 'load_n_predict', evaluate)
+    with evaluation_scope():
+        expected = utils.BO_metrics(owner, copy.deepcopy(model), copy.deepcopy(data))
+        changed = copy.deepcopy(data)
+        changed['y_test'] *= -10000
+        changed['X_test_scaled'] *= 10000
+        actual = utils.BO_metrics(owner, copy.deepcopy(model), changed)
+        assert actual['combined_rmse'] == expected['combined_rmse']
+        assert len(calls) == 1
+        changed['y_pred_train_all'][0][0] = 10000
+        again = copy.deepcopy(data)
+        utils.BO_metrics(owner, copy.deepcopy(model), again)
+        assert again['y_pred_train_all'][0][0] != 10000
+        changed = copy.deepcopy(data)
+        changed['X_train_scaled'].iloc[0, 0] += 1
+        utils.BO_metrics(owner, copy.deepcopy(model), changed)
+        utils.BO_metrics(owner, dict(model, kfold=2), copy.deepcopy(data))
+        utils.BO_metrics(owner, dict(model, params={'fit_intercept': False}), copy.deepcopy(data))
+        assert len(calls) == 4
+    with evaluation_scope():
+        utils.BO_metrics(owner, copy.deepcopy(model), copy.deepcopy(data))
+        assert len(calls) == 5
+
+
 def test_api_keeps_child_fits_without_parent_refits(tmp_path, monkeypatch):
     from robert import RobertModel
     rng = np.random.default_rng(815)

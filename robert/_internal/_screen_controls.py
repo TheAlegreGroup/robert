@@ -168,6 +168,9 @@ def pfi(owner, model, frame, data, original_data=None):
         if getattr(args, 'pfi_importance', 'auto') not in ('auto', 'cv'):
             return model, frame, data
         candidate_frame, candidate_data = pool(owner, frame, original_data if original_data is not None else data)
+        # A control can change RF parameters, but cannot leave the native No PFI support.
+        base_columns = list((original_data if original_data is not None else data)['X_train'].columns)
+        candidate_data = subset_data(candidate_data, base_columns)
         columns = list(candidate_data['X_train'].columns)
         if not 3 < len(columns) <= MAX_POOL:
             return model, frame, data
@@ -175,7 +178,7 @@ def pfi(owner, model, frame, data, original_data=None):
         control['params'].update(max_features=.7, max_samples=.5)
         control['X_descriptors'] = columns
         _, ranked = validation_importance(owner, training_only(candidate_data), control)
-        count = min(3, args.pfi_max) if args.pfi_max > 0 else 3
+        count = min(3, len(base_columns)-1, args.pfi_max if args.pfi_max > 0 else 3)
         selected = set(ranked[:count])
         control['X_descriptors'] = [column for column in columns if column in selected]
         candidate_data = subset_data(candidate_data, control['X_descriptors'])

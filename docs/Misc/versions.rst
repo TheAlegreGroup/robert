@@ -4,6 +4,13 @@
 Versions
 ========
 
+Unreleased
+
+- Made regression boundary holdouts and CV folds independent of primary split
+  membership and input row order, including tied targets. Stabilized classical
+  leverage using a direct descriptor-matrix SVD and documented its generalized
+  inverse for rank-deficient data. Boundary results from earlier versions can change.
+
 Version 2.3.0 (changes since 2.2.3)
 
 - Made the y-mean/majority comparison an unscored baseline alongside MVL/Logistic,

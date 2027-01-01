@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import tempfile
 import warnings
@@ -389,7 +390,7 @@ class RobertModel(BaseEstimator):
                 from checkml import checkml as CheckML
                 self.checkml_ = CheckML.from_results(
                     self.checkml_results_, model_name=getattr(self, 'model_data_', {}).get('model'),
-                    variant='PFI' if self.filter_mode == 'pfi' else 'No PFI', workdir=workdir)
+                    variant='PFI' if self.filter_mode_ == 'pfi' else 'No PFI', workdir=workdir)
         except SystemExit as error:
             self._reset_fit()
             raise RuntimeError(f'ROBERT stopped before fit completed. See the module logs in {workdir}.') from error
@@ -406,7 +407,17 @@ class RobertModel(BaseEstimator):
         return self
 
     def _retain_fitted_model(self, workdir, encoder, retained_models=None):
-        subdir = 'PFI' if self.filter_mode == 'pfi' else 'No_PFI'
+        self.filter_mode_ = self.filter_mode
+        subdir = 'PFI' if self.filter_mode_ == 'pfi' else 'No_PFI'
+        folder = workdir / 'GENERATE/Best_model' / subdir
+        if self.filter_mode_ == 'pfi' and not any(
+                not path.stem.endswith('_db') for path in folder.glob('*.csv')):
+            audits = list((workdir / 'GENERATE/Raw_data/PFI').glob('*_pfi_selection.json'))
+            if audits and all(json.loads(path.read_text(encoding='utf-8')).get('status') ==
+                              'reduction_unavailable' for path in audits):
+                self.filter_mode_ = 'no_pfi'
+                subdir = 'No_PFI'
+                warnings.warn('PFI reduction unavailable; using the No PFI model.', UserWarning)
         path = _find_params_csv(workdir / 'GENERATE/Best_model' / subdir)
         adapter = _ParamsAdapter(self._seed_explicit if self._seed_explicit is not None else var_dict['seed'], self.problem_type)
         model_data = load_params(adapter, str(path))
@@ -559,7 +570,7 @@ class RobertModel(BaseEstimator):
         """Return a copy of the selected model, parameters, descriptors and task."""
         check_is_fitted(self, msg='Call fit before best_model_info.')
         return copy.deepcopy(dict(model=self.model_data_['model'], params=self.model_data_['params'],
-                                  descriptors=self.X_columns_, filter_mode=self.filter_mode,
+                                  descriptors=self.X_columns_, filter_mode=self.filter_mode_,
                                   y=self.y_col_, problem_type=self.problem_type_))
 
     def score(self, X, y):

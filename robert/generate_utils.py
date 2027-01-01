@@ -141,6 +141,11 @@ def PFI_workflow(self, csv_df, ML_model, Xy_data):
     if f"combined_{PFI_dict['error_type']}" not in unpruned:
         unpruned = BO_metrics(self, unpruned, Xy_data)
 
+    from robert._internal._pfi_search import select_candidate
+    if len(unpruned['X_descriptors']) < 2:
+        select_candidate(self, unpruned, unpruned, Xy_data)
+        return
+
     PFI_discard_cols,descp_cols_pfi = PFI_filter(self, Xy_data, PFI_dict)
 
     descriptors_PFI = pfi_columns(self, Xy_data, PFI_discard_cols, descp_cols_pfi)
@@ -157,8 +162,9 @@ def PFI_workflow(self, csv_df, ML_model, Xy_data):
     PFI_dict = BO_metrics(self, PFI_dict, Xy_data_PFI)
     proposed = copy.deepcopy(PFI_dict)
     pfi(self, PFI_dict, csv_df, Xy_data_PFI, Xy_data)
-    from robert._internal._pfi_search import select_candidate
-    PFI_dict, Xy_data_PFI = select_candidate(self, unpruned, PFI_dict, Xy_data, Xy_data_PFI)
+    PFI_dict, Xy_data_PFI = select_candidate(self, unpruned, PFI_dict, Xy_data, Xy_data_PFI, descp_cols_pfi)
+    if PFI_dict is None:
+        return
     if ML_model.upper() == 'MVL':
         from robert._internal._mvl_candidates import save_pfi
         save_pfi(self, original_data, unpruned, proposed)
@@ -203,7 +209,7 @@ def calc_desc_keep(self,Xy_data,PFI_discard_cols):
             option_three = round(len(Xy_data['X_train_scaled'].columns)-1) # for databases with two or three descriptors
             desc_keep = min(option_one,option_two,option_three)
 
-    return desc_keep
+    return max(1, min(desc_keep, len(Xy_data['X_train_scaled'].columns)-1))
 
 
 def save_pfi_csv(self,csv_df,name_csv_hyperopt,PFI_dict,Xy_data_PFI,ML_model):

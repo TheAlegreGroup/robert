@@ -187,6 +187,28 @@ def test_pdf_limit_groups_internal_candidates_by_algorithm_and_variant():
     assert len(obj.model_scores['No PFI'])==4  # Internal candidates were preserved.
 
 
+@pytest.mark.parametrize('columns', [['a', 'b'], ['c'], []])
+def test_assessment_rejects_controls_without_strict_native_reduction(tmp_path, monkeypatch, columns):
+    monkeypatch.chdir(tmp_path)
+    root = Path('GENERATE')
+    model = dict(model='RF', type='reg', error_type='rmse', params={},
+                 X_descriptors=['a', 'b'], combined_rmse=1.)
+    for variant, support in [('No_PFI', ['a', 'b']), ('PFI', ['a'])]:
+        folder = root / 'All_models' / variant / 'RF'
+        folder.mkdir(parents=True)
+        pd.DataFrame([dict(model, X_descriptors=json.dumps(support), params='{}')]).to_csv(
+            folder / 'RF.csv', index=False)
+    path = root / candidates.CONTROLS
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(dict(protocol='model_controls_v1', candidates=[dict(
+        name='RF-compact-rf', role='compact-rf', variant='PFI',
+        model=dict(model, X_descriptors=columns), database='unused.csv')])))
+    settings = set_options(dict(all_models=True, params_dir='GENERATE/Best_model'))
+    obj = SimpleNamespace(args=settings)
+    monkeypatch.setattr(candidates, '_run', lambda *args: pytest.fail('Invalid PFI control assessed'))
+    assert candidates.assess(obj) == []
+
+
 def test_control_evaluation_never_copies_or_predicts_held_out_values(tmp_path,monkeypatch):
     from robert import utils
     class HeldOut:

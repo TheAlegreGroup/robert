@@ -36,6 +36,9 @@ This is the standard workflow with no search or model overrides:
 The pip installation includes the PDF renderer and report fonts.
 
 ``best_model_info()`` returns the selected model's settings and descriptors.
+``filter_mode_`` records the fitted variant. If PFI was requested but no strict
+reduction is possible, the API uses the No_PFI model with a notice and reports
+``filter_mode_="no_pfi"``; no duplicate PFI model is created.
 ``model.workdir_`` points to the workflow logs, curated data, fitted model
 settings, prediction tables, figures, PDF reports and Word methods reports.
 By default outputs are kept in the current working directory, matching the CLI.

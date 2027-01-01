@@ -32,7 +32,7 @@ def test_light_curation_preserves_mvl_pool_without_changing_rf(tmp_path, monkeyp
                                    frames['light']['MVL'].set_index('Name').Set.sort_index())
 
 
-@pytest.mark.parametrize('mode,cap,count', [('validate', 0, 3), ('legacy', 0, 2), ('validate', 1, 1)])
+@pytest.mark.parametrize('mode,cap,count', [('validate', 0, 2), ('legacy', 0, 2), ('validate', 1, 1)])
 def test_pfi_uses_validation_unless_a_cap_is_requested(tmp_path, monkeypatch, mode, cap, count):
     monkeypatch.chdir(tmp_path)
     rng = np.random.default_rng(52)

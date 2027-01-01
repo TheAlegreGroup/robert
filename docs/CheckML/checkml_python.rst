@@ -119,7 +119,9 @@ sections before dataset availability. Unclear/Warning diagnostics and each
 warning have a highlighted ``COMPLETE:`` prompt asking authors to assess their
 effect on the intended use of the model. Regression CV metrics use ``Q² (CV)``.
 
-An optional ``SMILES`` column is handled automatically throughout the workflow.
+Optional ``SMILES`` and ``SMILES_SUFFIX`` columns (any capitalization) retain
+chemical information for molecule traceability and are excluded from descriptors
+automatically, alongside ``Set``. Name/ID and target values remain required.
 For classification, add ``type="clas"`` to ``checkml(...)`` and provide a
 classifier as described below.
 

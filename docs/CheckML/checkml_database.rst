@@ -5,8 +5,8 @@
    CheckML is now an independent package. See the `CheckML documentation
    <https://checkml.readthedocs.io/en/latest/CheckML/checkml_database.html>`_ for current instructions.
 
-Prepare a database for CheckML
-==============================
+Prepare a dataset for CheckML
+=============================
 
 Columns included
 ++++++++++++++++
@@ -18,9 +18,12 @@ row per compound or data point. Include **ONLY** the following columns:
 * **Target (y values)**: one column with the target values.
 * **Descriptors (X values)**: one column for each descriptor used by the model.
 
-An optional **SMILES** column can be included to display molecules in
-interactive graphs. It is additional to the name, target, and descriptor
-columns (SMILES strings are not included as descriptors).
+Optional **SMILES** or **SMILES_SUFFIX** columns (any capitalization) retain
+chemical information for molecule traceability. One or more are allowed, and
+they are excluded from model inputs and descriptor counts automatically.
+The optional **Set** partition column is also excluded from descriptors.
+Name/ID and target columns remain required. See the current CheckML dataset
+guide linked above for examples.
 
 .. |br| raw:: html
 

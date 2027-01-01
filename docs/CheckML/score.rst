@@ -972,6 +972,12 @@ CheckML score
             in items 1 and 2 come from these two extreme folds; item 3 uses a different, X-descriptor space definition of
             "boundary" instead.
 
+            These boundary partitions use the complete internal database independently of the
+            primary interpolation train/test split. Equal target values are resolved in a
+            fixed observation order, which also fixes the observations assigned to CV folds.
+            Changing only the primary split therefore does not change these boundary fits
+            when descriptors, estimator settings and random seeds are fixed.
+
             The High boundary (item 1) and Low boundary (item 2) each contribute up to 4 points; applicability domain
             (item 3) contributes up to 2. Their sum remains the 0-10 Boundary robustness score.
 
@@ -1102,9 +1108,31 @@ CheckML score
 
                   Unlike items 1-2, this metric measures robustness in **X-descriptor space** rather than y-space: ROBERT
                   trains on the 80% "typical" points and tests on the 20% highest-leverage points, using the classical QSAR
-                  statistical leverage (the diagonal of the hat matrix, :math:`h_i = x_i^T (X_{train}^T X_{train})^{-1} x_i`)
+                  statistical leverage (derived from the hat matrix, :math:`h_i = x_i^T (X_{ref}^T X_{ref})^{+} x_i`)
                   to identify which points are the most structurally/descriptor-wise extreme — the same quantity plotted on
                   a Williams plot, with the usual warning threshold :math:`h^* = 3(p+1)/n`.
+
+                  Here :math:`+` denotes the Moore-Penrose pseudoinverse. Leverage is computed
+                  directly from the singular value decomposition (SVD) of the standardized
+                  descriptor reference matrix, without forming :math:`X_{ref}^T X_{ref}`.
+                  For full column rank this equals the classical inverse formula; rank-deficient
+                  matrices use its generalized form, with singular values retained above
+                  :math:`\epsilon\,\max(n_{ref},p)\,s_{max}` (double-precision machine epsilon).
+                  This is a numerical stabilization of classical leverage, with no ridge penalty.
+
+                  A first pass uses the complete internal database to select a provisional
+                  typical 80%; a second pass ranks all internal observations against that
+                  provisional reference and selects the final high-leverage holdout.
+                  The displayed leverages use this provisional reference, not a further
+                  recomputation against the final fitting pool. Each holdout contains
+                  ``max(4, round(0.2*n))`` observations. Ties follow canonical observation
+                  order; CV folds use that same fixed order within the selected fitting pool.
+                  All regression boundary analyses reunite internal rows by observation name
+                  (with target/descriptor tie-breakers) and standardize the complete internal
+                  descriptor matrix independently of the primary interpolation split.
+                  External prediction rows are excluded. With fixed descriptors, estimator
+                  settings and random seeds, changing only the primary split therefore
+                  preserves boundary holdouts, folds and scores within numerical tolerance.
 
                   Its score uses the held-out high-leverage test-set RMSE. The CV RMSE pooled over
                   the typical 80% supplies the corresponding **CV-Test Split Diagnostic** comparison.

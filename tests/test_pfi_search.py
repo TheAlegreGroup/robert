@@ -53,7 +53,8 @@ def test_pfi_models_preserve_control_and_ignore_test(tmp_path, kind, model, poli
     proposed = utils.BO_metrics(owner,proposed,subset_data(data,['a','b']))
     selected, selected_data = select_candidate(owner,base,proposed,data)
     audit = json.loads((tmp_path/f'Raw_data/PFI/{model}_pfi_selection.json').read_text())
-    assert 2 <= len(audit['candidates']) <= 4
+    assert 2 <= len(audit['candidates']) <= 2 + args.pfi_retune + 5
+    assert audit['additional_subsets'] <= 5
     assert audit['candidates'][0]['origin'] == 'unpruned'
     assert audit['candidates'][0]['params'] == params
     assert audit['mode'] == selection_mode(args, base)
@@ -64,15 +65,14 @@ def test_pfi_models_preserve_control_and_ignore_test(tmp_path, kind, model, poli
     assert history['evaluations'] == len(audit['candidates'])
     assert history['retuned_candidates'] == sum(row['origin'] == 'pruned_retuned' for row in audit['candidates'])
     if policy == 'auto':
-        assert len(audit['candidates']) == 2  # No automatic extra tuning fits.
+        assert history['retuned_candidates'] == 0  # No automatic extra tuning fits.
     sign = 1 if kind == 'reg' else -1
-    best = min(row['loss'] for row in audit['candidates'])
+    reduced = [row for row in audit['candidates'] if set(row['columns']) < set(base['X_descriptors'])]
+    best = min(row['loss'] for row in reduced)
     allowance = .01*abs(best) if kind == 'reg' else .01
-    if audit['mode'] == 'validate':
-        assert sign*selected[f'combined_{metric}'] <= best+allowance+1e-12
-    else:
-        assert selected['X_descriptors'] == proposed['X_descriptors']
-        assert selected['params'] == proposed['params']
+    assert sign*selected[f'combined_{metric}'] <= best+allowance+1e-12
+    assert sign*selected[f'combined_{metric}'] <= audit['previous_reduced_loss']
+    assert set(selected['X_descriptors']) < set(base['X_descriptors'])
     mutated = copy.deepcopy(data)
     mutated['y_test'] = mutated['y_test']*10000
     mutated['X_test'] = mutated['X_test']*10000

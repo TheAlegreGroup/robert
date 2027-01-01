@@ -1,35 +1,46 @@
 @ECHO OFF
+setlocal
 
-pushd %~dp0
+REM Command file for Sphinx documentation.
+pushd "%~dp0" || exit /b 1
 
-REM Command file for Sphinx documentation
+if not defined SPHINXBUILD set "SPHINXBUILD=python -m sphinx"
+set "SOURCEDIR=."
+set "BUILDDIR=_build"
+set "BUILDTARGET=%~1"
 
-if "%SPHINXBUILD%" == "" (
-	set SPHINXBUILD=sphinx-build
+if not defined BUILDTARGET set "BUILDTARGET=help"
+REM Accept "clear" as an alias for Sphinx's standard "clean" target.
+if /I "%BUILDTARGET%" == "clear" set "BUILDTARGET=clean"
+if /I "%BUILDTARGET%" == "setup" goto setup
+
+%SPHINXBUILD% --version >NUL 2>NUL
+if errorlevel 1 (
+    echo.
+    echo.Sphinx could not be run. Activate your Python environment and install
+    echo.the documentation dependencies from the docs folder:
+    echo.
+    echo.    make setup
+    echo.
+    echo.You can also set SPHINXBUILD to a different Sphinx build command.
+    set "BUILDRESULT=1"
+    goto end
 )
-set SOURCEDIR=.
-set BUILDDIR=_build
 
-if "%1" == "" goto help
-
-%SPHINXBUILD% >NUL 2>NUL
-if errorlevel 9009 (
-	echo.
-	echo.The 'sphinx-build' command was not found. Make sure you have Sphinx
-	echo.installed, then set the SPHINXBUILD environment variable to point
-	echo.to the full path of the 'sphinx-build' executable. Alternatively you
-	echo.may add the Sphinx directory to PATH.
-	echo.
-	echo.If you don't have Sphinx installed, grab it from
-	echo.http://sphinx-doc.org/
-	exit /b 1
+%SPHINXBUILD% -M %BUILDTARGET% "%SOURCEDIR%" "%BUILDDIR%" %SPHINXOPTS% %O%
+set "BUILDRESULT=%ERRORLEVEL%"
+if /I "%BUILDTARGET%" == "help" (
+    echo.
+    echo.Additional targets:
+    echo.  setup       to install documentation dependencies in the active environment
+    echo.  clear       alias for clean
 )
-
-%SPHINXBUILD% -M %1 %SOURCEDIR% %BUILDDIR% %SPHINXOPTS% %O%
 goto end
 
-:help
-%SPHINXBUILD% -M help %SOURCEDIR% %BUILDDIR% %SPHINXOPTS% %O%
+:setup
+python -m pip install -r requirements.txt
+set "BUILDRESULT=%ERRORLEVEL%"
 
 :end
 popd
+exit /b %BUILDRESULT%

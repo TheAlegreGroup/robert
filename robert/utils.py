@@ -56,6 +56,8 @@ from sklearn.impute import KNNImputer
 from sklearn.base import clone
 from sklearn.model_selection import train_test_split, cross_val_score, StratifiedShuffleSplit
 from robert._internal._cv import cv_repeat_seeds, make_cv, validate_cv
+from robert._internal._evaluation import reuse_objective
+from robert._internal._boundary import boundary_data, classical_leverage
 from robert._internal._csv import read_csv, csv_header, csv_delimiter
 from robert._internal._metrics import finite_metric
 from robert._internal._presentation import figures_enabled, validate_presentation
@@ -523,10 +525,15 @@ def build_params_dirs(self):
                         suffix_titles.append(pfi_variant)
                         model_names.append(model_name)
         if not getattr(self.args, 'all_models', False) or not params_dirs:
-            params_dirs = [f'{self.args.params_dir}/No_PFI',f'{self.args.params_dir}/PFI']
-            suffixes = ['(with no PFI filter)','(with PFI filter)']
-            suffix_titles = ['No_PFI','PFI']
-            model_names = [None, None]
+            params_dirs, suffixes, suffix_titles, model_names = [], [], [], []
+            for variant, label in [('No_PFI', 'no PFI filter'), ('PFI', 'PFI filter')]:
+                folder = Path(self.args.params_dir) / variant
+                if not any(not path.stem.endswith('_db') for path in folder.glob('*.csv')):
+                    continue
+                params_dirs.append(str(folder))
+                suffixes.append(f'(with {label})')
+                suffix_titles.append(variant)
+                model_names.append(None)
     else:
         params_dirs = [self.args.params_dir]
         suffixes = ['custom']
@@ -1464,9 +1471,13 @@ def check_clas_problem(self,csv_df):
     Stores the original labels for later reconversion in outputs.
     '''
 
+    # A fixed holdout must not decide the task or the training label codes.
+    reference = csv_df
+    if 'Set' in csv_df and not self.args.checkml:
+        reference = csv_df.loc[~csv_df['Set'].astype(str).str.strip().str.lower().eq('test')]
     # changes type to classification if there are only two different y values
     if self.args.type.lower() == 'reg' and self.args.auto_type:
-        num_unique = len(set(csv_df[self.args.y]))
+        num_unique = len(set(reference[self.args.y]))
         if num_unique == 2:
             self.args.type = 'clas'
             if self.args.error_type not in ['acc', 'mcc', 'f1']:
@@ -1477,12 +1488,12 @@ def check_clas_problem(self,csv_df):
 
             # sorted (not list(set(...))) for deterministic output regardless of string-hash
             # randomization, matching this file's reproducibility guarantees elsewhere
-            unique_vals = _sorted_class_values(csv_df[self.args.y])
+            unique_vals = _sorted_class_values(reference[self.args.y])
             y_val_detect = f'{unique_vals[0]} and {unique_vals[1]}'
             self.args.log.write(f'\no  Only two different y values were detected ({y_val_detect})! The program will consider classification models (same effect as using "--type clas"). This option can be disabled with "--auto_type False"')
 
     if self.args.type.lower() == 'clas':
-        unique_values = _sorted_class_values(csv_df[self.args.y])
+        unique_values = _sorted_class_values(reference[self.args.y])
         if _integer_like_class_values(unique_values):
             csv_df[self.args.y] = pd.to_numeric(csv_df[self.args.y]).astype(int)
         else:
@@ -1490,6 +1501,10 @@ def check_clas_problem(self,csv_df):
                 original_label: class_code
                 for class_code, original_label in enumerate(unique_values)
             }
+            # Unknown held-out labels get separate codes without renumbering training labels.
+            for label in _sorted_class_values(csv_df[self.args.y]):
+                if label not in self.args.class_mapping:
+                    self.args.class_mapping[label] = len(self.args.class_mapping)
             self.args.class_mapping_reverse = {
                 class_code: original_label
                 for original_label, class_code in self.args.class_mapping.items()
@@ -1571,25 +1586,37 @@ def load_database(self,csv_load,module,print_info=True,external_test=False,fitte
 
     descriptor_cols = [col for col in csv_df.columns if col not in self.args.ignore+self.args.discard and col != self.args.y]
     descriptor_cols = [col for col in descriptor_cols if col != 'Set']
-    min_count = int(0.9 * len(csv_df))
+    if module.lower() == 'generate' and not self.args.checkml and 'Set' not in csv_df:
+        # Freeze the raw partition before any learned missingness/imputation choices.
+        if self.args.type.lower() == 'clas' or self.args.auto_type:
+            check_clas_problem(self, csv_df)
+        from robert._internal._curate_partition import partition
+        csv_df = partition(self, csv_df)
+    from robert._internal._curate_partition import saved_test_points
+    fixed_test = (saved_test_points(csv_df) if not self.args.checkml and 'Set' in csv_df else None)
+    training = ~csv_df.index.isin(fixed_test) if fixed_test is not None else np.ones(len(csv_df), dtype=bool)
+    min_count = int(0.9 * training.sum())
 
     # Remove columns with <90% data
     cols_to_drop = ([] if module.lower() == 'curate' else
-                    [col for col in descriptor_cols if csv_df[col].notna().sum() < min_count])
+                    [col for col in descriptor_cols if csv_df.loc[training, col].notna().sum() < min_count])
     if cols_to_drop:
         csv_df = csv_df.drop(columns=cols_to_drop)
         if module.lower() == 'curate':
             txt_load += f"\n   - Removed {len(cols_to_drop)} column(s) with <90% data\n"
-        descriptor_cols = [col for col in csv_df.columns if col not in self.args.ignore+self.args.discard and col != self.args.y]
+        descriptor_cols = [col for col in csv_df.columns if col not in self.args.ignore+self.args.discard and col not in (self.args.y, 'Set')]
     
     # Remove rows with <50% data
     rows_too_missing = csv_df[descriptor_cols].isna().sum(axis=1) > (0.5 * len(descriptor_cols))
+    rows_too_missing &= training
     if rows_too_missing.any():
         n_removed_rows = rows_too_missing.sum()
         csv_df = csv_df[~rows_too_missing].reset_index(drop=True)
-        descriptor_cols = [col for col in csv_df.columns if col not in self.args.ignore+self.args.discard and col != self.args.y]
+        descriptor_cols = [col for col in csv_df.columns if col not in self.args.ignore+self.args.discard and col not in (self.args.y, 'Set')]
         if module.lower() == 'curate':
             txt_load += f"\n   - Removed {n_removed_rows} row(s) with >50% missing descriptors\n"
+        fixed_test = saved_test_points(csv_df) if fixed_test is not None else None
+        training = ~csv_df.index.isin(fixed_test) if fixed_test is not None else np.ones(len(csv_df), dtype=bool)
     
     # Apply KNN imputer only to numeric columns with missing values (when auto_fill is activated)
     if module.lower() == 'curate':
@@ -1602,14 +1629,15 @@ def load_database(self,csv_load,module,print_info=True,external_test=False,fitte
                            if pd.api.types.is_numeric_dtype(csv_df[col]) and col != 'Set']
         if csv_df[numeric_columns].isna().any().any():
             imputer = KNNImputer(n_neighbors=5, keep_empty_features=True)
-            csv_df[numeric_columns] = pd.DataFrame(imputer.fit_transform(csv_df[numeric_columns]), columns=numeric_columns, index=csv_df.index)
+            imputer.fit(csv_df.loc[training, numeric_columns])
+            csv_df[numeric_columns] = pd.DataFrame(imputer.transform(csv_df[numeric_columns]), columns=numeric_columns, index=csv_df.index)
             if module.lower() == 'curate':
                 self._curate_imputer = imputer
                 self._curate_imputer_columns = list(numeric_columns)
                 txt_load += f"\n   - Applied KNN imputer to columns with missing values\n"
     else:
         # Remove columns with ANY missing value
-        cols_with_missing = [col for col in descriptor_cols if csv_df[col].isna().any() and col not in self.args.ignore+self.args.discard]
+        cols_with_missing = [col for col in descriptor_cols if csv_df.loc[training, col].isna().any() and col not in self.args.ignore+self.args.discard]
         if cols_with_missing:
             csv_df = csv_df.drop(columns=cols_with_missing)
             if module.lower() == 'curate':
@@ -2257,6 +2285,7 @@ def BO_hyperparams(model_name):
     return model_BO_params[model_name]
 
 
+@reuse_objective
 def BO_metrics(self, bo_data, Xy_data):
     '''
     Get the combined ordinary-CV/task-specific validation score used in BO.
@@ -2934,8 +2963,8 @@ def kfold_cv(y_global,y_pred_global,
 
 def sort_n_load(Xy_data,include_test=False):
     '''
-    Sort Xy data values to enhance reproducibility in cases where same databases are loaded
-    with different row order, ensuring stable sorting across OS with kind='stable'.
+    Sort Xy values by target. Full-data boundary evaluations first restore a
+    canonical observation order, so tied targets cannot inherit the primary split.
 
     include_test=True combines train+validation with the test set first, since the
     boundary robustness (Low/High) analysis needs the true bottom/top 20% of the whole dataset, not
@@ -2947,8 +2976,7 @@ def sort_n_load(Xy_data,include_test=False):
     '''
 
     if include_test:
-        X_all = np.concatenate([np.array(Xy_data['X_train_scaled']), np.array(Xy_data['X_test_scaled'])])
-        y_all = np.concatenate([np.array(Xy_data['y_train']), np.array(Xy_data['y_test'])])
+        X_all, y_all, _ = boundary_data(Xy_data)
     else:
         X_all = np.array(Xy_data['X_train_scaled'])
         y_all = np.array(Xy_data['y_train'])
@@ -3234,29 +3262,27 @@ def applicability_domain_plot(self,model_data,Xy_data,path_n_suffix):
     outliers.
 
     Leverage is computed using ONLY the training-candidate 80% (X_train above), not the whole
-    dataset, so the holdout points never contribute to defining their own "how extreme am I"
-    reference domain. Resolved in two passes: an initial leverage over the whole dataset picks
+    dataset in the second pass. Resolved in two passes: an initial leverage over the whole dataset picks
     a provisional 80/20 split, then leverage is recomputed using only that provisional 80% and
-    the split is redone from those (now contamination-free) values.
+    the split is redone from those values. The final holdout can differ from the provisional
+    one; displayed leverages retain the provisional reference. Direct SVD evaluates classical
+    generalized leverage without forming the ill-conditioned normal matrix X.T @ X.
     '''
 
-    X_all = np.concatenate([np.array(Xy_data['X_train_scaled']), np.array(Xy_data['X_test_scaled'])])
-    y_all = np.concatenate([np.array(Xy_data['y_train']), np.array(Xy_data['y_test'])])
+    X_all, y_all, point_ids = boundary_data(Xy_data)
     n_test = boundary_n_points(len(X_all))
 
-    def _leverage(X_ref,X_query):
-        XtX_inv = np.linalg.pinv(X_ref.T @ X_ref)
-        return np.einsum('ij,jk,ik->i', X_query, XtX_inv, X_query)
-
     # pass 1: provisional split using leverage over the whole dataset (self-contaminated)
-    leverage_provisional = _leverage(X_all,X_all)
+    leverage_provisional = classical_leverage(X_all,X_all)
     provisional_train_idx = np.argsort(leverage_provisional, kind='stable')[:-n_test]
+    provisional_train_idx = np.sort(provisional_train_idx)
 
     # pass 2: recompute leverage using only the provisional 80% training candidates, then
-    # re-split from these contamination-free values
-    leverage = _leverage(X_all[provisional_train_idx],X_all)
+    # re-split using the provisional training reference
+    leverage = classical_leverage(X_all[provisional_train_idx],X_all)
     sorted_idx = np.argsort(leverage, kind='stable')
-    train_idx, test_idx = sorted_idx[:-n_test], sorted_idx[-n_test:]
+    # Ranking selects membership; canonical row order assigns repeated-CV folds.
+    train_idx, test_idx = np.sort(sorted_idx[:-n_test]), np.sort(sorted_idx[-n_test:])
 
     X_train_ad, y_train_ad = X_all[train_idx], y_all[train_idx]
     X_test_ad, y_test_ad = X_all[test_idx], y_all[test_idx]
@@ -3285,11 +3311,10 @@ def applicability_domain_plot(self,model_data,Xy_data,path_n_suffix):
     resid_sd = np.std(residuals_all) if np.std(residuals_all) > 0 else 1
     std_resid_train = (y_train_ad-y_pred_train_ad)/resid_sd
     std_resid_test = (y_test_ad-y_pred_test_ad)/resid_sd
-    point_ids = np.concatenate([np.array(Xy_data['names_train']), np.array(Xy_data['names_test'])])
-
     _williams_plot(path_n_suffix,
         leverage[train_idx],std_resid_train,leverage[test_idx],std_resid_test,h_star,
-        point_ids=np.concatenate([point_ids[train_idx],point_ids[test_idx]]),
+        point_ids=(np.concatenate([point_ids[train_idx],point_ids[test_idx]])
+                   if point_ids is not None else None),
         name_column=model_data['names'],
         observed=np.concatenate([y_train_ad,y_test_ad]),
         predicted=np.concatenate([y_pred_train_ad,y_pred_test_ad]), render=figures_enabled(self))
@@ -4559,7 +4584,7 @@ def load_db_n_params(self,params_dir,suffix,suffix_title,module,print_load):
             # Legacy or explicitly encoded inputs still use training neighbors,
             # restricted to the saved selected descriptors, never the new batch.
             from robert._internal._api_preprocessing import InputEncoder
-            fitted_encoder = InputEncoder(auto_fill=self.args.auto_fill).fit(csv_X)
+            fitted_encoder = InputEncoder(auto_fill=self.args.auto_fill).fit(csv_X.drop(index=test_points))
         csv_external_df,csv_X_external,csv_y_external = load_database(
             self,self.args.csv_test,'predict',external_test=True,fitted_encoder=fitted_encoder)
         if (
@@ -4603,7 +4628,13 @@ def prepare_sets(self,csv_df,csv_X,csv_y,test_points,column_names,csv_external_d
     if test_points is None:
         test_points = []
 
-    X_scaled_df,X_scaled_external_df = scale_df(csv_X,csv_X_external)
+    # Only geometric split selection needs a temporary whole-pool representation.
+    # All actual fitted scaling below uses the reserved development pool.
+    if self.args.checkml or (BO_opt and 'Set' not in csv_df and self.args.split.lower() == 'kn'):
+        X_scaled_df,X_scaled_external_df = scale_df(csv_X,csv_X_external)
+    else:
+        X_scaled_df = csv_X.copy()
+        X_scaled_external_df = csv_X_external.copy() if csv_X_external is not None else None
 
     # separate test set and save it in the Xy data
     from robert._internal._curate_partition import saved_test_points
