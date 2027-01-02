@@ -615,7 +615,7 @@ CheckML score
 
          .. tab-item:: CheckML calibration
 
-            The numerical thresholds used to assign points across the different sections were calibrated using 112
+            The numerical thresholds used to assign points across the different sections were calibrated using 200
             representative models. Their suitability was further assessed based on the diverse perspectives of the
             chemical ML community represented among the co-authors of the CheckML manuscript.
 

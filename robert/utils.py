@@ -1542,6 +1542,20 @@ def load_database(self,csv_load,module,print_info=True,external_test=False,fitte
         txt_load += f'\no  CSV delimiter detected: {name}. Input file preserved unchanged.\n'
     csv_name_load = os.path.basename(csv_load)
 
+    if module.lower() == 'checkml' and not external_test:
+        # Check the raw input before the shared loader can sort, drop, or impute
+        # anything. The standalone Python API, CLI, and desktop all enter here.
+        from robert._internal._checkml_input import checkml_input_issues
+        issues = checkml_input_issues(
+            csv_df, self.args.y, self.args.names,
+            ignored_columns=self.args.ignore + self.args.discard,
+        )
+        if issues:
+            message = f'Invalid CheckML input in {csv_name_load}:\n' + '\n'.join(issues)
+            self.args.log.write(f'\nx  {message}')
+            self.args.log.finalize()
+            raise RobertError(message)
+
     # AQME workflows calculate descriptors from SMILES, so every row needs one: a missing SMILES
     # would either crash CSEARCH/QDESCP later or, when several are missing, get the whole SMILES
     # column silently dropped by the missing-data filters below. Includes the external test set
@@ -3272,10 +3286,32 @@ def applicability_domain_plot(self,model_data,Xy_data,path_n_suffix):
     X_all, y_all, point_ids = boundary_data(Xy_data)
     n_test = boundary_n_points(len(X_all))
 
+    from robert._internal._boundary import leverage_reference_status
+    from robert._internal._presentation import record
+
+    def unavailable(status):
+        Xy_data['leverage_assessment'] = status
+        record(self, 'leverage_assessment', status)
+        self.args.log.write('      -  Applicability domain (leverage) : N/A '
+                            '(rank-saturated reference design)')
+
+    # A saturated full-data design has no informative initial leverage ranking.
+    status = leverage_reference_status(X_all)
+    if status['status'] == 'unavailable':
+        unavailable(status)
+        return
+
     # pass 1: provisional split using leverage over the whole dataset (self-contaminated)
     leverage_provisional = classical_leverage(X_all,X_all)
     provisional_train_idx = np.argsort(leverage_provisional, kind='stable')[:-n_test]
     provisional_train_idx = np.sort(provisional_train_idx)
+
+    status = leverage_reference_status(X_all[provisional_train_idx])
+    if status['status'] == 'unavailable':
+        unavailable(status)
+        return
+    Xy_data['leverage_assessment'] = status
+    record(self, 'leverage_assessment', status)
 
     # pass 2: recompute leverage using only the provisional 80% training candidates, then
     # re-split using the provisional training reference

@@ -54,3 +54,21 @@ def classical_leverage(reference, query):
     if not np.isfinite(leverage).all():
         raise ValueError('Leverage calculation produced nonfinite values.')
     return leverage
+
+
+def leverage_reference_status(reference):
+    """Check whether an affine reference design is saturated by its row rank.
+
+    Include the intercept: centered references can have rank n-1 while still
+    saturating all n observations in an affine model. Redundant descriptors
+    alone do not make a lower-rank reference unusable.
+    """
+    reference = np.asarray(reference, dtype=float)
+    if reference.ndim != 2 or not np.isfinite(reference).all():
+        raise ValueError('Leverage requires a finite two-dimensional reference matrix.')
+    design = np.column_stack([np.ones(len(reference)), reference])
+    rank = int(np.linalg.matrix_rank(design))
+    saturated = rank >= len(reference)
+    return dict(status='unavailable' if saturated else 'available',
+                reason='rank-saturated reference design' if saturated else '',
+                rank=rank, reference_rows=len(reference), descriptors=reference.shape[1])

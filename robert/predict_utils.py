@@ -381,6 +381,17 @@ def print_predict(self,Xy_data,model_data,suffix_title):
         if 'acc_external' in Xy_data:
             print_results += f"\n      -  External test : Accur. = {Xy_data['acc_external']:.2}, F1 score = {Xy_data['f1_external']:.2}, MCC = {Xy_data['mcc_external']:.2}"
 
+    if model_data['type'].lower() == 'reg' and 'rmse_train_infold' in Xy_data:
+        from robert._internal._metrics import train_validation_gap
+        from robert._internal._presentation import record
+        _, large_gap = train_validation_gap(
+            Xy_data['rmse_train_infold'], Xy_data['rmse_train'], Xy_data['pred_range'],
+        )
+        record(self, 'near_zero_training_gap', large_gap)
+        if large_gap:
+            print_results += ('\n   x WARNING! Large training-to-validation gap.'
+                              '\n      Training error is approximately zero while CV RMSE remains substantial.')
+
     self.args.log.write(print_results)
 
 

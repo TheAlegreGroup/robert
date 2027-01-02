@@ -87,6 +87,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+from robert._internal._checkml_input import checkml_input_issues
+from robert._internal._csv import read_csv
+
 try:
     from workflow_run_lock import WorkflowRunLock
 except ImportError:
@@ -567,7 +570,8 @@ class CheckMLTab(QWidget):
         """Columns excluded automatically from the descriptors by CHECKML: only SMILES (any
         capitalization, even if it parses as numbers). 'Set' (user-defined test set) is also
         handled by CHECKML itself."""
-        return [col for col in self.csv_columns if col.lower() == "smiles"]
+        return [col for col in self.csv_columns
+                if col.lower() == "smiles" or (col.lower().startswith("smiles_") and len(col) > 7)]
 
     def get_extra_text_columns(self):
         """Text columns that would be used as descriptors (names, target, Set and SMILES excluded)."""
@@ -708,6 +712,19 @@ class CheckMLTab(QWidget):
                 "CHECKML",
                 "The target and names columns must be different. Please select two columns.",
             )
+            return False
+
+        # Re-read so an edited CSV cannot bypass validation using an old preview.
+        try:
+            data = read_csv(self.csv_path)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "CHECKML", f"Could not read the input CSV:\n{error}")
+            return False
+        issues = checkml_input_issues(
+            data, self.y_dropdown.currentText(), self.names_dropdown.currentText(),
+        )
+        if issues:
+            QMessageBox.warning(self, "CHECKML", "\n\n".join(issues))
             return False
 
         extra_text_columns = self.get_extra_text_columns()
