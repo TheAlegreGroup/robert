@@ -3083,7 +3083,7 @@ def sorted_kfold_cv(loaded_model,model_data,Xy_data,error_labels,include_test=Fa
     return Xy_data
 
 
-def _cv_within_partition(self,model_data,X_train_pool,y_train_pool,X_test_pool,y_test_pool,return_cv_rmse=False):
+def _cv_within_partition(self,model_data,X_train_pool,y_train_pool,X_test_pool,y_test_pool,return_cv_rmse=False,return_train_sd=False):
     '''
     Runs the SAME 10x repeated 5-fold CV used for interpolation (repeated_kfold_cv), scoped to
     an arbitrary 80/20 partition instead of the "official" train/test split - so boundary
@@ -3094,7 +3094,8 @@ def _cv_within_partition(self,model_data,X_train_pool,y_train_pool,X_test_pool,y
     train-once/test-once fit. The optional fourth return value is the CV RMSE pooled over
     every out-of-fold prediction, matching load_n_predict() and the full-data CV baseline.
     It differs from the RMSE of the per-point averaged predictions used by the plots and
-    degradation baselines, which are retained unchanged.
+    degradation baselines, which are retained unchanged. When requested, the final
+    return value is the per-point out-of-fold prediction SD for the training pool.
     '''
 
     loaded_model = load_model(self, model_data['model'], **model_data['params'])
@@ -3117,7 +3118,9 @@ def _cv_within_partition(self,model_data,X_train_pool,y_train_pool,X_test_pool,y
         _, _, rmse_cv = get_prediction_results(
             model_data, np.repeat(np.asarray(y_train_pool), cv_predictions.shape[1]), cv_predictions.reshape(-1)
         )
-        return (*predictions, rmse_cv)
+        predictions = (*predictions, rmse_cv)
+    if return_train_sd:
+        predictions = (*predictions, np.asarray(temp_Xy_data['y_pred_train_sd']))
     return predictions
 
 
@@ -3151,10 +3154,10 @@ def boundary_plot(self,model_data,Xy_data,path_n_suffix):
     X_top80,y_top = X_all[n_extreme:], y_all[n_extreme:]
     X_low,y_low = X_all[:n_extreme], y_all[:n_extreme]
 
-    y_pred_bottom,y_pred_high,s_high,rmse_cv_bottom80 = _cv_within_partition(
-        self,model_data,X_bottom80,y_bottom,X_high,y_high,return_cv_rmse=True)
-    y_pred_top,y_pred_low,s_low,rmse_cv_top80 = _cv_within_partition(
-        self,model_data,X_top80,y_top,X_low,y_low,return_cv_rmse=True)
+    y_pred_bottom,y_pred_high,s_high,rmse_cv_bottom80,s_bottom = _cv_within_partition(
+        self,model_data,X_bottom80,y_bottom,X_high,y_high,return_cv_rmse=True,return_train_sd=True)
+    y_pred_top,y_pred_low,s_low,rmse_cv_top80,s_top = _cv_within_partition(
+        self,model_data,X_top80,y_top,X_low,y_low,return_cv_rmse=True,return_train_sd=True)
 
     # RMSE of each extreme's own "remaining 80%" (from the same repeated-CV run), used as the
     # degradation ratio baseline - comparing against interpolation's own RMSE would still mix
@@ -3227,9 +3230,11 @@ def boundary_plot(self,model_data,Xy_data,path_n_suffix):
         sd_rmse_ratio = 0.0
 
     _boundary_scatter(self,model_data,path_n_suffix,'high_',
-        y_bottom,y_pred_bottom,y_high,y_pred_high,'Bottom 80%','Top 20%')
+        y_bottom,y_pred_bottom,y_high,y_pred_high,'Bottom 80%','Top 20%',
+        rest_sd=s_bottom,extreme_sd=s_high)
     _boundary_scatter(self,model_data,path_n_suffix,'low_',
-        y_top,y_pred_top,y_low,y_pred_low,'Top 80%','Bottom 20%')
+        y_top,y_pred_top,y_low,y_pred_low,'Top 80%','Bottom 20%',
+        rest_sd=s_top,extreme_sd=s_low)
     
     # calculate SD
     sd_high = np.std(y_high)
@@ -3327,8 +3332,8 @@ def applicability_domain_plot(self,model_data,Xy_data,path_n_suffix):
     # and the Low/High boundary robustness plots - see _cv_within_partition()), instead of a
     # single train-once/test-once fit. Keep the held-out ensemble RMSE for scoring
     # and calculate the pooled OOF CV RMSE separately for the split comparison.
-    y_pred_train_ad,y_pred_test_ad,_,rmse_cv_ad = _cv_within_partition(
-        self,model_data,X_train_ad,y_train_ad,X_test_ad,y_test_ad,return_cv_rmse=True)
+    y_pred_train_ad,y_pred_test_ad,s_test_ad,rmse_cv_ad,s_train_ad = _cv_within_partition(
+        self,model_data,X_train_ad,y_train_ad,X_test_ad,y_test_ad,return_cv_rmse=True,return_train_sd=True)
 
     _,_,rmse_ad = get_prediction_results(model_data,y_test_ad,y_pred_test_ad)
 
@@ -3339,7 +3344,8 @@ def applicability_domain_plot(self,model_data,Xy_data,path_n_suffix):
     # flags which points are structurally outside the domain / have suspicious residuals
     _boundary_scatter(self,model_data,path_n_suffix,'ad_',
         y_train_ad,y_pred_train_ad,y_test_ad,y_pred_test_ad,'Typical 80%','High leverage 20%',
-        title='Applicability domain (leverage)',legend_fontsize=12)
+        title='Applicability domain (leverage)',legend_fontsize=12,
+        rest_sd=s_train_ad,extreme_sd=s_test_ad)
 
     n_train_ad, p = X_train_ad.shape
     h_star = 3*(p+1)/n_train_ad
@@ -3455,7 +3461,15 @@ def _williams_plot(path_n_suffix,leverage_train,resid_train,leverage_test,resid_
         }).to_csv(f'{os.path.splitext(williams_plot_file)[0]}.csv', index=False)
 
 
-def _boundary_scatter(self,model_data,path_n_suffix,file_prefix,y_rest,y_pred_rest,y_extreme,y_pred_extreme,rest_label,extreme_label,title='Boundary robustness (sorted CV)',legend_fontsize=14,print_fun=True):
+def _prediction_error_bars(ax,observed,predicted,sd):
+    """Draw the same +/-1 SD bars on interpolation and boundary parity plots."""
+    if sd is not None and len(observed) > 0 and len(sd) == len(observed):
+        return ax.errorbar(observed,predicted,yerr=sd,
+                           fmt='none',ecolor='#a0a0a0',elinewidth=0.8,
+                           capsize=2,alpha=0.7,zorder=1)
+
+
+def _boundary_scatter(self,model_data,path_n_suffix,file_prefix,y_rest,y_pred_rest,y_extreme,y_pred_extreme,rest_label,extreme_label,title='Boundary robustness (sorted CV)',legend_fontsize=14,print_fun=True,rest_sd=None,extreme_sd=None):
     '''
     Shared plotting logic for boundary_plot()'s High and Low scatter plots: "rest" of the
     data in blue, the highlighted extreme fold in red.
@@ -3485,6 +3499,9 @@ def _boundary_scatter(self,model_data,path_n_suffix,file_prefix,y_rest,y_pred_re
 
     _place_legend(ax,np.concatenate([y_rest,y_extreme]),np.concatenate([y_pred_rest,y_pred_extreme]),
         [rest_label,extreme_label],fontsize=legend_fontsize)
+
+    _prediction_error_bars(ax,y_rest,y_pred_rest,rest_sd)
+    _prediction_error_bars(ax,y_extreme,y_pred_extreme,extreme_sd)
 
     plt.ylabel(f'Predicted {model_data["y"]}', fontsize=14)
     plt.xlabel(f'{model_data["y"]}', fontsize=14)
@@ -3795,9 +3812,8 @@ def graph_reg(self,Xy_data,params_dict,set_types,path_n_suffix,graph_style,csv_t
     # so its labels stay the same
     if not sd_graph:
         for set_sd in ('train','test'):
-            if len(Xy_data.get(f'y_{set_sd}',[])) > 0 and len(Xy_data.get(f'y_pred_{set_sd}_sd',[])) == len(Xy_data[f'y_{set_sd}']):
-                _ = ax.errorbar(Xy_data[f"y_{set_sd}"], Xy_data[f"y_pred_{set_sd}"], yerr=Xy_data[f"y_pred_{set_sd}_sd"],
-                                fmt='none', ecolor='#a0a0a0', elinewidth=0.8, capsize=2, alpha=0.7, zorder=1)
+            _prediction_error_bars(ax,Xy_data.get(f'y_{set_sd}',[]),Xy_data.get(f'y_pred_{set_sd}',[]),
+                                   Xy_data.get(f'y_pred_{set_sd}_sd'))
 
     # ideal y = y_pred diagonal (perfect predictions) behind every other object: it's the only
     # reference line, since R2/Q2 and the errors compare the predictions directly against the

@@ -69,7 +69,8 @@ def test_full_cv_matches_manual_pooled_oof_and_preserves_predictions(repeats, fo
 
 
 @pytest.mark.parametrize('repeats,folds', [(10, 5), (3, 4), (1, 5)])
-def test_partition_cv_pools_oof_errors_without_changing_predictions_or_refitting_extra_models(monkeypatch, repeats, folds):
+@pytest.mark.parametrize('return_train_sd', [False, True])
+def test_partition_cv_pools_oof_errors_without_changing_predictions_or_refitting_extra_models(monkeypatch, repeats, folds, return_train_sd):
     _, _, data = _dataset()
     X, y = data['X_train_scaled'].to_numpy(), data['y_train'].to_numpy()
     X_test = data['X_test_scaled'].to_numpy()
@@ -91,7 +92,11 @@ def test_partition_cv_pools_oof_errors_without_changing_predictions_or_refitting
 
     monkeypatch.setattr('robert.utils.load_model', lambda *args, **kwargs: RecordingLinearRegression())
     partition = (runner, model, X, y, X_test, data['y_test'].to_numpy())
-    train_pred, test_pred, test_sd, rmse_cv = _cv_within_partition(*partition, return_cv_rmse=True)
+    result = _cv_within_partition(*partition, return_cv_rmse=True, return_train_sd=return_train_sd)
+    train_pred, test_pred, test_sd, rmse_cv = result[:4]
+    assert len(result) == (5 if return_train_sd else 4)
+    if return_train_sd:
+        np.testing.assert_allclose(result[4], np.std(oof, axis=1))
     assert len(fits) == repeats*folds
     assert rmse_cv == pytest.approx(np.sqrt(np.mean((y[:, None]-oof)**2)))
     np.testing.assert_allclose(train_pred, oof.mean(axis=1))
@@ -119,6 +124,7 @@ def test_boundary_dat_and_report_use_cv_training_errors_and_keep_test_scores(mon
     data.update(pred_min=data['y_train'].min(), pred_max=data['y_train'].max(),
                 pred_range=data['y_train'].max()-data['y_train'].min())
     partitions = []
+    scatters = []
 
     def capture_partition(*args, **kwargs):
         result = _cv_within_partition(*args, **kwargs)
@@ -126,7 +132,7 @@ def test_boundary_dat_and_report_use_cv_training_errors_and_keep_test_scores(mon
         return result
 
     monkeypatch.setattr('robert.utils._cv_within_partition', capture_partition)
-    monkeypatch.setattr('robert.utils._boundary_scatter', lambda *args, **kwargs: None)
+    monkeypatch.setattr('robert.utils._boundary_scatter', lambda *args, **kwargs: scatters.append((args, kwargs)))
     monkeypatch.setattr('robert.utils._williams_plot', lambda *args, **kwargs: None)
     print_predict(runner, data, model, 'No_PFI')
     boundary_plot(runner, model, data, 'unused_plot_path')
@@ -139,14 +145,17 @@ def test_boundary_dat_and_report_use_cv_training_errors_and_keep_test_scores(mon
     assert 'CV RMSE Low = ' in '\n'.join(lines)
     assert 'CV RMSE High = ' in '\n'.join(lines)
     assert 'CV RMSE of averaged OOF predictions' in '\n'.join(lines)
-    for side, (args, result) in zip(('high', 'low', 'ad'), partitions):
+    for side, (args, result), (scatter_args, scatter_kwargs) in zip(('high', 'low', 'ad'), partitions, scatters):
         y_train, y_test = np.asarray(args[3]), np.asarray(args[5])
         assert len(y_train) == 16 and len(y_test) == 4
         if side == 'high':
             assert y_train.max() < y_test.min()
         elif side == 'low':
             assert y_train.min() > y_test.max()
-        _, _, _, pooled_cv_rmse = result
+        _, _, test_sd, pooled_cv_rmse, train_sd = result
+        assert scatter_args[3] == side + '_'
+        np.testing.assert_equal(scatter_kwargs['rest_sd'], train_sd)
+        np.testing.assert_equal(scatter_kwargs['extreme_sd'], test_sd)
         test_rmse = np.sqrt(np.mean((y_test-result[1])**2))
         logged_cv_rmse = float(f'{pooled_cv_rmse:.2g}')
         assert scores[f'rmse_{side}_cv_No PFI'] == logged_cv_rmse

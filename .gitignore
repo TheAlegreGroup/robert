@@ -52,6 +52,7 @@ htmlcov/
 /checkml-benchmark*/
 /checkml-benchmark*.zip
 /benchmark_results/
+/artifacts/
 nosetests.xml
 coverage.xml
 *.cover

@@ -81,9 +81,8 @@ html_css_files = ['custom.css']
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
 # This pattern also affects html_static_path and html_extra_path.
-# The old CheckML sources remain available to source-based tools; their published
-# URLs redirect to the independently maintained CheckML documentation.
-exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store', 'CheckML/*.rst']
+# CheckML pages are generated as redirects to the maintained CheckML guide.
+exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
 
 # Disable  smartquotes which might transform '--' into a different character
 smartquotes = False

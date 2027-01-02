@@ -7,8 +7,9 @@ Versions
 Unreleased
 
 - Renamed the CheckML component to "CV vs. test gap" across reports and documentation.
-  Scoring is unchanged: regression penalizes higher test scaled RMSE, rather than
-  symmetric disagreement; classification uses the absolute MCC difference.
+  Regression penalizes higher test scaled RMSE. Classification gap scores now penalize
+  only lower validation MCC than training MCC or lower test MCC than CV MCC; improved
+  performance receives full gap points. The existing 0.15–0.45 MCC-decrease thresholds remain unchanged.
 
 - Made regression boundary holdouts and CV folds independent of primary split
   membership and input row order, including tied targets. Stabilized classical

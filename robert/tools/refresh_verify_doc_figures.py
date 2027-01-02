@@ -2,7 +2,7 @@
 
 Run from a source checkout with ``python -m robert.tools.refresh_verify_doc_figures``.
 Only the documentation figures are replaced; scientific runs use a fresh temporary
-directory. A sibling checkml-package checkout is updated when available.
+directory. Figures belong to the maintained CheckML documentation checkout.
 """
 from __future__ import annotations
 
@@ -21,12 +21,10 @@ from robert.verify import verify
 
 def refresh(checkml_docs=None):
     root = Path(__file__).resolve().parents[2]
-    destinations = [root / 'docs/CheckML/images']
-    sibling = root.parent / 'checkml-package/docs' if checkml_docs is None else Path(checkml_docs)
-    if sibling.is_dir():
-        destinations.append(sibling / 'CheckML/images')
-    elif checkml_docs is not None:
-        raise FileNotFoundError(sibling)
+    docs = root.parent / 'checkml-package/docs' if checkml_docs is None else Path(checkml_docs)
+    if not docs.is_dir():
+        raise FileNotFoundError(f'CheckML documentation not found: {docs}. Use --checkml-docs.')
+    destination = docs / 'CheckML/images'
     previous = Path.cwd()
     with tempfile.TemporaryDirectory(prefix='robert-verify-docs-') as scratch:
         try:
@@ -54,15 +52,14 @@ def refresh(checkml_docs=None):
                 verify(params_dir=str(params), type=problem, all_models=False, ml_workers=1)
                 image = next((work / 'VERIFY').glob('VERIFY_tests_*.png'))
                 with Image.open(image) as plot:
-                    for destination in destinations:
-                        destination.mkdir(parents=True, exist_ok=True)
-                        plot.convert('RGB').save(destination / (problem + '_verify.jpg'),
-                                                 'JPEG', quality=95, subsampling=0)
+                    destination.mkdir(parents=True, exist_ok=True)
+                    plot.convert('RGB').save(destination / (problem + '_verify.jpg'),
+                                             'JPEG', quality=95, subsampling=0)
         finally:
             os.chdir(previous)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--checkml-docs', type=Path, help='Also update this CheckML documentation checkout')
+    parser.add_argument('--checkml-docs', type=Path, help='Path to the CheckML docs directory')
     refresh(parser.parse_args().checkml_docs)

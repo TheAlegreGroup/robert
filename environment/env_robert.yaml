@@ -16,6 +16,8 @@ dependencies:
   - libcblas=*=*openblas
   - openssl
   - pkg-config
+  # Jupyter kernel for using the Python API from notebooks.
+  - ipykernel
   - pip
   - pip:
       - "robert[full]"
