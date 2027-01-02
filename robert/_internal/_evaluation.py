@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from numbers import Integral
 import pickle
+from functools import wraps
 
 _cache = ContextVar('robert_evaluation_cache', default=None)
 _MAX_BYTES = 64 * 1024 * 1024
@@ -59,6 +60,8 @@ def put(key, predictions):
         return
     payload = pickle.dumps(predictions, protocol=pickle.HIGHEST_PROTOCOL)
     if len(payload) > _MAX_BYTES:
+        if not isinstance(predictions, dict):
+            return
         predictions = {key: value for key, value in predictions.items() if key != '_cv_models'}
         payload = pickle.dumps(predictions, protocol=pickle.HIGHEST_PROTOCOL)
         if len(payload) > _MAX_BYTES:
@@ -82,3 +85,46 @@ def fitted_id(model_data, X, y):
     from joblib import hash
     import numpy as np
     return hash((retention_id(model_data), np.ascontiguousarray(X), np.ascontiguousarray(y)))
+
+
+def reuse_objective(function):
+    """Reuse exact development evaluations, independently of labels and holdouts."""
+    @wraps(function)
+    def run(owner, model, data):
+        from robert.utils import load_model
+        from robert._internal._rf_objective import enabled as rf_enabled
+        from robert._internal._nn_objective import enabled as nn_enabled
+        from joblib import hash
+        estimator = load_model(owner, model['model'], **model['params'])
+        key = None
+        if _cache.get() is not None and repeatable(estimator):
+            inputs = {name: data.get(name) for name in (
+                'X_train', 'X_train_scaled', 'y_train', 'names_train',
+                'classification_validation')}
+            protocol = {name: model.get(name) for name in (
+                'model', 'type', 'error_type', 'kfold', 'repeat_kfolds', 'seed',
+                'X_descriptors', 'classification_validation')}
+            for name in ('kfold', 'repeat_kfolds', 'seed'):
+                if protocol[name] is not None:
+                    protocol[name] = int(protocol[name])
+            key = hash(('development-objective-v1', protocol, type(estimator),
+                        estimator.get_params(), inputs, rf_enabled(model), nn_enabled(model)))
+        cached = get(key)
+        if cached is not None:
+            fields, diagnostics = cached
+            model.update(fields)
+            data.update(diagnostics)
+            return model
+        result = function(owner, model, data)
+        fields = {name: value for name, value in result.items()
+                  if name.startswith('combined_') or name in (
+                      'classification_validation', 'ordinary_cv_score', 'leverage_score',
+                      'objective_weights', 'optimization_protocol')}
+        diagnostics = {name: value for name, value in data.items()
+                       if ('test' not in name.lower() and 'external' not in name.lower()) and
+                       (name.startswith(('y_pred_train', 'y_sorted_cv', 'y_pred_sorted_cv',
+                                           'rmse_', 'mae_', 'r2_', 'acc_', 'f1_', 'mcc_'))
+                        or name == 'classification_validation')}
+        put(key, (fields, diagnostics))
+        return result
+    return run

@@ -337,6 +337,32 @@ def split_rst_sections(text: str) -> list[tuple[str, str]]:
     return [(title, body) for title, body in sections if title or body]
 
 
+def split_markdown_sections(text: str) -> list[tuple[str, str]]:
+    """Read Markdown headings while keeping fenced-code comments in their body."""
+    sections, body = [], []
+    title, fence = '', ''
+    for line in text.splitlines():
+        marker = re.match(r'^\s*(`{3,}|~{3,})', line)
+        if marker:
+            if not fence:
+                fence = marker[1]
+            elif marker[1][0] == fence[0] and len(marker[1]) >= len(fence):
+                fence = ''
+            body.append(line)
+            continue
+        heading = re.match(r'^ {0,3}#{1,6}\s+(.+?)\s*$', line) if not fence else None
+        if heading:
+            if title or ''.join(body).strip():
+                sections.append((title or 'Overview', clean_text('\n'.join(body))))
+            title = re.sub(r'<[^>]+>', '', re.sub(r'\s+#+$', '', heading[1])).strip()
+            body = []
+        else:
+            body.append(line)
+    if title or ''.join(body).strip():
+        sections.append((title or 'Overview', clean_text('\n'.join(body))))
+    return sections
+
+
 def infer_module(source_file: str, title: str, program: str, fallback_module: str = "") -> str:
     candidates = [title.strip().upper(), fallback_module.strip().upper()]
     candidates.extend("REPORT" if part.upper() == "CHECKML" else part.upper()
@@ -483,7 +509,8 @@ def build_chunks_from_rst_text(
     source_file: str,
     program: str,
 ) -> list[dict[str, object]]:
-    sections = split_rst_sections(text)
+    sections = (split_markdown_sections(text) if Path(source_file).suffix.lower() == '.md'
+                else split_rst_sections(text))
     if not sections:
         return []
 
@@ -540,13 +567,21 @@ def iter_doc_files(base_dir: Path, include_prefixes: tuple[str, ...]) -> list[Pa
 
 def export_tree(base_dir: Path, source_name: str, program: str, include_prefixes: tuple[str, ...]) -> list[dict[str, object]]:
     chunks: list[dict[str, object]] = []
-    for path in iter_doc_files(base_dir, include_prefixes):
+    files = iter_doc_files(base_dir, include_prefixes)
+    readme = base_dir.parent / 'README.md'
+    if source_name == 'robert_docs':
+        if readme.is_file():
+            files.append(readme)
+        elif (base_dir / 'README.rst').is_file() and base_dir / 'README.rst' not in files:
+            # Retain support for older/custom documentation source checkouts.
+            files.append(base_dir / 'README.rst')
+    for path in files:
         text = path.read_text(encoding="utf-8", errors="ignore")
         chunks.extend(
             build_chunks_from_rst_text(
                 text=text,
                 source_name=source_name,
-                source_file=path.relative_to(base_dir).as_posix(),
+                source_file='README.md' if path == readme else path.relative_to(base_dir).as_posix(),
                 program=program,
             )
         )
@@ -1162,7 +1197,7 @@ def route_chunk(chunk: dict[str, object]) -> tuple[str, str]:
     elif (
         source == "easyrob_code_docstrings"
         or source_file.lower().startswith("tutorials/")
-        or source_file.lower().endswith("readme.rst")
+        or source_file.lower().endswith(("readme.rst", "readme.md"))
         or (tab in UI_TABS and any(term in ui_signal for term in (" tab", " button", "easyrob", "interface", "gui")))
     ):
         domain = "ui"
@@ -1220,7 +1255,7 @@ def _legacy_export_docs_knowledge(output_dir: Path = KNOWLEDGE_DIR) -> None:
         ROBERT_DOCS_DIR,
         source_name="robert_docs",
         program="ROBERT",
-        include_prefixes=("Modules/", "CheckML/", "Tutorials/", "Examples/", "Install/", "README.rst"),
+        include_prefixes=("Modules/", "CheckML/", "Tutorials/", "Examples/", "Install/", "README.md"),
     )
     aqme_chunks = export_tree(
         AQME_DOCS_DIR,
@@ -1489,7 +1524,7 @@ def build_contexts(sources: ExportSources) -> dict[str, dict[str, object]]:
             sources.robert_docs,
             "robert_docs",
             "ROBERT",
-            ("Modules/", "CheckML/", "Tutorials/", "Examples/", "Install/", "README.rst"),
+            ("Modules/", "CheckML/", "Tutorials/", "Examples/", "Install/", "README.md"),
         ),
         "aqme_docs": export_tree(
             sources.aqme_docs,

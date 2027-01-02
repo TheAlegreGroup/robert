@@ -1,0 +1,87 @@
+```{include} ../README.md
+:relative-images:
+:relative-docs: environment/
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Installation
+
+Install/installation
+Install/note
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Use ROBERT
+
+Install/gui
+Install/command_line
+API/robert.api
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: CheckML
+
+CheckML documentation <https://checkml.readthedocs.io/en/latest/>
+```
+
+```{toctree}
+:maxdepth: 2
+:caption: Tutorials
+
+Tutorials/videos
+Tutorials/tutorials
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: How does ROBERT work?
+
+Modules/database
+Modules/curate
+Modules/generate
+Modules/predict
+Modules/verify
+Modules/aqme
+```
+
+```{toctree}
+:maxdepth: 2
+:caption: Examples
+
+Examples/full_workflow/full_workflow
+Examples/full_workflow/full_workflow_test
+Examples/full_workflow/smiles_workflow
+Examples/full_workflow/smiles_vaskas
+Examples/modules/modules
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Technical Details
+
+Technical/defaults
+Technical/requirements
+Technical/tests
+Technical/development
+Technical/performance
+```
+
+```{toctree}
+:caption: API Reference
+:maxdepth: 1
+
+API/API_Reference.rst
+```
+
+```{toctree}
+:maxdepth: 2
+:caption: Misc
+
+Misc/abbreviations
+Misc/versions
+Misc/license
+Misc/help
+```

@@ -87,6 +87,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+from robert._internal._checkml_input import checkml_input_issues
+from robert._internal._csv import read_csv
+
 try:
     from workflow_run_lock import WorkflowRunLock
 except ImportError:
@@ -192,6 +195,15 @@ def _constructor_params(model_cls):
     return params
 
 
+def _checkml_report_path(run_dir):
+    """Find the newest standalone report, accepting older backend filenames."""
+    candidates = [Path(run_dir) / name for name in (
+        "CheckML_report.pdf", "CheckML_report_No_PFI.pdf",
+    )]
+    return max((path for path in candidates if path.is_file()),
+               key=lambda path: path.stat().st_mtime_ns, default=candidates[0])
+
+
 class CheckMLTab(QWidget):
     """Tab dedicated to running CHECKML."""
 
@@ -210,6 +222,11 @@ class CheckMLTab(QWidget):
         self._report_before_run = None
 
         self._build_ui()
+        self.y_dropdown.setPlaceholderText("Select target column")
+        self.names_dropdown.setPlaceholderText("Select name column")
+        self.y_dropdown.currentIndexChanged.connect(self._update_run_button)
+        self.names_dropdown.currentIndexChanged.connect(self._update_run_button)
+        self._update_run_button()
 
     # ------------------------------------------------------------------
     # UI construction
@@ -525,21 +542,6 @@ class CheckMLTab(QWidget):
         self.csv_label.setToolTip(file_path)
 
         columns = list(df.columns)
-        lower_map = {col.lower(): col for col in columns}
-        name_column = lower_map.get("code_name")
-        target_column = next(
-            (lower_map[name] for name in ("target", "y") if name in lower_map),
-            None,
-        ) or next(
-            (col for col in columns if col != name_column and col.lower() not in {"set", "smiles"}
-             and pd.api.types.is_numeric_dtype(df[col])),
-            None,
-        )
-        if target_column is None:
-            target_column = next(
-                (col for col in columns if col != name_column and col.lower() not in {"set", "smiles"}),
-                None,
-            )
         self.y_dropdown.blockSignals(True)
         self.names_dropdown.blockSignals(True)
         try:
@@ -547,12 +549,8 @@ class CheckMLTab(QWidget):
             self.y_dropdown.addItems(columns)
             self.names_dropdown.clear()
             self.names_dropdown.addItems(columns)
-            if target_column is not None:
-                self.y_dropdown.setCurrentText(target_column)
-            else:
-                self.y_dropdown.setCurrentIndex(-1)
-            if name_column is not None:
-                self.names_dropdown.setCurrentText(name_column)
+            self.y_dropdown.setCurrentIndex(-1)
+            self.names_dropdown.setCurrentIndex(-1)
         finally:
             self.y_dropdown.blockSignals(False)
             self.names_dropdown.blockSignals(False)
@@ -564,6 +562,7 @@ class CheckMLTab(QWidget):
             col for col in columns
             if col.lower() != "set" and not pd.api.types.is_numeric_dtype(df[col])
         ]
+        self._update_run_button()
         self._refresh_result_summary()
         self._refresh_sibling_tabs()
 
@@ -571,7 +570,8 @@ class CheckMLTab(QWidget):
         """Columns excluded automatically from the descriptors by CHECKML: only SMILES (any
         capitalization, even if it parses as numbers). 'Set' (user-defined test set) is also
         handled by CHECKML itself."""
-        return [col for col in self.csv_columns if col.lower() == "smiles"]
+        return [col for col in self.csv_columns
+                if col.lower() == "smiles" or (col.lower().startswith("smiles_") and len(col) > 7)]
 
     def get_extra_text_columns(self):
         """Text columns that would be used as descriptors (names, target, Set and SMILES excluded)."""
@@ -714,6 +714,19 @@ class CheckMLTab(QWidget):
             )
             return False
 
+        # Re-read so an edited CSV cannot bypass validation using an old preview.
+        try:
+            data = read_csv(self.csv_path)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "CHECKML", f"Could not read the input CSV:\n{error}")
+            return False
+        issues = checkml_input_issues(
+            data, self.y_dropdown.currentText(), self.names_dropdown.currentText(),
+        )
+        if issues:
+            QMessageBox.warning(self, "CHECKML", "\n\n".join(issues))
+            return False
+
         extra_text_columns = self.get_extra_text_columns()
         if extra_text_columns:
             QMessageBox.warning(
@@ -805,7 +818,7 @@ class CheckMLTab(QWidget):
 
         command = self._build_command()
         run_dir = os.path.dirname(self.csv_path)
-        report_path = Path(run_dir) / "CheckML_report_No_PFI.pdf"
+        report_path = _checkml_report_path(run_dir)
         report_stat = report_path.stat() if report_path.is_file() else None
         self._report_before_run = (
             (report_stat.st_mtime_ns, report_stat.st_size) if report_stat else None
@@ -834,10 +847,19 @@ class CheckMLTab(QWidget):
             self.manual_stop = True
             self.worker.stop()
 
+    def _update_run_button(self):
+        """Keep evaluation unavailable until both required roles are selected."""
+        target = self.y_dropdown.currentText()
+        names = self.names_dropdown.currentText()
+        self.run_button.setEnabled(bool(
+            self.csv_path and target and names and target != names
+            and not self.stop_button.isEnabled()
+        ))
+
     def _reset_ui_after_process(self):
         self._workflow_run_lock.release()
-        self.run_button.setDisabled(False)
         self.stop_button.setDisabled(True)
+        self._update_run_button()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.progress.hide()
@@ -860,7 +882,7 @@ class CheckMLTab(QWidget):
         # ROBERT also exits with code 0 when it stops on a bad input (i.e. an invalid option or a
         # CSV name with spaces), so success also needs the report the run is supposed to produce
         run_dir = os.path.dirname(self.csv_path) if self.csv_path else ""
-        report_path = Path(run_dir) / "CheckML_report_No_PFI.pdf"
+        report_path = _checkml_report_path(run_dir)
         report_stat = report_path.stat() if report_path.is_file() else None
         report_created = report_stat is not None and (
             self._report_before_run is None

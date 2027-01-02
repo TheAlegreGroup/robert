@@ -29,14 +29,14 @@ Executing the job
 
 .. code:: shell
 
-    python -m robert --predict --csv_test Robert_example_test.csv
+    robert --predict --csv_test Robert_example_test.csv
 
 .. note:: 
 
    The --csv_test option can be used as part of end-to-end workflows. For example, this option can be added
    to the "Full workflow from CSV" example:
    
-   :code:`python -m robert --names Name --y Target_values --csv_name Robert_example.csv --csv_test Robert_example_test.csv`
+   :code:`robert --names Name --y Target_values --csv_name Robert_example.csv --csv_test Robert_example_test.csv`
 
 **Options used:**
 
@@ -78,7 +78,7 @@ If you want to tabulate your results inside a report PDF, run this command line:
 
 .. code:: shell
 
-    python -m robert --report
+    robert --checkml
 
 .. |pdf_report_test| image:: ../images/pdf_icon.jpg
    :target: ../../_static/predictions_report.pdf

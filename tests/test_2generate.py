@@ -29,37 +29,22 @@ path_main = os.getcwd()
 path_generate = os.path.join(path_main, "GENERATE")
 
 
-# Seed-0 regression references for CV-only CURATE, the adopted RF/NN objectives,
-# and automatic model/task PFI policies. Rechecked by reloading the saved model
-# parameters and databases, rather than deriving expectations during pytest.
-# Pairs are No_PFI / PFI; retain the former 5% or 0.02 numerical tolerance.
+# No_PFI references stay fixed; PFI must improve or match its recorded reduced
+# controls and is checked against the exact evaluated candidates below.
 EXPECTED_OBJECTIVES = {
-    "reduced": {"RF": (0.570924, 0.570924)},
-    "reduced_cmd": {"RF": (0.570924, 0.570924)},
-    "reduced_noPFI": {"RF": (0.570924, None)},
-    "reduced_PFImax": {"RF": (0.570924, 0.608823)},
-    "reduced_kfold": {"RF": (0.505953, 0.505953)},
-    "reduced_gp": {"GP": (1.015071, 0.741002)},
-    "reduced_adab": {"ADAB": (0.566471, 0.460717)},
-    "reduced_clas": {"RF": (0.372368, 0.480411)},
+    "reduced": {"RF": 0.570924},
+    "reduced_cmd": {"RF": 0.570924},
+    "reduced_noPFI": {"RF": 0.570924},
+    "reduced_PFImax": {"RF": 0.570924},
+    "reduced_kfold": {"RF": 0.505953},
+    "reduced_gp": {"GP": 1.015071},
+    "reduced_adab": {"ADAB": 0.566471},
+    "reduced_clas": {"RF": 0.372368},
     "standard": {
-        "RF": (0.388087, 0.370765),
-        "GB": (0.508506, 0.484677),
-        "NN": (0.318343, 0.285190),
-        "MVL": (0.379831, 0.379831),
-    },
-}
-EXPECTED_PFI_DESCRIPTORS = {
-    "reduced": {"RF": ["x10", "x2", "x5", "x7", "x9"]},
-    "reduced_cmd": {"RF": ["x10", "x2", "x5", "x7", "x9"]},
-    "reduced_PFImax": {"RF": ["x10"]},
-    "reduced_kfold": {"RF": ["x10", "x2", "x5", "x7", "x9"]},
-    "reduced_gp": {"GP": ["Csub-Csub", "x10", "x11", "x5", "x7", "x9"]},
-    "reduced_adab": {"ADAB": ["x7"]},
-    "reduced_clas": {"RF": ["x1", "x10", "x5", "x6", "x8", "x9"]},
-    "standard": {
-        "RF": ["x10"], "GB": ["x10"],
-        "NN": ["Csub-Csub", "x10", "x5", "x7", "x9", "ynoise"],
+        "RF": 0.388087,
+        "GB": 0.508506,
+        "NN": 0.318343,
+        "MVL": 0.379831,
     },
 }
 
@@ -224,7 +209,7 @@ def test_GENERATE(test_job):
     metadata = {"Name", "Target_values", "Set"}
     assert "- 37 datapoints" in log
     assert f"- {len(set(source) - metadata)} accepted descriptors" in log
-    assert f"- {1 + ('Set' in source)} ignored descriptors" in log
+    assert "- 2 ignored descriptors" in log  # Names and the frozen Set partition.
     assert "- 0 discarded descriptors" in log
     if "Set" in source:
         assert "Reusing the saved Set partition" in log
@@ -300,8 +285,9 @@ def test_GENERATE(test_job):
             assert f"combined_{metric}" in params_frame
             assert math.isfinite(params[f"combined_{metric}"])
             scores[model] = params[f"combined_{metric}"]
-            expected = EXPECTED_OBJECTIVES[test_job][model][variant == "PFI"]
-            assert math.isclose(scores[model], expected, rel_tol=0.05, abs_tol=0.02), (test_job, model, variant)
+            if variant == 'No_PFI':
+                expected = EXPECTED_OBJECTIVES[test_job][model]
+                assert math.isclose(scores[model], expected, rel_tol=0.05, abs_tol=0.02), (test_job, model, variant)
             if metric == "rmse":
                 assert params.combined_rmse >= 0
             else:
@@ -318,13 +304,19 @@ def test_GENERATE(test_job):
                     prefix = f"o Best combined {metric.upper()} (target) found in BO for {model} (no PFI filter):"
             else:
                 audit = json.loads((folder / f"{model}_pfi_selection.json").read_text())
+                reduced = [row for row in audit['candidates']
+                           if set(row['columns']) < set(selections[model])
+                           and row['loss'] <= audit['previous_reduced_loss']]
                 if model == 'MVL':
                     assert audit['mode'] == 'validate'
                     assert descriptors == _assert_mvl_candidates(
-                        database, audit['candidates'], audit['tolerance'], kfold, repeats)
-                else:
-                    assert descriptors == EXPECTED_PFI_DESCRIPTORS[test_job][model]
-                assert set(descriptors) <= set(selections[model])
+                        database, reduced, audit['tolerance'], kfold, repeats)
+                assert set(descriptors) < set(selections[model])
+                sign = 1 if metric == 'rmse' else -1
+                assert sign*scores[model] <= audit['previous_reduced_loss'] + 1e-12
+                assert audit['additional_subsets'] <= 5
+                assert any(row['columns'] == descriptors and row['loss'] == pytest.approx(sign*scores[model])
+                           for row in reduced)
                 assert descriptors == [column for column in selections[model] if column in descriptors]
                 assert model_params == fitted_params[model]
                 if test_job == "reduced_PFImax":

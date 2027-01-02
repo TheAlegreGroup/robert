@@ -15,6 +15,19 @@ Before enabling these jobs:
 To release, change `ROBERT_VERSION` in `robert/_version.py` to a version higher than the one on `master` and merge the PR after its required check passes. The resulting `master` pipeline publishes the final version if it is also newer than the versions on PyPI. If PyPI cannot be queried, the release job fails without uploading. If the token or context is missing, the release job cannot publish.
 ## Tests and coverage
 
+Until the coordinated ROBERT 2.4.0 / CheckML 1.0.0 releases are published, CI
+installs the current ROBERT checkout together with the CheckML
+`split-checkml-package` source branch in one pip transaction. This avoids the
+published CheckML 0.1 release, whose Python range excludes 3.14, and keeps pip
+from replacing the ROBERT checkout with a published backend. Release dependency
+metadata is unchanged. `ROBERT_CHECKML_SOURCE` can select an exact reviewed
+commit, a local source, or `checkml==1.0.0` once that release is available.
+After both releases are published, restore the installer's PyPI default.
+
+CI installs WeasyPrint 70 and its native text libraries only as test tooling for
+the optional `compare_robert_versions.py` summary PDF. CheckML's report renderer
+and ROBERT's declared runtime dependencies continue to use ReportLab/PyMuPDF.
+
 The active Linux workflow has two test jobs. `build-and-test-core` runs the scientific workflows on four parallel nodes. `build-and-test-gui` runs GUI, bot and Chromium tests on two parallel nodes, with separate processes for each GUI phase. All collected tests under `tests/` and `robert/gui_easyrob/` are assigned once; the stateful CURATE through PREDICT tests stay together. The GUI job uses Xvfb and checks that Qt and WeasyPrint can render before the tests start.
 
 `coverage-gate` waits for both test jobs, verifies that all six bins completed the entire collection without duplicates, combines their relative-path branch coverage files, and reports ROBERT's Python coverage without a minimum threshold. It also reports coverage for `robert/gui_easyrob` separately. JavaScript is exercised by Chromium smoke tests, but its lines are not included in Python coverage. The PyPI publish job still runs only on `master`, after both test jobs and the coverage job pass.
@@ -31,7 +44,7 @@ checks require the new `CheckML_` PDF naming convention.
 
 ## Codecov after the repository transfer
 
-The GitHub and Read the Docs landing pages use the same CircleCI and Codecov badges for `TheAlegreGroup/robert` on `master`. Read the Docs includes the badge definitions from `docs/README.rst` through `docs/index.rst`.
+The GitHub and Read the Docs landing pages use the same CircleCI and Codecov badges for `TheAlegreGroup/robert` on `master`. Read the Docs includes the badge definitions from `README.md` through `docs/index.md`.
 
 Coverage history and upload credentials must also be configured for the organization repository; updating badge URLs alone does not move the old personal repository's coverage. If Codecov shows **unknown**:
 

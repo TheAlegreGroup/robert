@@ -32,7 +32,7 @@ Executing the job
 
 .. code:: shell
 
-    python -m robert --names Name --y Target_values --csv_name Robert_example.csv --curate
+    robert --names Name --y Target_values --csv_name Robert_example.csv --curate
 
 **Options used:** 
 

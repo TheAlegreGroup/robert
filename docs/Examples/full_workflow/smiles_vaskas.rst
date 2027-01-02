@@ -17,7 +17,9 @@ Reproducibility warning
 
 .. warning::
 
-   **Update to AQME v1.6.0 or higher to obtain fully reproducible results!** You can do it with :code:`pip install aqme --upgrade`.
+   **Use the same AQME and chemistry dependency versions when comparing descriptor results.**
+   The current installation uses AQME 2.1.0 and xTB 6.8.0; older published
+   example results may differ after upgrading.
    Otherwise, it may not be possible to exactly reproduce the results due to subtle differences in the 
    generated xTB descriptors (0.1% changes in most cases).
 
@@ -54,31 +56,19 @@ The CSV database contains parameters used in the AQME workflow:
 Required packages
 +++++++++++++++++
 
-* **Openbabel:** Install Openbabel with conda-forge:
+Use Python 3.14 and the pinned AQME 2.1.0 chemistry stack. The recommended
+``environment/env_robert.yaml`` file installs these dependencies together.
+For an existing Python 3.14 ROBERT environment:
 
-.. code:: shell
+.. code-block:: shell
 
-    conda install -y -c conda-forge openbabel=3.1.1
+   conda install -y -c conda-forge openbabel=3.2.1 xtb=6.8.0 tblite=0.8.0 tblite-python=0.8.0
+   python -m pip install aqme==2.1.0
 
-* **AQME:** Install (or update) AQME with conda-forge (or follow the instructions from `their ReadtheDocs <https://aqme.readthedocs.io>`__):
-
-.. code:: shell
-
-    pip install aqme
-
-* **xTB:** Install xTB with conda-forge (or follow the instructions from `their documentation <https://xtb-docs.readthedocs.io>`__):
-
-.. code:: shell
-
-    conda install -y -c conda-forge xtb
-
-.. warning::
-
-  Due to an update in the libgfortran library, **xTB** and **CREST** may encounter issues during optimizations. If you plan to use them, please make sure to run the following command **after** installing them:
-
-.. code-block:: shell 
-
-   conda install conda-forge::libgfortran=14.2.0
+Let conda-forge select the matching Fortran runtimes; do not pin the older
+``libgfortran=14.2.0`` runtime. See the
+`AQME installation instructions <https://aqme.readthedocs.io/en/latest/Quickstart/setup.html>`_
+for additional optional chemistry programs.
 
 Executing the job
 +++++++++++++++++
@@ -93,7 +83,7 @@ Executing the job
 
 .. code:: shell
 
-    python -m robert --aqme --y "barrier" --csv_name "vaska_short.csv" --qdescp_keywords "--qdescp_atoms ['Ir']"
+    robert --aqme --y "barrier" --csv_name "vaska_short.csv" --qdescp_keywords "--qdescp_atoms ['Ir']"
 
 **Options used:**
 

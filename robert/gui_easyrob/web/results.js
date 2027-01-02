@@ -172,7 +172,7 @@
   }
 
   function appendRecommendation(target, value) {
-    const almosLink = '<a href="https://github.com/MiguelMartzFdez/almos">ALMOS</a>';
+    const almosLink = '<a href="https://github.com/TheAlegreGroup/almos">ALMOS</a>';
     value.split(almosLink).forEach((part, index) => {
       if (index) {
         const link = document.createElement("button");

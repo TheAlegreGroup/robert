@@ -1,0 +1,98 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robert"
+dynamic = ["version"]
+description = "Refiner and Optimizer of a Bunch of Existing Regression Tools"
+readme = {text = "Documentation in Read The Docs: https://robert.readthedocs.io", content-type = "text/markdown"}
+requires-python = ">=3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    {name = "Juan V. Alegre Requena", email = "jv.alegre@csic.es"},
+    {name = "David Dalmau"},
+]
+keywords = [
+    "workflows",
+    "machine learning",
+    "cheminformatics",
+    "data curation",
+    "prediction",
+    "automated",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Topic :: Software Development :: Build Tools",
+    "Programming Language :: Python :: 3.14",
+]
+# CheckML inherits this shared scientific and PDF/Word runtime through ROBERT.
+# Add shared dependencies here so CheckML needs no separate dependency catalog.
+dependencies = [
+    # AQME 2.1.0 pins 6.0.4; permit it alongside the newest stable patch.
+    "PyYAML>=6.0.4,<=6.0.5",
+    "matplotlib==3.11.2",
+    "pandas==3.1.2",
+    "numpy==2.5.5",
+    "seaborn==0.13.2",
+    "scipy==1.18.1",
+    "scikit-learn==1.10.0",
+    "threadpoolctl==3.8.0",
+    "numba==0.68.1",
+    "shap==0.54.1",
+    "reportlab>=4.2,<5",
+    "PyMuPDF==2.3",
+    "python-docx==1.2.0",
+    "psutil==7.2.2",
+    "checkml==1.0.0",
+]
+
+[project.optional-dependencies]
+optimization = ["bayesian-optimization==3.4.0"]
+desktop = [
+    "PySide6==6.12.1",
+    "keyring==25.7.0; sys_platform != 'win32'",
+    "pdfplumber==0.11.11",
+    "openpyxl==3.1.5",
+    "ansi2html==1.9.5",
+    "requests==2.34.2",
+    "robert[chemistry]",
+]
+chemistry = ["rdkit==2026.9.3"]
+# Refer to the feature groups to keep each third-party version pin in one place.
+full = ["robert[optimization,desktop,chemistry]"]
+
+[project.urls]
+Homepage = "https://github.com/TheAlegreGroup/robert"
+Documentation = "https://robert.readthedocs.io"
+Releases = "https://github.com/TheAlegreGroup/robert/releases"
+
+[project.scripts]
+robert = "robert.robert:cli"
+easyrob = "robert.gui_easyrob.easyrob_launcher:main"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["robert", "robert.*"]
+namespaces = false
+
+[tool.setuptools.dynamic]
+version = {attr = "robert._version.ROBERT_VERSION"}
+
+[tool.setuptools.package-data]
+robert = ["icons/*"]
+"robert.gui_easyrob" = [
+    "assets/*.gif",
+    "web/*.html",
+    "web/*.css",
+    "web/*.js",
+    "web/*.gif",
+    "web/*.png",
+    "tutorials/*.md",
+    "tutorials/tutorial_images/*/*.png",
+]
+"robert.gui_easyrob.bot" = ["knowledge/*.json", "knowledge_sources/*.json"]

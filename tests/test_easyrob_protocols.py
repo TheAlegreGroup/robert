@@ -77,10 +77,10 @@ def test_gui_commands_round_trip_through_real_cli_parser(easyrob_window, tmp_pat
             monkeypatch.setattr('sys.argv', ['robert', *tokens[4:]])
             args = command_line_args('command', None)
             assert args.all_models is all_models
-            flags = [args.curate, args.generate, args.verify, args.predict, args.report]
+            flags = [args.curate, args.generate, args.verify, args.predict, args.checkml]
             assert sum(flags) == (workflow != 'Full Workflow')
             if workflow == 'REPORT':
-                assert args.report and not args.csv_name and not args.csv_test
+                assert args.checkml and not args.report and not args.csv_name and not args.csv_test
             elif workflow == 'PREDICT':
                 assert args.predict and args.csv_name == source.name
                 assert args.csv_test == str(external)

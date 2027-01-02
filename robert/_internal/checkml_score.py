@@ -1,14 +1,14 @@
-"""Shared CheckML score rounding and tier helpers."""
+"""Shared CheckML score rounding and muted presentation colors."""
 
 from decimal import Decimal, ROUND_HALF_UP
 from robert._internal._metrics import finite_metric
 
 _TIER_COLORS = {
-    'VERY WEAK': {'rgb': (1.0, 0.42, 0.42), 'text_hex': '#b00020'},
-    'WEAK': {'rgb': (1.0, 0.55, 0.29), 'text_hex': '#c85f24'},
-    'MODERATE': {'rgb': (1.0, 0.79, 0.38), 'text_hex': '#a77b16'},
-    'STRONG': {'rgb': (0.60, 0.78, 0.95), 'text_hex': '#276dd6'},
-    'VERY STRONG': {'rgb': (0.38, 0.60, 0.80), 'text_hex': '#1b5e20'},
+    'VERY WEAK': {'rgb': (197 / 255, 102 / 255, 102 / 255), 'text_hex': '#9e3a3a'},
+    'WEAK': {'rgb': (204 / 255, 153 / 255, 123 / 255), 'text_hex': '#a45f3d'},
+    'MODERATE': {'rgb': (197 / 255, 197 / 255, 125 / 255), 'text_hex': '#6f6f2c'},
+    'STRONG': {'rgb': (148 / 255, 181 / 255, 201 / 255), 'text_hex': '#4f7087'},
+    'VERY STRONG': {'rgb': (155 / 255, 165 / 255, 227 / 255), 'text_hex': '#4a5596'},
     'UNKNOWN': {'rgb': (0.4, 0.4, 0.4), 'text_hex': '#666666'},
 }
 
@@ -19,7 +19,7 @@ def round_checkml_score(score):
 
 
 def checkml_score_tier(score):
-    """Return the five-tier label used by the 0-10 CheckML score bars."""
+    """Return the legacy categorical band for internal assessments and old clients."""
     if not finite_metric(score):
         return 'UNKNOWN'
     score = round_checkml_score(score)
@@ -49,5 +49,28 @@ def checkml_tier_color(tier, output='rgb'):
 
 
 def checkml_score_color(score, output='rgb'):
-    """Return the color for a score's rounded tier."""
-    return checkml_tier_color(checkml_score_tier(score), output=output)
+    """Blend the shared muted palette continuously using the unrounded score.
+
+    Integer tiers remain available for legacy assessment logic, but the displayed
+    score bar changes smoothly rather than jumping at a rounded-score boundary.
+    """
+    if not finite_metric(score):
+        return checkml_tier_color('UNKNOWN', output=output)
+    if output not in ('rgb', 'hex', 'text_hex'):
+        raise ValueError("output must be 'rgb', 'hex', or 'text_hex'")
+    position = max(0.0, min(10.0, float(score))) / 2.5
+    lower = min(int(position), 3)
+    weight = position - lower
+    stops = ('VERY WEAK', 'WEAK', 'MODERATE', 'STRONG', 'VERY STRONG')
+    if output == 'text_hex':
+        def channels(tier):
+            value = _TIER_COLORS[tier]['text_hex']
+            return tuple(int(value[index:index + 2], 16) / 255 for index in (1, 3, 5))
+        start, end = channels(stops[lower]), channels(stops[lower + 1])
+    else:
+        start = _TIER_COLORS[stops[lower]]['rgb']
+        end = _TIER_COLORS[stops[lower + 1]]['rgb']
+    color = tuple(left + (right - left) * weight for left, right in zip(start, end))
+    if output == 'rgb':
+        return color
+    return '#{:02x}{:02x}{:02x}'.format(*(round(channel * 255) for channel in color))

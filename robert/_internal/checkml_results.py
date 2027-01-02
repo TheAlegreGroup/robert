@@ -1,7 +1,7 @@
 """
 Results of a CHECKML run, for scripts and Jupyter notebooks.
 
-    from robert.checkml import checkml
+    from checkml import checkml
 
     results_checkml = checkml(csv_name="checkml_example.csv", names="Name", y="Target_values")
 
@@ -119,7 +119,7 @@ class CheckMLResults:
 def build(data_score: dict, warnings_dict: dict, suffix: str, pred_type: str, model: str = '',
           pdf: str | None = None, robert_version: str = '') -> CheckMLResults:
     """Collect one PDF's results from REPORT's data_score and warnings dictionaries."""
-    from robert.report import report
+    from checkml.report import report
     from robert._internal._metrics import finite_metric, score_protocol_available
 
     def get(key):

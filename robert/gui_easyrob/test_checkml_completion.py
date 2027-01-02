@@ -18,7 +18,7 @@ def test_checkml_nonzero_exit_shows_error_notification(tmp_path, monkeypatch):
     try:
         tab._on_process_finished(2)
         assert notices == [("CHECKML", "CHECKML finished with errors (exit code 2). Check the log above.")]
-        assert tab.run_button.isEnabled()
+        assert not tab.run_button.isEnabled()
     finally:
         tab.close()
 
@@ -32,7 +32,7 @@ def test_checkml_missing_report_shows_error_notification(tmp_path, monkeypatch):
     try:
         tab._on_process_finished(0)
         assert notices == [("CHECKML", "CHECKML did not create a new report. Check the log above.")]
-        assert tab.run_button.isEnabled()
+        assert not tab.run_button.isEnabled()
     finally:
         tab.close()
 

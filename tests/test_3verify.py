@@ -75,8 +75,9 @@ def _independent_verification(folder):
     result = {'cv': repeated(X, y)}
     constant = pool[saved.y].mode().iloc[0] if classification else y.mean()
     result['y_mean'] = metric(y, np.full(len(y), constant))
-    shuffled = pool[saved.y].sample(frac=1, random_state=int(saved.seed)).to_numpy()
-    result['y_shuffle'] = repeated(X, shuffled)
+    result['y_shuffle'] = np.mean([
+        repeated(X, np.random.default_rng(seed).permutation(y)) for seed in range(5)
+    ])
     binary = {column for column in columns if raw[column].nunique() == 2}
     result['binary'] = binary
     binarized = raw.ge(raw.median()).astype(int)
@@ -92,9 +93,16 @@ def _independent_verification(folder):
         result['pool_size'] = len(y)
     else:
         # Reporting assesses boundary CV across all rows; optimization uses only CV rows.
-        ordered = pd.concat([pool, database.loc[database.Set.eq('Test')]])
+        # Boundary geometry uses the full internal dataset, independently of
+        # the primary holdout's membership, scaling and tie order.
+        ordered = database.sort_values(
+            [saved.names, saved.y, *columns], kind='stable',
+            key=lambda values: values.astype(str) if values.name == saved.names else values)
         order = np.argsort(ordered[saved.y].to_numpy(), kind='stable')
-        all_X = scaler.transform(ordered[columns])[order]
+        # Match the canonical row-major numerical layout before scaling; tiny
+        # summation-order differences can change nonlinear optimizer stopping.
+        full_matrix = np.ascontiguousarray(ordered[columns].to_numpy(dtype=float))
+        all_X = StandardScaler().fit_transform(full_matrix)[order]
         all_y = ordered[saved.y].to_numpy()[order]
         values = []
         for fit, hold in KFold(n_splits=int(saved.kfold), shuffle=False).split(all_X):
@@ -117,8 +125,12 @@ def _assert_verification(lines, reference, classification):
             assert f'{label}: N/A' in line
             if label == 'onehot':
                 if reference['binary']:
-                    reported = set(line.rsplit('(', 1)[1].rstrip(')\n').split(', '))
-                    assert reported == reference['binary']
+                    reported = line.rsplit('(', 1)[1].rstrip(')\n').split(', ')
+                    truncated = reported[-1] == '...'
+                    displayed = set(reported[:-1] if truncated else reported)
+                    assert displayed <= reference['binary']
+                    assert len(displayed) == min(3, len(reference['binary']))
+                    assert truncated == (len(reference['binary']) > 3)
                 else:
                     assert 'all descriptors collapse to a constant' in line
             else:
@@ -209,8 +221,8 @@ def test_VERIFY(test_job):
         ):  # focus on the PFI since there is an unclear test
             start_reading = True
         if start_reading:
-            if ("Results of flawed models and sorted cross-validation:" in line
-                    or (test_job == "clas" and "Results of flawed models and leverage validation:" in line)):
+            if ("Results of flawed models, unscored baselines and sorted cross-validation:" in line
+                    or (test_job == "clas" and "Results of flawed models, unscored baselines and leverage validation:" in line)):
                 results_line = True
                 reference = _independent_verification(Path(path_main) / 'GENERATE/Best_model/PFI')
                 _assert_verification(outlines[i+1:i+7], reference, test_job == 'clas')

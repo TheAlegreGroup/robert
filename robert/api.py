@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import tempfile
 import warnings
@@ -28,12 +29,12 @@ from robert._internal.argument_parser import set_options, var_dict
 from robert.curate import curate
 from robert.generate import generate
 from robert.predict import predict as predict_module
-from robert.report import report as report_module
 from robert._internal.reproducibility import reproducible
 from robert._internal._output import protected_workflow
 from robert._internal._api_execution import run_discovery as _run_discovery
 from robert.utils import _apply_full_refit_split_conformal, load_model, load_params
 from robert.verify import verify
+
 
 _NAME_COL = '__robert_name__'
 _DEFAULT_Y = '__robert_y__'
@@ -108,25 +109,31 @@ class RobertModel(BaseEstimator):
         ROBERT module folders are replaced on fit; ``cleanup`` removes managed output.
     :param names: Optional identifier column in a DataFrame, treated as metadata.
         Identifiers and indices may repeat; predictions preserve row order.
-    :param report: Generate the PDF report during fit (default False).
-        Requires native PDF libraries.
+    :param checkml: Run the final CheckML stage during fit (default True),
+        generating PDF and Word methods reports. Requires full output mode
+        and pip-installed PDF dependencies. The CheckML object is available in
+        ``checkml_`` and its result mapping in ``checkml_results_``.
     :param seed: Integer random seed, or None for ROBERT's default.
     :param y_column: Target column extracted by ``fit(table)`` without a separate y.
     :param kwargs: ROBERT modeling options such as ``model``, ``kfold``, ``n_iter``,
         ``ignore``, ``discard``, ``categorical``, ``ml_workers`` (default 4, capped
         to usable CPUs and the administrator's worker limit), and
-        ``output_mode`` (``'full'`` or ``'scores'``). Scores mode skips figures/PDF,
-        retains numerical evaluation in ``evaluation_results_``, and accepts
+        ``output_mode`` (``'full'`` or ``'scores'``). Use ``checkml=False`` with
+        scores mode to skip figures and PDF/Word reports. Scores mode retains
+        numerical evaluation in ``evaluation_results_`` and accepts
         ``explanations=False`` to mark SHAP/PFI relevance as unassessed.
         Unknown options raise ValueError.
 
-    ``fit`` runs CURATE, GENERATE, VERIFY and PREDICT. ``predict`` reuses fitted
-    preprocessing and the estimator in memory, without writing new plots or CSVs.
+    ``fit`` runs CURATE, GENERATE, VERIFY, PREDICT and, by default, CheckML.
+    ``predict`` reuses fitted preprocessing and the estimator in memory,
+    without writing new plots or CSVs.
     The CLI's splitting, curation and scaling protocols are unchanged.
     """
 
     def __init__(self, problem_type='reg', filter_mode='pfi', workdir=None,
-                 names=None, report=False, seed=None, y_column=None, **kwargs):
+                 names=None, checkml=True, seed=None, y_column=None, **kwargs):
+        if 'report' in kwargs:
+            raise ValueError("The 'report' API option was renamed to 'checkml'; use checkml=True or checkml=False.")
         if 'type' in kwargs:
             warnings.warn("Passing 'type' is deprecated; use 'problem_type'.", DeprecationWarning, stacklevel=2)
             if problem_type != 'reg':
@@ -140,7 +147,7 @@ class RobertModel(BaseEstimator):
         self.problem_type = problem_type
         self.filter_mode = filter_mode
         self._user_names_col = names
-        self.run_report = report
+        self.checkml = checkml
         self.y_column_init = y_column
         self._workdir_raw = workdir
         self._seed_explicit = seed
@@ -157,12 +164,12 @@ class RobertModel(BaseEstimator):
         from robert._internal._presentation import validate_presentation
         validate_workers(self._rob_kwargs.get('ml_workers', var_dict['ml_workers']))
         validate_presentation(set_options(self._rob_kwargs))
-        if self.run_report and self._rob_kwargs.get('output_mode') == 'scores':
-            raise ValueError("report=True requires output_mode='full'; scores mode produces structured results without a PDF.")
+        if not isinstance(self.checkml, bool):
+            raise TypeError('checkml must be True or False.')
+        if self.checkml and self._rob_kwargs.get('output_mode') == 'scores':
+            raise ValueError("checkml=True requires output_mode='full'; scores mode produces structured results without PDF/Word reports.")
         if self.filter_mode not in ('pfi', 'no_pfi'):
             raise ValueError("filter_mode must be 'pfi' or 'no_pfi'.")
-        if not isinstance(self.run_report, bool):
-            raise TypeError('report must be True or False.')
         if self._seed_explicit is not None and (
                 isinstance(self._seed_explicit, bool) or not isinstance(self._seed_explicit, Integral)
                 or not 0 <= self._seed_explicit < 2**32):
@@ -194,7 +201,7 @@ class RobertModel(BaseEstimator):
         """Return constructor options for sklearn cloning and parameter searches."""
         return dict(problem_type=self.problem_type, filter_mode=self.filter_mode,
                     workdir=self._workdir_raw, names=self._user_names_col,
-                    report=self.run_report, seed=self._seed_explicit,
+                    checkml=self.checkml, seed=self._seed_explicit,
                     y_column=self.y_column_init, **self._rob_kwargs)
 
     def set_params(self, **params):
@@ -349,22 +356,41 @@ class RobertModel(BaseEstimator):
         self._reset_fit()
         train_frame = self._build_train_frame(frame, target)
         workdir = self._ensure_workdir()
-        train_path = workdir / '_robert_train.csv'
-        train_frame.to_csv(train_path, index=False)
+        source_path = getattr(self, '_csv_source_path', None)
+        train_path = Path(source_path) if source_path is not None else workdir / '_robert_train.csv'
+        if source_path is None:
+            train_frame.to_csv(train_path, index=False)
         base = copy.deepcopy(self._rob_kwargs)
         base.update(command_line=False, csv_test='', type=self.problem_type)
+        external = getattr(self, '_csv_external_frame', None)
+        if external is not None:
+            external = external.copy()
+            original_test = getattr(self, '_csv_external_path', None)
+            if names_col in external and original_test is not None:
+                test_path = Path(original_test)
+            else:
+                if names_col not in external:
+                    external.insert(0, names_col, [f'row-{i:08}' for i in range(len(external))])
+                test_path = workdir / '_robert_test.csv'
+                external.to_csv(test_path, index=False)
+            base['csv_test'] = str(test_path)
         if self._seed_explicit is not None:
             base['seed'] = int(self._seed_explicit)
         try:
             result = _run_discovery(workdir=workdir, train_path=train_path, target=str(target.name),
-                                    names=names_col, options=base, report=self.run_report)
-            if self.run_report:
-                self.report_results_ = result['report_results']
-            if result.get('report_results') is not None:
-                self.evaluation_results_ = result['report_results']
+                                    names=names_col, options=base, checkml=self.checkml)
+            if self.checkml:
+                self.checkml_results_ = result['checkml_results']
+            if result.get('checkml_results') is not None:
+                self.evaluation_results_ = result['checkml_results']
             encoder = result['encoder']
             self._retain_fitted_model(workdir, encoder, result.get('retained_models', {}))
             self._fit_cv_models()
+            if self.checkml:
+                from checkml import checkml as CheckML
+                self.checkml_ = CheckML.from_results(
+                    self.checkml_results_, model_name=getattr(self, 'model_data_', {}).get('model'),
+                    variant='PFI' if self.filter_mode_ == 'pfi' else 'No PFI', workdir=workdir)
         except SystemExit as error:
             self._reset_fit()
             raise RuntimeError(f'ROBERT stopped before fit completed. See the module logs in {workdir}.') from error
@@ -381,7 +407,17 @@ class RobertModel(BaseEstimator):
         return self
 
     def _retain_fitted_model(self, workdir, encoder, retained_models=None):
-        subdir = 'PFI' if self.filter_mode == 'pfi' else 'No_PFI'
+        self.filter_mode_ = self.filter_mode
+        subdir = 'PFI' if self.filter_mode_ == 'pfi' else 'No_PFI'
+        folder = workdir / 'GENERATE/Best_model' / subdir
+        if self.filter_mode_ == 'pfi' and not any(
+                not path.stem.endswith('_db') for path in folder.glob('*.csv')):
+            audits = list((workdir / 'GENERATE/Raw_data/PFI').glob('*_pfi_selection.json'))
+            if audits and all(json.loads(path.read_text(encoding='utf-8')).get('status') ==
+                              'reduction_unavailable' for path in audits):
+                self.filter_mode_ = 'no_pfi'
+                subdir = 'No_PFI'
+                warnings.warn('PFI reduction unavailable; using the No PFI model.', UserWarning)
         path = _find_params_csv(workdir / 'GENERATE/Best_model' / subdir)
         adapter = _ParamsAdapter(self._seed_explicit if self._seed_explicit is not None else var_dict['seed'], self.problem_type)
         model_data = load_params(adapter, str(path))
@@ -446,7 +482,7 @@ class RobertModel(BaseEstimator):
         oof = np.empty((len(self._training_y_), repeats))
         for repeat in range(repeats):
             cv = make_cv(self._training_y_, self.problem_type_, folds,
-                         random_state=repeat, context='API training pool')
+                         repeats=None, random_state=repeat, context='API training pool')
             for train, valid in cv.split(self._training_X_, self._training_y_):
                 model = clone(self.estimator_)
                 try:
@@ -534,7 +570,7 @@ class RobertModel(BaseEstimator):
         """Return a copy of the selected model, parameters, descriptors and task."""
         check_is_fitted(self, msg='Call fit before best_model_info.')
         return copy.deepcopy(dict(model=self.model_data_['model'], params=self.model_data_['params'],
-                                  descriptors=self.X_columns_, filter_mode=self.filter_mode,
+                                  descriptors=self.X_columns_, filter_mode=self.filter_mode_,
                                   y=self.y_col_, problem_type=self.problem_type_))
 
     def score(self, X, y):
@@ -550,3 +586,116 @@ class RobertModel(BaseEstimator):
         if pd.isna(values).any():
             raise ValueError('y contains missing class labels.')
         return float(np.mean(values == predicted))
+
+
+
+def _csv_table(csv_path, *, names=None, target=None):
+    """Read a user table with the CLI delimiter rules and unchanged identifiers."""
+    from robert._internal._csv import read_csv, csv_header
+    if not isinstance(csv_path, (str, os.PathLike)) or not str(csv_path).strip():
+        raise TypeError('Provide a CSV filesystem path, not an X matrix or y array.')
+    path = Path(csv_path).expanduser().resolve(strict=True)
+    header = csv_header(path)
+    normalized = [column.casefold() for column in header]
+    if len(set(normalized)) != len(normalized):
+        raise ValueError('CSV column names must be unique, including capitalization.')
+    frame = read_csv(path)
+    validate_frame(frame)
+    for role, column in (('names', names), ('y', target)):
+        if column is not None:
+            if not isinstance(column, str) or not column.strip():
+                raise ValueError(f'{role} must be a nonempty CSV column name.')
+            if column not in frame:
+                raise ValueError(f'{role} column {column!r} not found in {path.name}.')
+    if names is not None and names == target:
+        raise ValueError('The target column cannot also be the names column.')
+    if names is not None:
+        frame[names] = read_csv(path, usecols=[names], dtype=str, keep_default_na=False)[names]
+    return path, frame
+
+
+class RobertRun(RobertModel):
+    """CSV-first workflow returned by :func:`robert`.
+
+    ``csv_name`` identifies training/evaluation data; ``csv_test`` identifies
+    new prediction data. Name and target columns are selected by their labels.
+    """
+
+    def fit(self, csv_name, *, names=None, y=None, csv_test=None):
+        """Run discovery using one CSV, with an optional external prediction CSV."""
+        name_column = names if names is not None else self._user_names_col
+        target_column = y if y is not None else self.y_column_init
+        if not isinstance(target_column, str) or not target_column.strip():
+            raise ValueError('Set y to the target column name in csv_name.')
+        path, frame = _csv_table(csv_name, names=name_column, target=target_column)
+        external_path, external = (None, None)
+        if csv_test is not None:
+            external_path, external = _csv_table(csv_test)
+            # Preserve optional IDs with leading zeros/literal NA values.
+            if name_column is not None and name_column in external:
+                external_path, external = _csv_table(csv_test, names=name_column)
+        target = frame.pop(target_column)
+        self._csv_source_path = path if name_column is not None else None
+        self._csv_external_path = external_path
+        self._csv_external_frame = external
+        try:
+            super().fit(frame, target, names=name_column)
+        finally:
+            self._csv_source_path = None
+            self._csv_external_path = None
+            self._csv_external_frame = None
+        self.csv_name_ = path
+        self.csv_test_ = external_path
+        self.n_features_in_ = len(self.input_features_)
+        self.feature_names_in_ = np.asarray(self.input_features_, dtype=object)
+        return self
+
+    def predict(self, csv_test, *, names=None, return_std=False,
+                return_uncertainty=False, prediction_mode='cv'):
+        """Predict rows from csv_test in file order using the fitted model."""
+        check_is_fitted(self, msg='Run robert(csv_name=..., names=..., y=...) first.')
+        _, frame = _csv_table(csv_test, names=names)
+        return super().predict(frame, return_std=return_std,
+                               return_uncertainty=return_uncertainty, prediction_mode=prediction_mode)
+
+    def score(self, csv_test, *, y=None, names=None):
+        """Score a labelled prediction CSV using its target column."""
+        check_is_fitted(self)
+        _, frame = _csv_table(csv_test, names=names, target=y or self.y_col_)
+        values = frame[y or self.y_col_].to_numpy()
+        predicted = self.predict(csv_test=csv_test, names=names)
+        if self.problem_type_ == 'reg':
+            return float(r2_score(values, predicted))
+        if pd.isna(values).any():
+            raise ValueError('The target column contains missing class labels.')
+        return float(np.mean(values == predicted))
+
+
+def robert(csv_name, *, names=None, y=None, csv_test=None, workdir=None, **options):
+    """Run ROBERT from a CSV and return fitted predictions and a CheckML object.
+
+    Examples::
+
+        run = robert(csv_name='training.csv', names='Name', y='Target')
+        predictions = run.predict(csv_test='new_data.csv')
+        print(run.checkml_.score_interpolation)
+
+    Other ROBERT options are supplied in the same call. Output is written to
+    workdir (the current directory by default), matching terminal workflows.
+    """
+    if 'destination' in options:
+        if workdir is not None:
+            raise ValueError('Pass only one of workdir or destination.')
+        workdir = options.pop('destination')
+    if 'type' in options:
+        if 'problem_type' in options:
+            raise ValueError('Pass only one of type or problem_type.')
+        options['problem_type'] = options.pop('type')
+    if 'y_column' in options:
+        raise ValueError('Use y to select the target column in csv_name.')
+    if 'model' in options and isinstance(options['model'], str):
+        from robert.utils import format_lists
+        options['model'] = format_lists(options['model'])
+    run = RobertRun(names=names, y_column=y,
+                    workdir=Path.cwd() if workdir is None else workdir, **options)
+    return run.fit(csv_name=csv_name, names=names, y=y, csv_test=csv_test)

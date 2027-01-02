@@ -21,6 +21,7 @@ def test_real_desktop_bootstrap_modes(tmp_path, mode):
     script.write_text('''
 import importlib, json, sys, traceback
 from pathlib import Path
+import robert.gui_easyrob  # Apply the desktop DLL setup before importing Qt.
 from PySide6.QtCore import QSettings, QTimer, QUrl
 from PySide6.QtWidgets import QApplication
 from PySide6.QtWebEngineWidgets import QWebEngineView

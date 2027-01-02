@@ -82,10 +82,14 @@ The all-descriptor model is a finalist control. Test rows do not participate in
 proposal generation or selection. The smallest evaluated subset within 1% of
 the best MAE/RMSE is selected; for R2, the tolerance is an absolute score gap.
 PFI subsequently operates only on the chosen subset. For MVL, the default
-``mvl_pfi_mode="validate"`` compares the proposed pruned model with the unpruned
-one using the same CV objective and simplicity tolerance. The PFI variant can
-therefore retain the original subset. ``mvl_pfi_mode="legacy"`` always accepts
-pruning. An explicit ``pfi_max`` constrains eligible subsets.
+``mvl_pfi_mode="validate"`` compares the original reduced proposal with up to
+five additional PFI-ranked subsets using the same development objective and
+simplicity tolerance. Previously evaluated MVL objectives are reused.
+Every PFI support must be a nonempty strict subset of the selected No_PFI
+support. A one-descriptor No_PFI model has no PFI variant; its selection audit
+records ``reduction_unavailable``. ``mvl_pfi_mode="legacy"`` accepts the original
+reduced proposal without additional subset trials. An explicit ``pfi_max`` is
+an upper bound and never permits the complete No_PFI support.
 
 Bounded screening controls
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -112,12 +116,12 @@ The controls are:
   units, ``alpha=0.0001`` and ``max_iter=200``.
   ``nn_control=False`` also disables this PFI candidate.
 * A compact RF control using the top three development-fold PFI descriptors
-  from the saved full pool, with ``max_features=0.7`` and ``max_samples=0.5``.
+  from the native No_PFI support, with ``max_features=0.7`` and ``max_samples=0.5``.
   All other parameters come from the normal RF search. An explicit ``pfi_max``
   limits its support. Explicit legacy/training-importance overrides retain
   their requested behavior.
 
-A PFI control can recover a descriptor excluded from the primary No_PFI pool.
+A PFI control remains strictly inside the corresponding native No_PFI support.
 Its saved database includes those columns, and the original test membership is
 preserved. These three proposals and their development objectives are saved in
 ``GENERATE/Raw_data/No_PFI/control_candidates.json``; their databases are in
@@ -125,8 +129,8 @@ preserved. These three proposals and their development objectives are saved in
 ``GENERATE/Raw_data/No_PFI/MVL_candidates.json``. Duplicate models are assessed
 once per algorithm/variant.
 
-GENERATE's CV-selected recommendations and the ordinary PFI guard remain
-unchanged. REPORT numerically assesses the alternatives and uses its existing
+The No_PFI search and existing objective definitions remain unchanged.
+REPORT numerically assesses the alternatives and uses its existing
 CheckML ranking rule to select the final PDF for each algorithm/variant.
 Scores for unpublished candidates remain in
 ``PREDICT/evaluation_results.json``. A winning alternative's predictions and
@@ -141,16 +145,26 @@ behavior retain their separate options. Classification and other algorithms
 keep their current screening protocols. Candidate generation and the native
 CV recommendation use development rows only.
 
-For RF, GB, NN, AdaBoost, GP, Ridge and Logistic, ``pfi_mode="validate"``
-compares the unpruned model, the PFI-pruned model with its original parameters,
-and up to three locally retuned pruned models. ``pfi_retune=3`` bounds the extra
-full-objective evaluations; zero disables retuning. Proposals stay inside the
-original BO bounds and preserve integer grids. The original hyperparameters
-remain a candidate, so retuning cannot discard that control. A smaller subset
-is preferred within ``pfi_tolerance=0.01`` of the best CV objective (relative for
-RMSE/MAE, absolute for classification scores). The PFI output may retain all
-descriptors. ``pfi_mode="legacy"`` always accepts the pruned model and skips
-retuning. Both No_PFI and PFI artifacts are retained.
+PFI preserves the original reduced proposal and its configured retuned
+candidates. Automatic selection and ``pfi_mode="validate"`` compare up to five
+additional, distinct subset sizes using the existing importance ranking and
+the original hyperparameters. Trials cover small, modest and intermediate
+reductions; they do not repeat Bayesian optimization or importance calculation.
+``pfi_retune`` remains one shared budget for local hyperparameter trials on the
+original reduced support, not a budget per new subset. Proposals stay inside
+the original BO bounds and preserve integer grids.
+
+A smaller reduced subset is preferred within ``pfi_tolerance=0.01`` of the best
+reduced objective (relative for RMSE/MAE, absolute for classification scores).
+Its objective must also be at least as good as the best previously evaluated
+reduced candidate. The unpruned model remains a No_PFI baseline and cannot win
+the PFI slot. Objective values are recorded without a performance judgment;
+subsequent CheckML assessment keeps its existing ranking protocol. Explicit
+``pfi_mode="legacy"`` accepts the original reduced proposal and skips extra
+subsets and retuning. When reduction is possible, both variants are retained.
+Exact development evaluations are cached within a workflow using the training
+data, descriptor order, model parameters and validation protocol; suffixes and
+held-out values do not affect that identity.
 
 ``pfi_importance="cv"`` calculates selection importances on the validation rows
 of one shuffled k-fold pass within the development pool, stratified for
@@ -178,25 +192,25 @@ The reviewed feature-selection benchmark sets the following automatic policies:
    * - Regression
      - RF, GB, AdaBoost, GP, Ridge
      - Validation folds
-     - CV guard (may keep all descriptors)
+     - Reduced-subset comparison
    * - Regression
      - NN
      - Training observations
-     - Unconditional (previous protocol)
+     - Reduced-subset comparison; no automatic retuning
    * - Classification
      - RF, GP
      - Validation folds
-     - Unconditional
+     - Reduced-subset comparison; no automatic retuning
    * - Classification
      - GB, NN, AdaBoost, Logistic
      - Training observations
-     - Unconditional (previous protocol)
+     - Reduced-subset comparison; no automatic retuning
    * - Regression
      - MVL
      - Validation folds
-     - Existing ``mvl_pfi_mode="validate"``
+     - Reduced-subset comparison via ``mvl_pfi_mode="validate"``
 
-Other model/task combinations retain training-ranked, unconditional pruning.
+Other model/task combinations retain training-ranked importance.
 No additional retuning trials are enabled by default. These policies improved
 mean CheckML comparisons in both original and fresh synthetic cohorts for the
 promoted combinations; they do not guarantee improvement on every dataset.
@@ -206,7 +220,8 @@ gain of the complete new protocol accompanied more losses than wins.
 Explicit ``pfi_mode`` and ``pfi_importance`` settings override their respective
 automatic choices, independently, for every selected algorithm. Use
 ``pfi_mode="legacy", pfi_importance="train", pfi_retune=0`` to restore previous
-non-MVL behavior. The full experimental combination remains available with
+single-proposal non-MVL behavior while retaining strict reduction. The full
+experimental combination remains available with
 ``pfi_mode="validate", pfi_importance="cv", pfi_retune=3``.
 MVL keeps its existing search and ``mvl_pfi_mode`` settings.
 
@@ -258,6 +273,11 @@ Users can choose between different modes for data splitting using the "split" op
 
 20% of the data (with a minimum of 4 points) is used as a test set before hyperoptimization. With the default split, this ensures an even distribution of test points across the range of y values (regression) or across the classes (classification), facilitating a balanced evaluation of the predictions.
 
+EVEN uses a fixed internal quantile-binning rule. It preserves the established
+handling of tied targets, extreme values, representative rows and seeded filling
+when fewer bins are available. Frozen tests check the exact selected row IDs so
+changes in pandas' quantile routines cannot silently redefine this split.
+
 Regression optimizes RMSE by default. Its objective averages repeated-CV error
 and the worse of the lowest/highest target folds in sorted CV. This regression
 procedure is unchanged. ``error_type`` also supports MAE and R2 for regression.
@@ -288,7 +308,7 @@ Optional group, scaffold and time test sets
 
       .. code-block:: console
 
-         python -m robert --csv_name data.csv --y Activity --names Name --split scaffold --smiles_column SMILES
+         robert --csv_name data.csv --y Activity --names Name --split scaffold --smiles_column SMILES
 
       Metadata columns are excluded from predictors automatically. Keep those
       columns in your training table. Whole groups and tied times can make the

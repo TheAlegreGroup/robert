@@ -28,9 +28,13 @@ from robert._internal._output import staged_output
 import os
 import time
 import copy
+import json
 import numpy as np
 from statistics import mode
 from sklearn.cluster import KMeans
+from robert._internal._randomization import (
+    RANDOMIZATION_SEEDS, RANDOMIZATION_LOG_PREFIX, evaluate_control,
+)
 from robert.utils import (load_variables,
     load_db_n_params,
     load_n_predict,
@@ -77,18 +81,22 @@ thres_test_unclear = 0.15
 # fraction, and the baseline is "better" when its error is this fraction lower
 thres_mvl_baseline = 0.15
 
-# models that are already linear: comparing them against a linear baseline is meaningless
+# Report advice uses this independently of whether a baseline is evaluated.
 _LINEAR_MODEL_CODES = {'MVL', 'RIDGE', 'LOGISTIC'}
 
 
 def _is_linear_model(model_name):
-    '''
-    True for ROBERT's linear codes and any scikit-learn estimator from sklearn.linear_model
-    '''
-
+    """Recognize linear estimators when choosing model-complexity advice."""
     from sklearn import linear_model
     name = str(model_name or '').strip()
     return name.upper() in _LINEAR_MODEL_CODES or name in getattr(linear_model, '__all__', [])
+
+
+def _is_baseline_model(model_name, pred_type='reg'):
+    """Whether the evaluated estimator is the baseline itself, rather than a competitor."""
+    name = str(model_name or '').strip().rsplit('.', 1)[-1].upper()
+    return name in ({'MVL', 'LINEARREGRESSION'} if str(pred_type).lower() == 'reg'
+                    else {'LOGISTIC', 'LOGISTICREGRESSION'})
 
 
 def linear_baseline_code(pred_type):
@@ -99,25 +107,6 @@ def linear_baseline_code(pred_type):
 
     return ('MVL','MVL') if str(pred_type).lower() == 'reg' else ('LOGISTIC','Logistic')
 
-
-def _mvl_screened_in_generate(baseline_code='MVL'):
-    '''
-    True when GENERATE screened the linear baseline (MVL, or LOGISTIC for classification)
-    together with at least one other model (its Raw_data folder only exists in the full
-    ROBERT workflow, not in CHECKML)
-    '''
-
-    import glob
-    import pandas as pd
-    models = set()
-    for csv_file in glob.glob(f'{os.getcwd()}/GENERATE/Raw_data/**/*.csv', recursive=True):
-        if Path(csv_file).name.endswith('_db.csv'):
-            continue
-        try:
-            models.add(str(pd.read_csv(csv_file, nrows=1)['model'][0]).upper())
-        except Exception:
-            continue
-    return baseline_code in models and len(models) > 1
 
 class verify:
     """
@@ -157,6 +146,7 @@ class verify:
         current_model = None
         model_time_start = None
         model_durations = {}
+        randomization_records = {}
         for (params_dir,suffix,suffix_title,model_name) in zip(params_dirs,suffixes,suffix_titles,model_names):
             if os.path.exists(params_dir):
 
@@ -211,11 +201,14 @@ class verify:
                         verify_results[f'{metric}_leverage'] = Xy_data[f'{metric}_leverage']
                     verify_results['leverage_reconstructed'] = 'classification_validation' not in model_data
 
-                # calculate scores for the y-mean test
+                # Constant baseline comparison (diagnostic only; never penalized).
                 verify_results = self.ymean_test(verify_results,copy.deepcopy(Xy_data_pristine),model_data)
 
                 # calculate scores for the y-shuffle test
                 verify_results = self.yshuffle_test(verify_results,copy.deepcopy(Xy_data_pristine),model_data)
+
+                # Independently shuffled columns: an unscored random-descriptor baseline.
+                verify_results = self.xshuffle_test(verify_results, Xy_data_pristine, model_data)
 
                 # one-hot test (check that if a value isnt 0, the value assigned is 1)
                 verify_results = self.onehot_test(verify_results,copy.deepcopy(Xy_data_pristine),model_data)
@@ -232,10 +225,10 @@ class verify:
 
                 # analysis of results
                 results_print,verify_results,verify_metrics = self.analyze_tests(verify_results)
+                randomization_records.setdefault(model_name or 'best', {})[
+                    suffix_title.replace('_', ' ')] = verify_results['randomization_controls']
 
-                # plot a bar graph with the results (kept with its title - the report crops
-                # the title out via a precisely-measured container height, see report.py's
-                # verify_height - but the saved PNG itself keeps the full title)
+                # Export the complete chart without a redundant in-image heading.
                 from robert._internal._presentation import figures_enabled
                 print_ver = (plot_metrics(model_data,suffix_title,verify_metrics,verify_results,
                                          destination=self.args.destination)
@@ -243,6 +236,10 @@ class verify:
 
                 # print and save results
                 _ = self.print_verify(results_print,verify_results,print_ver,model_data)
+
+        (self.args.destination / 'randomization_diagnostics.json').write_text(
+            json.dumps({'schema_version': 1, 'models': randomization_records}, indent=2, allow_nan=False),
+            encoding='utf-8')
 
         # --all_models: each model gets its own "Time VERIFY" line reflecting only the time
         # spent processing that model (not the cumulative time for every model), since each
@@ -286,17 +283,25 @@ class verify:
 
 
     def yshuffle_test(self,verify_results,Xy_data,model_data):
-        '''
-        Calculate the accuracy of the model when the y values are randomly shuffled in the validation set
-        For example, a y array of 1.3, 2.1, 4.0, 5.2 might become 2.1, 1.3, 5.2, 4.0.
-        '''
+        """Use the mean of five target permutations for the single existing penalty."""
+        return self.randomization_test(verify_results, Xy_data, model_data, 'y_shuffle')
 
-        Xy_yshuffle = Xy_data.copy()
-        Xy_yshuffle['y_train'] = Xy_yshuffle['y_train'].sample(frac=1,random_state=model_data['seed'],axis=0)
-        Xy_yshuffle = load_n_predict(self, model_data, Xy_yshuffle, BO_opt=False)
 
-        verify_results['y_shuffle'] = Xy_yshuffle[f'{verify_results["error_type"]}_train']
+    def xshuffle_test(self, verify_results, Xy_data, model_data):
+        """Five independent-column permutations; diagnostic comparison, no score penalty."""
+        return self.randomization_test(verify_results, Xy_data, model_data, 'x_shuffle')
 
+
+    def randomization_test(self, verify_results, Xy_data, model_data, kind):
+        measured = evaluate_control(self, Xy_data, model_data, kind)
+        verify_results[kind] = measured['mean']
+        verify_results[f'{kind}_sd'] = measured['sd']
+        verify_results[f'{kind}_values'] = measured['values']
+        controls = verify_results.setdefault('randomization_controls', {
+            'seeds': list(RANDOMIZATION_SEEDS), 'metric': verify_results['error_type'],
+            'cv_score': float(verify_results['CV_score']),
+        })
+        controls[kind] = {**measured, 'scored': kind == 'y_shuffle'}
         return verify_results
 
 
@@ -371,8 +376,10 @@ class verify:
         barely any points cover the middle of the range) can make a model look deceptively good
         even if it has only learned "which of the two point clouds is this compound in" - not
         the underlying relationship. If the real model barely beats this trivial baseline, that
-        is a sign of exactly that failure mode, regardless of how good its raw CV error looks
-        in isolation.
+        can indicate that coarse grouping explains its apparent performance. However, a
+        model with no predictive signal can also match this baseline on continuous random
+        targets. This comparison alone is not evidence of two response groups and does not
+        justify classification advice without inspecting the response distribution.
 
         _ClusterMeanBaseline predicts each point with its cluster's mean y - a continuous value
         that isn't a valid class label, so it can't be reused for classification as-is (an
@@ -409,10 +416,9 @@ class verify:
         regression, LogisticRegression for classification. If the baseline does as well or
         better, a more complex algorithm isn't justified by the data.
 
-        Not scored (unlike the flawed-model tests): the model's own predictions are as good as
-        its metrics say, it's a question of parsimony. Skipped (N/A) when the model is already
-        linear, or when a CV training fold has as many descriptors as points (an unregularized
-        linear fit is then underdetermined and the comparison would be meaningless).
+        Not scored (unlike the flawed-model tests): this is a comparison of model complexity.
+        Always evaluated on the same descriptors, folds and seed, including linear models
+        and models previously screened by GENERATE.
 
         Sets verify_results['mvl'] (baseline CV score) and verify_results['mvl_status'] in
         'model_better' / 'similar' / 'baseline_better' / 'na' (+ 'mvl_na_reason')
@@ -421,26 +427,8 @@ class verify:
         from sklearn.linear_model import LinearRegression, LogisticRegression
 
         verify_results['mvl'] = verify_results['CV_score']
-        baseline_code,baseline_name = linear_baseline_code(model_data['type'])
+        _,baseline_name = linear_baseline_code(model_data['type'])
         verify_results['mvl_name'] = baseline_name
-        # baseline already screened together with other models in GENERATE: REPORT compares
-        # them in Section F, so the bar isn't drawn here
-        if _mvl_screened_in_generate(baseline_code):
-            verify_results['mvl_status'] = 'na'
-            verify_results['mvl_na_reason'] = f'{baseline_code} was screened with the other models (Section F)'
-            verify_results['mvl_hide'] = True
-            return verify_results
-        if _is_linear_model(model_data.get('model')):
-            verify_results['mvl_status'] = 'na'
-            verify_results['mvl_na_reason'] = 'the model is already linear'
-            return verify_results
-
-        n_train_fold = int(len(Xy_data['y_train']) * (1 - 1/int(model_data['kfold'])))
-        n_descp = Xy_data['X_train_scaled'].shape[1]
-        if n_descp >= n_train_fold:
-            verify_results['mvl_status'] = 'na'
-            verify_results['mvl_na_reason'] = f'{n_descp} descriptors for ~{n_train_fold} points per CV fold'
-            return verify_results
 
         if model_data['type'].lower() == 'reg':
             baseline_model = LinearRegression()
@@ -460,6 +448,13 @@ class verify:
             metric_names = ['acc', 'f1', 'mcc']
         mvl_score = dict(zip(metric_names, metrics_mvl))[verify_results['error_type']]
         verify_results['mvl'] = mvl_score
+
+        # Keep the measured bar, but a model cannot be its own simpler alternative.
+        # This presentation status never affects the three flawed-test penalties.
+        if _is_baseline_model(model_data.get('model'), model_data['type']):
+            verify_results['mvl_status'] = 'na'
+            verify_results['mvl_na_reason'] = 'the evaluated model is the linear baseline itself'
+            return verify_results
 
         # lower-is-better errors (MAE/RMSE) vs higher-is-better scores (R2/acc/F1/MCC)
         cv_score = verify_results['CV_score']
@@ -530,7 +525,7 @@ class verify:
                 # Keep the threshold comparisons below (which remain well-defined) and
                 # say why the percentage cannot be reported.
                 error_difference = 'percentage difference unavailable (CV score is 0)'
-                if verify_results['error_type'].lower() == 'mcc':
+                if verify_results['error_type'].lower() == 'mcc' and test_ver != 'y_mean':
                     error_difference += '; scoring penalty = -2 (zero CV MCC), regardless of the test result'
             else:
                 if verify_results['error_type'].lower() in ['mae','rmse']:
@@ -562,22 +557,31 @@ class verify:
                         colors[i] = blue_color
                         results_print[i] = f'\n         o {test_ver}: PASSED, {verify_results["error_type"].upper()} = {verify_results[test_ver]:.2}, lower than thresholds. {error_difference}.'
 
-        # store metrics and colors to represent in comparison graph, adding the metrics of the
-        # original model first
-        test_names = ['Model'] + test_names
-        colors = [blue_color] + colors
-        metrics = [verify_results['CV_score']] + metrics
+        # Preserve the four diagnostic log rows for old readers. The first is
+        # now an unscored baseline; only the remaining three are flawed tests.
+        results_print[0] += ' Baseline comparison only (not scored).'
+        if 'y_shuffle_sd' in verify_results:
+            results_print[1] += f' Mean of 5 seeds; SD = {verify_results["y_shuffle_sd"]:.8g}.'
+        constant_baseline = {
+            'name': 'y-mean' if verify_results['error_type'] in ('rmse', 'mae', 'r2') else 'majority',
+            'value': metrics[0], 'color': colors[0],
+            'label': {'#1f77b4': 'pass', '#cd5c5c': 'fail',
+                      '#c5c57d': 'unclear', '#a9a9a9': 'N/A'}[colors[0]],
+        }
+        test_names = ['Model'] + test_names[1:]
+        colors = [blue_color] + colors[1:]
+        metrics = [verify_results['CV_score']] + metrics[1:]
 
         # MVL baseline (not scored, see mvl_baseline_test()): own colour/label and log line.
         # The log line goes after the "Sorted CV" line (see print_verify()) so REPORT's parser
-        # of the 4 scored tests (fixed positions after the "Original ..." line) is unaffected
+        # of the four diagnostic rows after the "Original ..." line is unaffected.
         mvl_status = verify_results.get('mvl_status','na')
         err = verify_results['error_type'].upper()
         # MVL (regression) or Logistic (classification), see linear_baseline_code()
         base_name = verify_results.get('mvl_name','MVL')
         # two-line bar labels so they fit above the last bar of the chart
         mvl_info = {'model_better': (blue_color, 'model\nbetter', 'o', 'the model is better than the linear baseline'),
-                    'similar': (yellow_color, 'similar', '-', 'similar performance, a simpler linear model may suffice'),
+                    'similar': (yellow_color, 'similar', '-', 'similar performance to the linear baseline'),
                     'baseline_better': (red_color, f'{base_name}\nbetter', 'x', 'the linear baseline is better than the model'),
                     'na': (gray_color, 'N/A', '-', None)}[mvl_status]
         if mvl_status == 'na':
@@ -586,6 +590,31 @@ class verify:
             verify_results['mvl_print'] = (f'\n         {mvl_info[2]} {base_name} baseline (not scored): {mvl_status.upper()}, '
                                            f'{err} = {verify_results["mvl"]:.2} vs {verify_results["CV_score"]:.2} (model), {mvl_info[3]}.')
 
+        linear_baseline = {'name': base_name, 'value': verify_results.get('mvl', float('nan')),
+                           'color': mvl_info[0], 'label': mvl_info[1], 'band': thres_mvl_baseline}
+        baselines = [constant_baseline, linear_baseline]
+        if 'x_shuffle' in verify_results:
+            value = verify_results['x_shuffle']
+            if not np.isfinite(value):
+                status, color = 'N/A', gray_color
+            elif verify_results['error_type'].lower() in ('rmse', 'mae'):
+                status, color = (('failed', red_color) if value <= verify_results['unclear_higher_thres'] else
+                                 ('unclear', yellow_color) if value <= verify_results['higher_thres'] else
+                                 ('passed', blue_color))
+            else:
+                status, color = (('failed', red_color) if value >= verify_results['unclear_lower_thres'] else
+                                 ('unclear', yellow_color) if value >= verify_results['lower_thres'] else
+                                 ('passed', blue_color))
+            verify_results['x_shuffle_status'] = status
+            sd = verify_results.get('x_shuffle_sd', 0.)
+            baselines.insert(1, {'name': 'X-shuffle', 'value': value, 'color': color,
+                                 'label': {'passed': 'pass', 'failed': 'fail'}.get(status, status), 'sd': sd})
+            verify_results['x_shuffle_print'] = (
+                f'\n         - X-shuffle baseline (not scored): {status.upper()}, '
+                f'{err} = {value:.8g}, SD = {sd:.8g} (5 seeds).')
+            controls = verify_results.get('randomization_controls', {})
+            if 'x_shuffle' in controls:
+                controls['x_shuffle']['status'] = status
         verify_metrics = {'test_names': test_names,
                           'colors': colors,
                           'metrics': metrics,
@@ -593,12 +622,11 @@ class verify:
                           'lower_thres': verify_results['lower_thres'],
                           'unclear_higher_thres': verify_results['unclear_higher_thres'],
                           'unclear_lower_thres': verify_results['unclear_lower_thres'],
-                          # drawn as a separate, unscored bar (see plot_metrics()) - not drawn
-                          # when Section F already compares MVL with the other models
-                          'baseline': None if verify_results.get('mvl_hide') else
-                                      {'name': base_name, 'value': verify_results['mvl'],
-                                       'color': mvl_info[0], 'label': mvl_info[1],
-                                       'band': thres_mvl_baseline},
+                          # Always drawn as a separate, unscored bar (see plot_metrics()).
+                          'baseline': linear_baseline,
+                          'baselines': baselines,
+                          'distributions': ({'y_shuffle': {'sd': verify_results['y_shuffle_sd']}}
+                                            if 'y_shuffle_sd' in verify_results else {}),
                           }
 
         return results_print,verify_results,verify_metrics
@@ -610,7 +638,7 @@ class verify:
         '''
 
         validation_name = 'sorted cross-validation' if model_data['type'].lower() == 'reg' else 'leverage validation'
-        print_ver += f'\n      Results of flawed models and {validation_name}:'
+        print_ver += f'\n      Results of flawed models, unscored baselines and {validation_name}:'
         CV_type = f"{model_data['repeat_kfolds']}x {model_data['kfold']}-fold CV"
         # the printing order should be y-mean, y-shuffle, one-hot and cluster
         if verify_results['error_type'].lower() in ['mae','rmse']:
@@ -639,7 +667,11 @@ class verify:
             else:
                 # Preserve the legacy log formatter for callers supplying older results.
                 print_ver += f"\n         - Sorted CV : Accuracy = {verify_results['acc_train_sorted_CV']}, F1 score = {verify_results['f1_train_sorted_CV']}, MCC = {verify_results['mcc_train_sorted_CV']}"
-        # after the Sorted CV line on purpose (REPORT reads the 4 scored tests by position)
+        # Keep after validation: REPORT reads the four diagnostic rows by position.
         print_ver += verify_results.get('mvl_print','')
+        print_ver += verify_results.get('x_shuffle_print', '')
+        if 'randomization_controls' in verify_results:
+            print_ver += '\n      - ' + RANDOMIZATION_LOG_PREFIX + json.dumps(
+                verify_results['randomization_controls'], allow_nan=False, separators=(',', ':'))
 
         self.args.log.write(print_ver)

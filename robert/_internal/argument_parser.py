@@ -5,6 +5,10 @@
 import copy
 import sys
 
+# ROBERT owns the CV defaults; never inherit them from scikit-learn.
+DEFAULT_CV_FOLDS = 5
+DEFAULT_CV_REPEATS = 10
+
 var_dict = {
     "varfile": None,
     "command_line": False,
@@ -76,8 +80,8 @@ var_dict = {
     "mvl_refine": True,
     "mvl_curation": "light",
     "mvl_pfi_mode": "validate",
-    "kfold" : 5,
-    "repeat_kfolds" : 10,
+    "kfold" : DEFAULT_CV_FOLDS,
+    "repeat_kfolds" : DEFAULT_CV_REPEATS,
     "alpha" : 0.05,
     "params_dir" : '',
     "all_models" : True,

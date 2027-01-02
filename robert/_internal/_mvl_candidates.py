@@ -64,6 +64,12 @@ def save_pfi(owner, data, base, proposed):
             model[f'combined_{metric}'] = -cached['loss'] if metric == 'r2' else cached['loss']
         else:
             model = evaluate(owner, model, subset_data(selected_data, model['X_descriptors']))
+    from robert._internal._pfi_search import reduced_subset
+    if not reduced_subset(model['X_descriptors'], base['X_descriptors']):
+        # Preserve the original reduced proposal when full-pool ranking leaves the native support.
+        model = copy.deepcopy(proposed)
+    if not reduced_subset(model['X_descriptors'], base['X_descriptors']):
+        return
     payload['candidates'] = [row for row in payload['candidates'] if row['role'] != 'pfi']
     payload['candidates'].append(dict(role='pfi', variant='PFI', model=model))
     _write(path, payload)
@@ -93,6 +99,7 @@ def _clear_published(parent):
         for variant in ('No_PFI', 'PFI'):
             for directory in (parent, parent / 'REPORT_models'):
                 (directory / f'CheckML_report_{name}_{variant}.pdf').unlink(missing_ok=True)
+                (directory / f'CheckML_report_{name}_{variant}_methods.docx').unlink(missing_ok=True)
             for directory in (parent / 'PREDICT', parent / 'PREDICT/csv_test', parent / 'VERIFY'):
                 for path in directory.glob(f'*{name}_{variant}.*'):
                     if path.suffix in ('.csv', '.png'):
@@ -129,7 +136,7 @@ def _run(owner, folder, mode):
     import pandas as pd
     from robert.verify import verify
     from robert.predict import predict
-    from robert.report import report
+    from checkml.report import report
     options = _options(owner, mode)
     saved = [path for path in (folder / 'GENERATE/Best_model').glob('*/*.csv')
              if not path.stem.endswith('_db')]
@@ -193,6 +200,11 @@ def assess(owner):
             raise ValueError('Invalid screening candidate model.')
         if (family, variant) not in references or (variant == 'PFI' and not owner.args.pfi_filter):
             continue
+        if variant == 'PFI':
+            from robert._internal._pfi_search import reduced_subset
+            base = references.get((family, 'No_PFI'))
+            if base is None or not reduced_subset(model['X_descriptors'], base['X_descriptors']):
+                continue
         if family == 'MVL' and not enabled(owner.args):
             continue
         if family == 'NN' and not getattr(owner.args, 'nn_control', True):
@@ -209,6 +221,7 @@ def assess(owner):
         parameters.mkdir(parents=True, exist_ok=True)
         for path in folder.glob('CheckML_report_*.pdf'):
             path.unlink()
+            path.with_name(path.stem + '_methods.docx').unlink(missing_ok=True)
         encoded = copy.deepcopy(model)
         encoded['params'] = json.dumps(encoded['params'])
         encoded['X_descriptors'] = json.dumps(encoded['X_descriptors'])
@@ -295,6 +308,9 @@ def publish_pdfs(owner, entries):
         name = f'CheckML_report_{entry["name"]}_{entry["suffix"].replace(" ","_")}.pdf'
         # Publish one copy; the numerical candidate folder does not need a PDF.
         shutil.move(str(entry['folder']/rendered.pdf),name)
+        child_methods = (entry['folder'] / rendered.pdf).with_name(Path(rendered.pdf).stem + '_methods.docx')
+        if child_methods.is_file():
+            shutil.move(str(child_methods), Path(name).stem + '_methods.docx')
         # The child assessment has no local PDF after publication.
         rendered.pdf = None
         from robert._internal._assessment import write_results
@@ -307,6 +323,7 @@ def publish_pdfs(owner, entries):
         for path in directory.glob('CheckML_report_*.pdf'):
             if path.name not in allowed:
                 path.unlink()
+                path.with_name(path.stem + '_methods.docx').unlink(missing_ok=True)
     for name, variants in owner.results.items():
         for suffix, result in variants.items():
             if f'CheckML_report_{name}_{suffix.replace(" ","_")}.pdf' not in allowed:

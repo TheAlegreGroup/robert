@@ -20,8 +20,8 @@ def stage_workspace(project_root, workspace):
         if source.is_dir():
             shutil.copytree(source, workspace / folder, ignore=shutil.ignore_patterns(
                 '__pycache__', '.pytest_cache', '_build', 'aqme-workflow-*', 'test-easyrob-*'))
-    for name in ('conftest.py', 'pytest.ini', 'setup.cfg', 'setup.py', '.coveragerc', 'README.md',
-                 'compare_robert_versions.py'):
+    for name in ('conftest.py', 'pytest.ini', 'pyproject.toml', '.coveragerc', 'README.md',
+                 'compare_robert_versions.py', 'MANIFEST.in', 'LICENSE'):
         source = project_root / name
         if source.is_file():
             shutil.copy2(source, workspace / name)

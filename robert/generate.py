@@ -62,7 +62,7 @@ Parameters
         Activate the PFI filter of descriptors.
     mvl_candidates : bool, default=True
         Retain MVL alternatives for numerical CheckML assessment. REPORT
-        publishes one final No_PFI and one final PFI PDF per algorithm.
+        publishes at most one final No_PFI and one final PFI PDF per algorithm.
     screening_controls : bool, default=True
         Compare bounded regression controls within GENERATE: small full-pool MVL,
         simple single-layer NN on the PFI support, and a compact bagged RF.
@@ -74,16 +74,17 @@ Parameters
     pfi_threshold : float, default=0.2
         The PFI filter is X% of the model's score (% adjusted, 0.2 = 20% of the total score during PFI).
     pfi_max : int, default=0
-        Number of features to keep after the PFI filter. If pfi_max is 0, all the features that pass the PFI
-        filter are used.
+        Upper bound on the number of PFI descriptors. PFI always uses a nonempty
+        strict subset of the corresponding No_PFI model; one-descriptor models
+        have no PFI variant.
     nn_control : bool, default=True
         Evaluate one regularized single-layer NN alongside the BO winner and
         retain it only when its training-pool RMSE/MCC objective improves.
     pfi_mode : str, default="auto"
-        Compare unpruned, pruned and briefly retuned models by the CV objective.
-        "auto" guards pruning for RF/GB/AdaBoost/GP/Ridge regression and uses
-        unconditional pruning otherwise. "legacy" always accepts pruning;
-        "validate" guards it explicitly. MVL uses mvl_pfi_mode.
+        Compare reduced models by the development objective. Automatic policies
+        preserve ranking/retuning choices and compare up to five extra ranked
+        subsets. "legacy" accepts the original reduced proposal without extra
+        subsets or retuning. MVL uses mvl_pfi_mode. Unpruned controls remain No_PFI.
     pfi_importance : str, default="auto"
         "auto" uses validation folds for MVL, RF/GB/AdaBoost/GP/Ridge regression,
         and RF/GP classification; other combinations keep training rankings.
@@ -91,7 +92,8 @@ Parameters
     pfi_retune : int, default=0
         Maximum local hyperparameter trials after pruning (non-MVL models).
     pfi_tolerance : float, default=0.01
-        Prefer smaller subsets within this CV tolerance of the best candidate.
+        Prefer smaller reduced subsets within this CV tolerance of the best
+        reduced candidate, without worsening the best previous reduced objective.
     auto_test : bool, default=True
         Raises % of test points to 20% if test_set is lower than that.
     test_set : float, default=0.2
@@ -352,6 +354,10 @@ class generate:
             if self.args.all_models:
                 _ = stage_all_models(f'{dir_csv}/PFI')
             _ = heatmap_workflow(self,"PFI")
+            # Missing variants must also be absent for legacy report discovery.
+            best_pfi = self.args.destination / 'Best_model/PFI'
+            if best_pfi.is_dir() and not any(best_pfi.iterdir()):
+                best_pfi.rmdir()
 
         # Only attach the encoder belonging to the curated input used by this run.
         curate_folder = Path(self.args.csv_name).resolve().parent

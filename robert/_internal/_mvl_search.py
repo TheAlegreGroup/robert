@@ -86,9 +86,9 @@ def search(owner, model_data, data):
     y = np.asarray(data['y_train'], dtype=float)
     p = len(columns)
     folds = [pair for repeat in range(args.repeat_kfolds)
-             for pair in make_cv(y, 'reg', args.kfold, random_state=repeat).split(X)]
+             for pair in make_cv(y, 'reg', args.kfold, repeats=None, random_state=repeat).split(X)]
     order = np.argsort(y, kind='stable')
-    sorted_folds = list(make_cv(y, 'reg', args.kfold, shuffle=False).split(X))
+    sorted_folds = list(make_cv(y, 'reg', args.kfold, repeats=None, shuffle=False).split(X))
     metric = args.error_type.lower()
 
     def loss(actual, predicted):
@@ -241,6 +241,9 @@ def search(owner, model_data, data):
                  selected=chosen['columns'])
     path = args.destination / 'Raw_data/No_PFI/MVL_search.json'
     path.write_text(json.dumps(trace, indent=2, allow_nan=False) + '\n', encoding='utf-8')
+    if isinstance(chosen['model'].get('generation'), dict):
+        chosen['model']['generation'].update(evaluations=len(evaluated), screened_subsets=len(cache),
+                                              subset_budget=budget, finalists_budget=finalists)
     from robert._internal._mvl_candidates import save_search
     save_search(owner, evaluated, chosen, columns)
     args.log.write(f'\no  MVL descriptor search: {len(cache)}/{budget} subsets screened; '

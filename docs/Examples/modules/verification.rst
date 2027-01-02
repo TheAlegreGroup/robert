@@ -24,7 +24,7 @@ Executing the job
 
 .. code:: shell
 
-    python -m robert --verify
+    robert --verify
 
 **Options used:**
 
@@ -40,4 +40,4 @@ System: 4 processors (Intel Xeon Ice Lake 8352Y) using 8.0 GB RAM memory
 Results
 +++++++
 
-* Two donut plots (for No_PFI and PFI) with a summary of the results of the four verification tests, created in /VERIFY. 
+* Two bar plots (for No_PFI and PFI), created in /VERIFY, with three scored flawed-model tests and the unscored constant and MVL/Logistic baselines. Both baselines appear to the right of the dotted divider. 

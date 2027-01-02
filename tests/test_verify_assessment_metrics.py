@@ -13,8 +13,8 @@ from sklearn.metrics import matthews_corrcoef
 from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.preprocessing import StandardScaler
 
-from robert.report import report
-from robert.report_utils import adv_flawed, get_verify_scores
+from checkml.report import report
+from checkml.report_utils import adv_flawed, get_verify_scores
 from robert.verify import verify
 
 
@@ -82,6 +82,17 @@ def test_verify_assesses_saved_models_with_canonical_metrics(tmp_path, monkeypat
     # VERIFY must not change the stored optimization objective or data partitions.
     assert params_path.read_bytes() == original_params
     assert (folder / 'model_db.csv').read_bytes() == original_database
+    stored = json.loads((tmp_path / 'VERIFY/randomization_diagnostics.json').read_text(encoding='utf-8'))
+    controls = stored['models']['best']['custom']
+    assert controls['seeds'] == [0, 1, 2, 3, 4]
+    assert controls['metric'] == canonical.lower()
+    assert controls['cv_score'] == pytest.approx(expected)
+    for kind in ('x_shuffle', 'y_shuffle'):
+        measured = controls[kind]
+        assert len(measured['values']) == 5
+        assert measured['mean'] == pytest.approx(np.mean(measured['values']))
+        assert measured['sd'] == pytest.approx(np.std(measured['values'], ddof=1))
+        assert measured['scored'] == (kind == 'y_shuffle')
 
 
 def _legacy_log(problem_type, objective, suffix, cv_score=None, **overrides):
@@ -121,9 +132,9 @@ def _boundary_scores(suffix):
 def test_report_reads_all_legacy_objectives_and_preserves_metric_direction(problem_type, objective, suffix):
     lines = _legacy_log(problem_type, objective, suffix)
     scores = get_verify_scores(lines, suffix, problem_type, _boundary_scores(suffix))
-    assert scores[f'failed_tests_{suffix}'] == (2 if problem_type == 'reg' else 1)
+    assert scores[f'failed_tests_{suffix}'] == (1 if problem_type == 'reg' else 0)
     assert scores[f'unclear_tests_{suffix}'] == 1
-    assert scores[f'flawed_mod_score_{suffix}'] == (-5 if problem_type == 'reg' else -3)
+    assert scores[f'flawed_mod_score_{suffix}'] == (-3 if problem_type == 'reg' else -1)
     assert scores[f'flawed_metric_{suffix}'] == objective
     direction = 'increase' if objective in ('rmse', 'mae') else 'decrease'
     assert f'{objective.upper()} {direction}' in unquote(adv_flawed(suffix, scores, '', problem_type))
@@ -143,19 +154,32 @@ def test_report_keeps_legacy_pfi_results_separate():
     scores = _boundary_scores('No PFI') | _boundary_scores('PFI')
     for suffix in ('No PFI', 'PFI'):
         get_verify_scores(lines, suffix, 'reg', scores)
-        assert scores[f'failed_tests_{suffix}'] == 2
-        assert scores[f'flawed_mod_score_{suffix}'] == -5
+        assert scores[f'failed_tests_{suffix}'] == 1
+        assert scores[f'flawed_mod_score_{suffix}'] == -3
     assert scores['flawed_metric_No PFI'] == 'mae'
     assert scores['flawed_metric_PFI'] == 'r2'
+
+
+@pytest.mark.parametrize(('problem_type', 'objective'), OBJECTIVES)
+@pytest.mark.parametrize('suffix', ['No PFI', 'PFI'])
+def test_constant_baseline_never_changes_penalties_or_flawed_failure_counts(problem_type, objective, suffix):
+    reference = None
+    for baseline in (-100., 0., .5, 10., 1000.):
+        lines = _legacy_log(problem_type, objective, suffix, y_mean=baseline)
+        current = get_verify_scores(lines, suffix, problem_type, _boundary_scores(suffix))
+        if reference is None:
+            reference = current
+        assert current == reference
+        assert any('y_mean:' in line and 'not scored' in line for line in lines)
 
 
 @pytest.mark.parametrize(('problem_type', 'objective'), [('reg', 'r2'), ('clas', 'mcc')])
 def test_negative_legacy_metrics_keep_the_degradation_direction(problem_type, objective):
     lines = _legacy_log(problem_type, objective, 'No PFI', cv_score=-.8)
     scores = get_verify_scores(lines, 'No PFI', problem_type, _boundary_scores('No PFI'))
-    assert scores['failed_tests_No PFI'] == (2 if problem_type == 'reg' else 1)
+    assert scores['failed_tests_No PFI'] == (1 if problem_type == 'reg' else 0)
     assert scores['unclear_tests_No PFI'] == 1
-    assert scores['flawed_mod_score_No PFI'] == (-5 if problem_type == 'reg' else -3)
+    assert scores['flawed_mod_score_No PFI'] == (-3 if problem_type == 'reg' else -1)
 
 
 @pytest.mark.parametrize('suffix', ['No PFI', 'PFI'])
@@ -167,7 +191,7 @@ def test_zero_cv_mcc_penalizes_every_applicable_test_regardless_of_its_result(su
                         onehot_skipped=skip != 'none',
                         onehot_binary_descs=['x1'] if skip == 'binary' else [])
     scores = get_verify_scores(lines, suffix, 'clas', _boundary_scores(suffix))
-    applicable = 3 if skip == 'none' else 2
+    applicable = 2 if skip == 'none' else 1
     assert scores[f'flawed_mod_score_{suffix}'] == -2 * applicable
     assert scores[f'flawed_zero_mcc_{suffix}'] is True
     # Baseline metrics and diagnostic statuses remain actual observations;
@@ -199,11 +223,11 @@ def test_other_zero_metrics_keep_the_existing_relative_penalty_policy(problem_ty
     assert 'flawed_zero_mcc_No PFI' not in scores
 
 
-@pytest.mark.parametrize('binary_descriptor,expected_flawed,expected_total', [(False, -6., 0.), (True, -4., 2.)])
+@pytest.mark.parametrize('binary_descriptor,expected_flawed,expected_total', [(False, -4., 2.), (True, -2., 4.)])
 def test_real_imbalanced_checkml_majority_baseline_uses_zero_mcc_penalties(
         tmp_path, monkeypatch, binary_descriptor, expected_flawed, expected_total):
     from sklearn.dummy import DummyClassifier
-    from robert.checkml import checkml
+    from checkml import checkml
 
     monkeypatch.chdir(tmp_path)
     rng = np.random.default_rng(42)
@@ -225,6 +249,7 @@ def test_real_imbalanced_checkml_majority_baseline_uses_zero_mcc_penalties(
     assert assessed.score_interpolation == expected_total
     assert assessed.subscores.cv == assessed.subscores.test == 0.
     assert 'CV MCC is zero (Section B.1)' in assessed.warnings.severe
+    assert 'No meaningful improvement over the constant baseline (Section B.1)' in assessed.warnings.severe
     assert 'Some tests are close to the thresholds (Section B.1)' not in assessed.warnings.moderate
     payload = json.loads((tmp_path / 'CHECKML/checkml_results.json').read_text(encoding='utf-8'))
     result = payload['No PFI']
@@ -237,11 +262,8 @@ def test_real_imbalanced_checkml_majority_baseline_uses_zero_mcc_penalties(
 
         with pymupdf.open(assessed.pdf) as pdf:
             text = ' '.join(' '.join(page.get_text() for page in pdf).split())
-            assert 'CV MCC is zero (Section B.1)' in text
-            assert 'CV MCC is 0: a -2 penalty is applied' in text
-            assert 'regardless of its result' in text
-            assert any('If original CV MCC = 0: -2 per applicable test, regardless of its result.'
-                       in note.info['content'] for page in pdf for note in page.annots() or ())
+            assert 'CV MCC is zero' in text
+            assert 'No meaningful improvement over the constant baseline' in text
 
 
 @pytest.mark.parametrize('objective', ['rmse', 'mae', 'r2'])

@@ -21,7 +21,7 @@ def test_no_options_open_checkml_desktop(monkeypatch):
 
 
 @pytest.mark.parametrize("explicit_args", [False, True])
-@pytest.mark.parametrize("status", [None, 1])
+@pytest.mark.parametrize("status", [0, 1])
 def test_cli_runs_checkml_workflow_and_restores_arguments(monkeypatch, explicit_args, status):
     options = ["--csv_name", "data set.csv", "--names", "Name", "--y", "Target_values",
                "--model_params", "rf_params.csv", "--type", "reg"]
@@ -33,18 +33,12 @@ def test_cli_runs_checkml_workflow_and_restores_arguments(monkeypatch, explicit_
 
     def run_workflow():
         calls.append(list(sys.argv))
-        if status is not None:
-            raise SystemExit(status)
+        return status
 
-    workflow.main = run_workflow
+    workflow.cli = run_workflow
     monkeypatch.setitem(sys.modules, "robert.robert", workflow)
 
-    if status is None:
-        checkml_launcher.main(options if explicit_args else None)
-    else:
-        with pytest.raises(SystemExit) as error:
-            checkml_launcher.main(options if explicit_args else None)
-        assert error.value.code == status
+    assert checkml_launcher.main(options if explicit_args else None) == status
 
     assert calls == [[original_argv[0], "--checkml", *options]]
     assert sys.argv is original_argv
@@ -66,7 +60,7 @@ workflow = ModuleType('robert.robert')
 def main():
     assert sys.argv[1:] == ['--checkml', '--help']
     raise SystemExit(0)
-workflow.main = main
+workflow.cli = main
 sys.modules['robert.robert'] = workflow
 from robert.gui_easyrob.checkml_launcher import main
 main(['--help'])

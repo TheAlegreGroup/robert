@@ -1,7 +1,9 @@
-.. automodule:: robert
-   :members:
-   :undoc-members:
-   :show-inheritance:
+ROBERT API reference
+====================
+
+The modules below document training, prediction and shared numerical routines.
+PDF/Word generation and existing-model evaluation are maintained in the
+`CheckML package <https://checkml.readthedocs.io/>`_.
 
 Main modules
 ============
@@ -14,7 +16,7 @@ Main modules
    robert.generate
    robert.predict
    robert.verify
-   robert.report
+   CheckML reporting <https://checkml.readthedocs.io/>
 
 Other modules
 =============

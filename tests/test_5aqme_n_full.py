@@ -45,10 +45,8 @@ def aqme_workspace():
 
 def _section_b_scores(report_text):
     """
-    Maps every Section B item heading (e.g. '1a. Predictions') to its (score, score-bar image)
-    pair, e.g. ('0.0 / 2', 'score_w_2_0.jpg'). Each heading is a link to its tab of the CheckML
-    score documentation, followed by the score in brackets (see adv_* in report_utils.py). The
-    image is None for item 1 (flawed models), which has no score bar.
+    Map linked Section B headings to their scores and any legacy score image.
+    Current score bars are HTML elements, so their image field is None.
     """
     pattern = (
         r'>([^<>]{2,45})</a>(?:</span>|</u>)(?: &nbsp;|&nbsp;<span[^>]*>)'
@@ -64,7 +62,7 @@ def _regenerate_report_and_check(test_job, path_main):
     Python REPORT protocol alongside CLI execution. Reuse the actual scientific artifacts
     produced by the workflow (the former test_8report.py assessed the same two datasets).
     """
-    from robert.report import report
+    from checkml.report import report
 
     for report_file in [
         "CheckML_report_No_PFI.pdf",
@@ -90,21 +88,22 @@ def _regenerate_report_and_check(test_job, path_main):
 
     assert "Section A. CheckML Score" in debug_text
 
-    # score images ("report/score_N.jpg") are the Interpolation/Boundary robustness score bars
-    # in Section A - classification only ever gets one (Interpolation), since Boundary
-    # robustness isn't defined for it (see docs/CheckML/score.rst); the right-hand column shows
-    # a short "disabled" note instead (see print_score() in report.py) rather than being left
-    # empty or stretching Interpolation to full width
-    score_imgs = [line for line in debug_lines if "report/score_" in line and "report/score_w" not in line]
+    # Score panels are drawn as vectors on page one, including an explicit
+    # unavailable boundary panel for classification.
+    import pymupdf
+    with pymupdf.open(Path(path_main) / 'CheckML_report_No_PFI.pdf') as pdf:
+        first_page = pdf[0].get_text()
+    assert 'Interpolation' in first_page and 'Boundary robustness' in first_page
+    assert first_page.count('SUB-SCORES') == (1 if test_job == 'full_clas' else 2)
     if test_job == "full_clas":
-        assert len(score_imgs) == 1
+        assert 'Not applicable (classification)' in first_page
         assert "Boundary robustness" in debug_text
         assert "Disabled in classification problems" in debug_text
         # no boundary robustness items in Section B for classification
         assert "1. Top 20% (High)" not in debug_text
         assert "1a. Predictions" not in _section_b_scores(debug_text)
     else:
-        assert len(score_imgs) == 2
+        assert first_page.count('TOTAL') == 2
         assert "Boundary robustness" in debug_text
         assert "1. Top 20% (High)" in debug_text
         assert "2. Bottom 20% (Low)" in debug_text
@@ -200,7 +199,7 @@ def test_AQME(test_job, aqme_workspace):
         cmd_robert = cmd_robert + [
             "--aqme",
             "--qdescp_keywords",
-            "--qdescp_atoms ['C'] --qdescp_acc 5 --qdescp_opt normal",
+            "--qdescp_atoms ['C'] --sample 5",
             "--alpha",
             "0.5",
         ]
@@ -256,12 +255,12 @@ def test_AQME(test_job, aqme_workspace):
     assert len(glob.glob(f"{path_main}/VERIFY/*.png")) == 2
     assert len(glob.glob(f"{path_main}/VERIFY/*.dat")) == 1
 
-    # PREDICT folder (includes REPORT's radar plots of the score components: 2 per PFI variant
-    # in regression - Interpolation and Boundary robustness - and 1 in classification)
+    # Score panels are now vector elements in the PDF, rather than extra radar PNGs.
+    # Keep checking all native prediction/diagnostic plots for both PFI variants.
     if test_job in ["full_clas", "full_clas_test"]:
-        assert len(glob.glob(f"{path_main}/PREDICT/*.png")) == 14
+        assert len(glob.glob(f"{path_main}/PREDICT/*.png")) == 12
     else:
-        assert len(glob.glob(f"{path_main}/PREDICT/*.png")) == 28
+        assert len(glob.glob(f"{path_main}/PREDICT/*.png")) == 24
     assert len(glob.glob(f"{path_main}/PREDICT/*.dat")) == 1
 
     if test_job == "full_clas_test":
@@ -305,7 +304,9 @@ def test_AQME(test_job, aqme_workspace):
         assert os.path.exists(f"{path_aqme}/CSEARCH")
         assert os.path.exists(f"{path_aqme}/QDESCP")
         assert len(glob.glob(f"{path_aqme}/*.csv")) == 0
-        assert len(glob.glob(f"{path_aqme}/*.dat")) == 3
+        assert {Path(path).name for path in glob.glob(f"{path_aqme}/*.dat")} == {
+            "AQME_data.dat", "CSEARCH_data.dat", "CMIN_data.dat", "QDESCP_data.dat",
+        }
 
     if test_job == "2smiles_columns":
         assert os.path.exists(
@@ -360,8 +361,15 @@ def test_AQME(test_job, aqme_workspace):
 
     # more specific tests to check content from the CheckML score section
     if test_job in ["full_workflow", "full_clas"]:
-        score_interpolation, score_boundary, points_desc = [], [], []
-        image_interpolation, image_boundary = [], []
+        # Totals are vector PDF text now, rather than encoded raster filenames.
+        structured = json.loads((Path(path_main) / 'PREDICT/evaluation_results.json').read_text(encoding='utf-8'))
+        result = structured['models']['best']['No PFI']
+        score_interpolation = [f"{result['score_interpolation']:.1f}"]
+        score_boundary = ([f"{result['score_boundary']:.1f}"] if result['model_type'] == 'reg' else [])
+        points_desc = []
+        import pymupdf
+        with pymupdf.open(Path(path_main) / 'CheckML_report_No_PFI.pdf') as pdf:
+            first_page = pdf[0].get_text()
         ml_model_count, partition_count, metrics_train_count, metrics_test_count = (
             0,
             0,
@@ -386,12 +394,6 @@ def test_AQME(test_job, aqme_workspace):
         find_moder_correl, find_moder_y_dist = False, False
 
         for i, line in enumerate(outlines):
-            if "Interpolation&" in line:
-                image_interpolation.append(outlines[i+3].split("score_")[1][0])
-                score_interpolation.append(line.split("Interpolation&")[1].split()[1][0:3])
-            if "Boundary robustness&" in line:
-                image_boundary.append(outlines[i+3].split("score_")[1][0])
-                score_boundary.append(line.split("Boundary robustness&")[1].split()[1][0:3])
             if "Model = RF" in line:
                 ml_model_count += 1
             if "CV:test = 81:19" in line:
@@ -404,27 +406,27 @@ def test_AQME(test_job, aqme_workspace):
             if "Results_RF_No_PFI.png" in line:
                 predict_graphs = True
             # the R2 of the CV predictions is shown as Q2 (see the abbreviations section)
-            if "10x 5-fold CV : Q<sup>2</sup> = " in line:
+            if re.search(r"10x 5-fold CV : Q<sup(?: [^>]*)?>2</sup> = ", line):
                 metrics_train_count += 1
-            if "Test : R<sup>2</sup> = " in line:
+            if re.search(r"Test : R<sup(?: [^>]*)?>2</sup> = ", line):
                 metrics_test_count += 1
             # interpolation
-            if '1. Model vs "flawed" models' in line:
+            if '1. Model vs "flawed" models</a>' in line:
                 flawed_models.append(line)
             if (
                 "VERIFY/VERIFY_tests_RF_No_PFI.png" in line
                 or "VERIFY\\VERIFY_tests_RF_No_PFI.png" in line
             ):
                 flawed_image = True
-            if "2. CV predictions of the model" in line:
+            if "2. CV predictions of the model</a>" in line:
                 pred_ability.append(line)
-            if "3. Test set predictions" in line:
+            if "3. Test set predictions</a>" in line:
                 pred_test_ability.append(line)
-            if "4. Train vs validation gap" in line:
+            if "4. Train vs validation gap</a>" in line:
                 train_val_gap_models.append(line)
-            if "5. CV vs test consistency" in line:
+            if "5. CV vs. test gap</a>" in line:
                 cv_vs_test_models.append(line)
-            if "6. Prediction stability" in line:
+            if "6. Prediction stability</a>" in line:
                 cv_sd_models.append(line)
             if (
                 "PREDICT/CV_variability_RF_No_PFI.png" in line
@@ -466,12 +468,13 @@ def test_AQME(test_job, aqme_workspace):
             # once. The only field that legitimately has 2 entries is robert_score, since each
             # single-suffix report still shows 2 columns (Interpolation/Boundary robustness)
             # CV-only curation and the adopted RF objective select five descriptors.
-            # Independent saved-model sklearn fits reproduce every VERIFY diagnostic;
-            # unchanged CheckML scoring now gives -5.6 + 0 + 0 + 2 + 2 + 2 = 0.4.
-            assert score_interpolation[0] == "0.4"
-            assert image_interpolation[0] == "0"
+            # Independent saved-model sklearn fits reproduce the approved five-seed
+            # y-shuffle mean (0.7324176898346861), giving a -4.4 flawed-model penalty:
+            # -4.4 + 0 + 0 + 2 + 2 + 2 = 1.6. Scoring thresholds are unchanged.
+            assert score_interpolation[0] == "1.6"
+            assert first_page.count("TOTAL") == 2
             assert score_boundary[0] == "0.0"
-            assert image_boundary[0] == "0"
+            assert "Boundary robustness" in first_page
             assert ml_model_count == 1
             assert partition_count == 1
             assert points_desc[0] == "30"
@@ -480,33 +483,33 @@ def test_AQME(test_job, aqme_workspace):
             assert metrics_train_count == 1
             assert metrics_test_count == 1
             # advanced analysis, flawed models section 1
-            assert "-5.6 / 0" in flawed_models[0]
+            assert "-4.4 / 0" in flawed_models[0]
             assert flawed_image
             # advanced analysis, predictive ability section 2
             assert "0.0 / 2" in pred_ability[0]
-            assert "report/score_w_2_0.jpg" in pred_ability[0]
+            assert 'aria-label="0.0 out of 2"' in pred_ability[0]
             # advanced analysis, predictive ability of external test set, item 3 (scaled RMSE
             # 18.8% gives 1.1 points, the R2 penalty for a test R2 of 0.47 takes them away)
             assert "0.0 / 2" in pred_test_ability[0]
-            assert "report/score_w_2_0.jpg" in pred_test_ability[0]
+            assert 'aria-label="0.0 out of 2"' in pred_test_ability[0]
             # advanced analysis, train vs validation gap, item 4
             assert "2.0 / 2" in train_val_gap_models[0]
-            assert "report/score_w_2_2.jpg" in train_val_gap_models[0]
-            # advanced analysis, CV vs test consistency, item 5
+            assert 'aria-label="2.0 out of 2"' in train_val_gap_models[0]
+            # advanced analysis, CV vs. test gap, item 5
             assert "2.0 / 2" in cv_vs_test_models[0]
-            assert "report/score_w_2_2.jpg" in cv_vs_test_models[0]
+            assert 'aria-label="2.0 out of 2"' in cv_vs_test_models[0]
             # advanced analysis, prediction stability, item 6
             assert "2.0 / 2" in cv_sd_models[0]
-            assert "report/score_w_2_2.jpg" in cv_sd_models[0]
+            assert 'aria-label="2.0 out of 2"' in cv_sd_models[0]
             assert cv_sd_image
             # advanced analysis, boundary robustness: 1. Top 20% (High) and 2. Bottom 20%
             # (Low), each with a) predictions (0-2), b) Spearman rank (0-1) and c) degradation
             # ratio (0-1), plus 3. applicability domain (0-2)
             for side in ("1", "2"):
-                assert section_b[f"{side}a. Predictions"] == ("0.0 / 2", "score_w_2_0.jpg")
-                assert section_b[f"{side}b. Spearman rank"] == ("0.0 / 1", "score_w_2_0.jpg")
-                assert section_b[f"{side}c. Degradation ratio"] == ("0.0 / 1", "score_w_2_0.jpg")
-            assert section_b["3. Applic. domain (leverage)"] == ("0.0 / 2", "score_w_2_0.jpg")
+                assert section_b[f"{side}a. Predictions"] == ("0.0 / 2", None)
+                assert section_b[f"{side}b. Spearman rank"] == ("0.0 / 1", None)
+                assert section_b[f"{side}c. Degradation ratio"] == ("0.0 / 1", None)
+            assert section_b["3. Applic. domain (leverage)"] == ("0.0 / 2", None)
             # y distribution and Pearson images
             assert y_distrib_image
             assert pearson_pred_image
@@ -531,7 +534,7 @@ def test_AQME(test_job, aqme_workspace):
             # high predictive accuracy from this small search budget.
             assert score_interpolation[0] == "5.3"
             assert len(score_interpolation) == 1
-            assert image_interpolation[0] == "5"
+            assert "Not applicable (classification)" in first_page
             assert ml_model_count == 1
             assert points_desc[0] == "30"
             assert points_desc[1] == "6"
@@ -540,19 +543,19 @@ def test_AQME(test_job, aqme_workspace):
             assert flawed_image
             # advanced analysis, predictive ability section 2
             assert "0.0 / 2" in pred_ability[0]
-            assert "report/score_w_2_0.jpg" in pred_ability[0]
+            assert 'aria-label="0.0 out of 2"' in pred_ability[0]
             # advanced analysis, predictive ability of external test set, item 3
             assert "0.0 / 2" in pred_test_ability[0]
-            assert "report/score_w_2_0.jpg" in pred_test_ability[0]
+            assert 'aria-label="0.0 out of 2"' in pred_test_ability[0]
             # advanced analysis, train vs validation gap, item 4 (new for classification -
             # homogenizes with regression, which already had this item)
             assert "2.0 / 2" in train_val_gap_models[0]
-            assert "report/score_w_2_2.jpg" in train_val_gap_models[0]
-            # advanced analysis, CV vs test consistency, item 5
+            assert 'aria-label="2.0 out of 2"' in train_val_gap_models[0]
+            # advanced analysis, CV vs. test gap, item 5
             assert "2.0 / 2" in cv_vs_test_models[0]
-            assert "report/score_w_2_2.jpg" in cv_vs_test_models[0]
+            assert 'aria-label="2.0 out of 2"' in cv_vs_test_models[0]
             assert "1.3 / 2" in cv_sd_models[0]
-            assert "report/score_w_2_1.jpg" in cv_sd_models[0]
+            assert 'aria-label="1.3 out of 2"' in cv_sd_models[0]
             # no boundary robustness sub-items for classification (no sub-item 1 to check)
             assert not score_boundary
             assert "1a. Predictions" not in section_b
@@ -727,7 +730,7 @@ def test_REPORT_classification_single_repeat_kfold():
         from robert.generate import generate
         from robert.verify import verify
         from robert.predict import predict
-        from robert.report import report
+        from checkml.report import report
 
         curate(y="y", names="Name", csv_name="clas.csv", type="clas")
         generate(
@@ -748,12 +751,13 @@ def test_REPORT_classification_single_repeat_kfold():
         for suffix in ("No_PFI", "PFI"):
             with pymupdf.open(os.path.join(path_scratch, f"CheckML_report_{suffix}.pdf")) as pdf:
                 first_page = pdf[0].get_text()
-                for text in ("Model metrics", "1x 5-fold CV : Accur.", "Test : Accur.",
-                             "Score breakdown (see Section B, left)", "CV-Test Split Diagnostic",
-                             "Considerations when using CheckML"):
+                for text in ("Model metrics", "MCC", "Accuracy", "F1",
+                             "Not applicable (classification)", "CV-test split diagnostic",
+                             "Scores are indicative", "User-defined cross-validation"):
                     assert text in first_page
+                assert "1 \u00d7 5-fold CV" in first_page
                 assert "Section B, right" not in first_page
-                assert "Results summary" in pdf[1].get_text()
+                assert "Warnings" in pdf[1].get_text()
     finally:
         os.chdir(path_main)
         shutil.rmtree(path_scratch, ignore_errors=True)
@@ -782,7 +786,7 @@ def test_REPORT_pfi_filter_false_does_not_crash():
         from robert.generate import generate
         from robert.verify import verify
         from robert.predict import predict
-        from robert.report import report
+        from checkml.report import report
 
         kwargs = dict(
             y="Target_values", names="Name", csv_name="reg.csv", discard=["xtest"],

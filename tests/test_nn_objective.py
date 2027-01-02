@@ -93,13 +93,16 @@ def test_single_layer_control_uses_only_training_data_and_cannot_worsen_objectiv
         calls.append(model['params'])
         return trial_score
     monkeypatch.setattr(u,'load_n_predict',evaluate)
-    chosen,target=single_layer_control(owner,dict(model='NN',type='reg',error_type='rmse'),data,params,-2.)
+    model=dict(model='NN',type='reg',error_type='rmse',generation=dict(schema_version=1))
+    chosen,target=single_layer_control(owner,model,data,params,-2.)
     assert len(calls)==1 and calls[0]['hidden_layer_2']==0
     assert target==max(-2.,trial_score)
     assert (chosen!=params)==selected
     import json
     record=json.loads((tmp_path/'Raw_data/No_PFI/NN_control.json').read_text())
     assert record['selected']==selected
+    assert model['generation']['additional_control']['params']==record['candidate']
+    assert model['generation']['additional_control']['selected']==selected
 
 
 def test_single_layer_control_can_be_disabled_and_skips_an_identical_winner(monkeypatch,tmp_path):

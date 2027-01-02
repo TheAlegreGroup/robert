@@ -67,7 +67,9 @@ def test_pfi_scores_predictions_and_matrices_survive_reload(tmp_path, monkeypatc
     generate_utils.PFI_workflow(owner, frame.copy(), 'RF', original)
     path = options.destination / 'Raw_data/PFI/RF_PFI.csv'
     saved = utils.load_params(owner, path)
-    expected_order = ['x2', 'x3', 'x4']
+    expected_order = [column for column in X if column in saved['X_descriptors']]
+    assert 1 <= len(expected_order) <= 3
+    assert set(expected_order) < set(X)
     assert saved['X_descriptors'] == expected_order
     assert captured['data']['X_descriptors'] == expected_order
     for key in ('X_train', 'X_train_scaled', 'X_test', 'X_test_scaled', 'X_external', 'X_external_scaled'):

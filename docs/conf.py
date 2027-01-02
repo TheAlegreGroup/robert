@@ -24,7 +24,9 @@ copyright = '2023, Juan V. Alegre Requena, David Dalmau Ginesta'
 author = '2023, Juan V. Alegre Requena, David Dalmau Ginesta'
 
 # The full version, including alpha/beta/rc tags
-release = 'v2.3.0'
+import runpy
+from pathlib import Path
+release = 'v' + runpy.run_path(str(Path(__file__).resolve().parents[1] / 'robert/_version.py'))['ROBERT_VERSION']
 
 
 # -- General configuration ---------------------------------------------------
@@ -34,17 +36,25 @@ release = 'v2.3.0'
 # ones.
 extensions = ['sphinx.ext.autodoc',
               'sphinx_design',
+              'myst_parser',
               ]
+
+source_suffix = {'.rst': 'restructuredtext', '.md': 'markdown'}
 
 # Pages that moved keep their old URLs working (links in papers, the CheckML
 # web app and earlier easyROB versions point to them).
 redirects = {
-    'Tutorials/checkml_database': '../CheckML/checkml_database.html',
-    'Tutorials/checkml_evaluation': '../CheckML/checkml_evaluation.html',
-    **{f'Report/{page}': f'../CheckML/{page}.html' for page in (
+    'README': 'index.html',
+    'Tutorials/checkml_database': 'https://checkml.readthedocs.io/en/latest/CheckML/checkml_database.html',
+    'Tutorials/checkml_evaluation': 'https://checkml.readthedocs.io/en/latest/#use-checkml',
+    **{f'{folder}/{page}': (
+        'https://checkml.readthedocs.io/en/latest/#use-checkml'
+        if page == 'checkml_evaluation' else
+        f'https://checkml.readthedocs.io/en/latest/CheckML/{page}.html'
+    ) for folder in ('Report', 'CheckML') for page in (
         'score', 'checkml_database', 'checkml_evaluation', 'checkml_privacy',
         'repro', 'checkml_command_line', 'checkml_desktop', 'checkml_python',
-        'checkml_web',
+        'checkml_web', 'checkml_data_leakage', 'checkml_improve',
     )},
 }
 # Generate the redirects with Sphinx's built-in HTML templates, without an extra extension.
@@ -71,6 +81,7 @@ html_css_files = ['custom.css']
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
 # This pattern also affects html_static_path and html_extra_path.
+# CheckML pages are generated as redirects to the maintained CheckML guide.
 exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
 
 # Disable  smartquotes which might transform '--' into a different character

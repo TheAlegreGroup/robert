@@ -14,6 +14,23 @@ Overview of the AQME module
 Input required
 ++++++++++++++
 
+AQME is optional for pip installations; the recommended ROBERT YAML environment
+includes AQME 2.1.0 and its chemistry dependencies. ROBERT and AQME 2.1.0
+require Python 3.14 or later; Python 3.14 is the standard installation version.
+For an existing Python 3.14 ROBERT environment:
+
+.. code-block:: shell
+
+   conda install -y -c conda-forge openbabel=3.2.1 xtb=6.8.0 tblite=0.8.0 tblite-python=0.8.0
+   python -m pip install aqme==2.1.0
+
+The compatible PyYAML range in ROBERT allows AQME's required 6.0.4 patch.
+See the `AQME installation instructions <https://aqme.readthedocs.io/en/latest/Quickstart/setup.html>`_
+for additional optional chemistry programs.
+
+The easyROB interface uses RDKit for SMILES visualization. Drawing molecular
+structures does not require the AQME installation or Open Babel.
+
 This module uses a CSV file equivalent to an input of the AQME program. This CSV file must include, at least, these three columns:
 
 * code_name
@@ -29,7 +46,7 @@ All additional variables will be kept during the whole ROBERT workflow. By defau
 Automated protocols
 +++++++++++++++++++
 
-When executing the command line `python -m robert --aqme [OPTIONS]`, ROBERT's AQME module connects to the AQME program to perform an initial CSEARCH-RDKit conformer sampling with the following options:
+When executing the command line `robert --aqme [OPTIONS]`, ROBERT's AQME module connects to the AQME program to perform an initial CSEARCH-RDKit conformer sampling with the following options:
 
 .. code-block:: shell
 

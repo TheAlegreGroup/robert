@@ -27,13 +27,16 @@ def test_bounded_search_finds_signal_and_ignores_test(tmp_path, p, budget, error
     frame = X.assign(target=y, Name=[f'p{i:03}' for i in range(len(X))])
     data = prepare_sets(owner, frame, X, y, None, 'Name', None, None, None, BO_opt=True)
     model = dict(model='MVL', params={}, type='reg', error_type=error,
-                 kfold=3, repeat_kfolds=2, seed=0, X_descriptors=list(X))
+                 kfold=3, repeat_kfolds=2, seed=0, X_descriptors=list(X),
+                 generation=dict(schema_version=1))
     result, selected = search(owner, model, data)
     assert 'x00' in result['X_descriptors']
     assert len(result['X_descriptors']) < p
     trace = json.loads((tmp_path / 'Raw_data/No_PFI/MVL_search.json').read_text())
     assert len(trace['screened']) <= budget
     assert len(trace['evaluated']) <= args.mvl_finalists
+    assert result['generation']['evaluations'] == len(trace['evaluated'])
+    assert result['generation']['screened_subsets'] == len(trace['screened'])
     if p <= 8:
         assert len(trace['screened']) == 2**p - 1
     else:

@@ -21,9 +21,8 @@ from robert._internal._errors import RobertError
 from robert._internal._mvl_search import choose_with_tolerance, subset_data
 
 
-# Reviewed original/fresh cohorts: promote only model/task combinations with
-# positive mean changes in both draws. Unlisted pairs retain the legacy policy.
-# No additional hyperparameter trials are enabled by these defaults.
+# Preserve the reviewed ranking and local-retuning policies. All automatic
+# policies now compare strictly reduced subsets; no automatic retuning is added.
 PFI_DEFAULTS = {
     **{('reg', model): ('cv', 'validate') for model in ('RF', 'GB', 'ADAB', 'GP', 'RIDGE')},
     **{('clas', model): ('cv', 'legacy') for model in ('RF', 'GP')},
@@ -56,7 +55,7 @@ def validation_importance(owner, data, model):
     y = np.asarray(data['y_train'])
     scoring = get_scoring_key(model['type'], model['error_type'])
     scorer = get_scorer(scoring)
-    cv = make_cv(y, model['type'], owner.args.kfold, random_state=owner.args.seed,
+    cv = make_cv(y, model['type'], owner.args.kfold, repeats=None, random_state=owner.args.seed,
                  context='PFI validation folds')
     values, baselines, weights = [], [], []
     for train, valid in cv.split(X, y):
@@ -115,8 +114,33 @@ def local_parameters(owner, model, count):
                 break
 
 
-def select_candidate(owner, base, proposed, data, proposed_data=None):
-    """Compare unpruned, pruned and locally retuned pruned candidates by CV."""
+def reduced_subset(columns, base_columns):
+    """A PFI support must be nonempty and strictly inside its No PFI support."""
+    return bool(columns) and len(columns) == len(set(columns)) and set(columns) < set(base_columns)
+
+
+def subset_sizes(limit, existing, budget):
+    """Cover small, modest and intermediate reductions without enumerating supports."""
+    available = set(range(1, limit + 1)) - set(existing)
+    for boundary in (limit, 1):
+        if budget and boundary in available:
+            available.remove(boundary)
+            existing = [*existing, boundary]
+            budget -= 1
+            yield boundary
+    while budget and available:
+        # Refine the largest unsampled interval; ties are deterministic.
+        anchors = sorted(set([0, limit + 1, *existing]))
+        left, right = max(zip(anchors, anchors[1:]), key=lambda pair: (pair[1]-pair[0], pair[1]))
+        value = (left + right) // 2
+        available.remove(value)
+        existing = [*existing, value]
+        budget -= 1
+        yield value
+
+
+def select_candidate(owner, base, proposed, data, proposed_data=None, ranked=None):
+    """Keep the old reduced controls; compare at most five further ranked subsets."""
     from robert.utils import BO_metrics
     args = owner.args
     is_mvl = base['model'] == 'MVL'
@@ -134,10 +158,14 @@ def select_candidate(owner, base, proposed, data, proposed_data=None):
     def candidate(model, origin, evaluated_data):
         return dict(columns=list(model['X_descriptors']),
                     loss=sign*float(model[f'combined_{metric}']), model=model, origin=origin,
-                    data=copy.deepcopy(evaluated_data))
+                    data=evaluated_data.copy())
     candidates = [candidate(base, 'unpruned', data), candidate(proposed, 'pruned',
         proposed_data if proposed_data is not None else subset_data(data, proposed['X_descriptors']))]
-    changed = list(base['X_descriptors']) != list(proposed['X_descriptors'])
+    proposal = candidates[1]
+    base_columns = base['X_descriptors']
+    changed = reduced_subset(proposed['X_descriptors'], base_columns)
+    if not changed:
+        candidates = candidates[:1]
     if changed and not is_mvl and mode == 'validate':
         selected_data = subset_data(data, proposed['X_descriptors'])
         for params in local_parameters(owner, base, count):
@@ -145,22 +173,59 @@ def select_candidate(owner, base, proposed, data, proposed_data=None):
             model['params'] = params
             model = BO_metrics(owner, model, selected_data)
             candidates.append(candidate(model, 'pruned_retuned', selected_data))
-    # Explicit caps constrain every eligible candidate, including the control.
-    eligible = candidates
-    if args.pfi_max > 0:
-        eligible = [row for row in candidates if len(row['columns']) <= args.pfi_max]
-    chosen = choose_with_tolerance(eligible, metric, tolerance) if mode == 'validate' else candidates[1]
-    audit = dict(protocol='pfi_validation_v2', mode=mode, importance=importance_mode(args, base),
+    limit = min(len(base_columns)-1, args.pfi_max if args.pfi_max > 0 else len(base_columns)-1)
+    def eligible_rows(rows):
+        return [row for row in rows if reduced_subset(row['columns'], base_columns)
+                and len(row['columns']) <= limit]
+    previous = eligible_rows(candidates)
+    ceiling = min((row['loss'] for row in previous), default=float('inf'))
+    requested = args.mvl_pfi_mode if is_mvl else args.pfi_mode
+    budget = 0 if requested == 'legacy' else 5
+    ranking = list(ranked if ranked is not None else base_columns)
+    if set(ranking) != set(base_columns) or len(ranking) != len(base_columns):
+        raise RobertError('PFI ranking must contain the original descriptors exactly once.')
+    extra = 0
+    if limit > 0:
+        for size in subset_sizes(limit, [len(row['columns']) for row in previous], budget):
+            support = set(ranking[:size])
+            columns = [column for column in base_columns if column in support]
+            if any(row['columns'] == columns and row['model']['params'] == base['params'] for row in candidates):
+                continue
+            model = copy.deepcopy(base)
+            model['X_descriptors'] = columns
+            selected_data = subset_data(data, columns)
+            model = BO_metrics(owner, model, selected_data)
+            candidates.append(candidate(model, 'ranked_subset', selected_data))
+            extra += 1
+    eligible = [row for row in eligible_rows(candidates) if row['loss'] <= ceiling]
+    chosen = choose_with_tolerance(eligible, metric, tolerance) if eligible else None
+    audit = dict(protocol='pfi_validation_v3', mode=mode, importance=importance_mode(args, base),
         requested_mode=args.mvl_pfi_mode if is_mvl else args.pfi_mode,
         requested_importance=getattr(args, 'pfi_importance', 'auto'), retune_budget=count,
         explicit_cap=args.pfi_max, error_type=metric, tolerance=tolerance,
-        base_columns=candidates[0]['columns'], proposed_columns=candidates[1]['columns'],
-        base_loss=candidates[0]['loss'], proposed_loss=candidates[1]['loss'],
-        selected_columns=chosen['columns'], selected_origin=chosen['origin'],
+        base_columns=candidates[0]['columns'], proposed_columns=proposal['columns'],
+        base_loss=candidates[0]['loss'], proposed_loss=proposal['loss'],
+        subset_budget=budget, additional_subsets=extra,
+        previous_reduced_loss=ceiling if np.isfinite(ceiling) else None,
+        status='selected' if chosen else 'reduction_unavailable',
+        selected_columns=chosen['columns'] if chosen else [],
+        selected_origin=chosen['origin'] if chosen else None,
         candidates=[{k: row[k] for k in ('columns', 'loss', 'origin')} |
                     {'params': row['model']['params']} for row in candidates])
     path = args.destination / f'Raw_data/PFI/{base["model"]}_pfi_selection.json'
     path.write_text(json.dumps(audit, indent=2, allow_nan=False)+'\n', encoding='utf-8')
+    if chosen is None:
+        args.log.write(f'   o {base["model"]} PFI reduction unavailable: no nonempty strict subset.')
+        return None, None
+    generation = chosen['model'].get('generation')
+    if generation:
+        generation = json.loads(generation) if isinstance(generation, str) else copy.deepcopy(generation)
+        generation['pfi'] = {key: audit[key] for key in (
+            'mode', 'importance', 'retune_budget', 'selected_origin',
+            'subset_budget', 'additional_subsets')}
+        generation['pfi']['evaluations'] = len(candidates)
+        generation['pfi']['retuned_candidates'] = sum(row['origin'] == 'pruned_retuned' for row in candidates)
+        chosen['model']['generation'] = json.dumps(generation)
     args.log.write(f'   o {base["model"]} PFI: {len(candidates)} CV candidates compared; '
                    f'{chosen["origin"]}, {len(chosen["columns"])} descriptors retained.')
     # Keep the already evaluated model/data pair; selecting it needs no extra fits.

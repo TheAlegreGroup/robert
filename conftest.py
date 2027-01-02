@@ -6,6 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from robert._internal._runtime import configure_windows_qt
+
+configure_windows_qt()
+
 
 PACKAGE_ROOT = Path(__file__).resolve().parent / "robert"
 if str(PACKAGE_ROOT) not in sys.path:

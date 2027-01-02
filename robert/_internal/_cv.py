@@ -8,6 +8,12 @@ from sklearn.model_selection import (
 )
 
 from robert._internal._errors import RobertError
+from robert._internal.argument_parser import DEFAULT_CV_FOLDS, DEFAULT_CV_REPEATS
+
+
+def cv_repeat_seeds(repeats=DEFAULT_CV_REPEATS):
+    """Ordinary CV uses each repeat's index as its fold-shuffling seed."""
+    return tuple(range(repeats))
 
 
 def validate_cv(y, problem_type, folds, repeats=1, context='CV training pool'):
@@ -32,12 +38,15 @@ def validate_cv(y, problem_type, folds, repeats=1, context='CV training pool'):
                 f'{counts.min()} (at least 2), reduce the test fraction, or add minority-class data.')
 
 
-def make_cv(y, problem_type, folds, *, repeats=None, shuffle=True, random_state=None,
+def make_cv(y, problem_type, folds=DEFAULT_CV_FOLDS, *, repeats=DEFAULT_CV_REPEATS,
+            shuffle=True, random_state=None,
             context='CV training pool'):
     """Use stratification for every classification CV, including feature selection.
 
-    Passing ``repeats`` selects sklearn's repeated splitter. Otherwise callers can
-    retain their existing repeat-index seeds with a single shuffled splitter.
+    ROBERT defaults explicitly to 5 folds and 10 repetitions. Both values are
+    passed to sklearn, independently of sklearn's own defaults. Configured values
+    override these defaults. Pass ``repeats=None`` for a single pass, including
+    callers that manage repeat-index seeds themselves or require sorted folds.
     """
     validate_cv(y, problem_type, folds, 1 if repeats is None else repeats, context)
     classification = str(problem_type).lower() == 'clas'

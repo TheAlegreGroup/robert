@@ -62,6 +62,8 @@ def test_bootstrap_reference_overrides_cpu_autodetection(monkeypatch):
 @pytest.mark.parametrize('seed', [7, np.int64(7)])
 def test_manifest_records_active_runtime_and_input_hash(tmp_path, monkeypatch, seed):
     import hashlib
+    from pathlib import Path
+    import robert
 
     monkeypatch.delenv('ROBERT_OPENBLAS_CORETYPE', raising=False)
     data = tmp_path / 'input.csv'
@@ -78,7 +80,11 @@ def test_manifest_records_active_runtime_and_input_hash(tmp_path, monkeypatch, s
     assert manifest['input_sha256'] == hashlib.sha256(data.read_bytes()).hexdigest()
     assert manifest['packages']['numpy'] == np.__version__
     assert manifest['threadpools'] and all(p['num_threads'] == 1 for p in manifest['threadpools'])
-    assert 'checkml.py' in manifest['source_sha256']
+    # CheckML is an independent distribution; the ROBERT manifest fingerprints
+    # the active training entry point and shared reproducibility implementation.
+    source = Path(robert.__file__).resolve().parent
+    for relative in ('robert.py', '_internal/reproducibility.py'):
+        assert manifest['source_sha256'][relative] == hashlib.sha256((source / relative).read_bytes()).hexdigest()
 
 
 @pytest.mark.parametrize('params', [{'random_state': None}, {'random_state': np.random.RandomState(7)},

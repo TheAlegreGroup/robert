@@ -33,6 +33,7 @@ def collect(owner):
         logs = {module: Path(f'{module}/{module}{owner.model_suffix}_data.dat').read_text(
             encoding='utf-8').splitlines(keepends=True) for module in ('VERIFY', 'PREDICT')}
         owner.report_split = str(params['split'][0]).lower() if 'split' in params else ''
+        owner.report_seed = int(params['seed'][0]) if 'seed' in params else 0
         scores = owner.calculate_scores(logs, kind, suffix)
         entries.append((model, suffix, params, logs, scores))
         if model is not None:

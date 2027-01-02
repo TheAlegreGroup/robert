@@ -56,6 +56,58 @@
     },
     {
       "audience": "developer_reference",
+      "id": "aqme-code-docstrings-prfo-compute-restricted-prfo-step-2bad24c1",
+      "keywords": [
+        "metric",
+        "compute restricted prfo step",
+        "aqme",
+        "results"
+      ],
+      "kind": "results",
+      "module": "AQME",
+      "priority": 0.9,
+      "program": "AQME",
+      "question_patterns": [
+        "compute restricted prfo step",
+        "what does compute restricted prfo step mean",
+        "how should i interpret compute restricted prfo step"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "_prfo.py",
+      "source_tier": "generated",
+      "tab": "Reports",
+      "text": "RS-P-RFO step whose length matches `trust_radius.\n\nPlain Baker P-RFO (alpha` = 1) leaves stiff modes almost unmoved when the\ngradient is large. The metric scale is chosen so the step reaches the trust\nsphere, then capped if the search still overshoots.",
+      "title": "compute restricted prfo step",
+      "topic": "results"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-prfo-private-solve-restricted-rfo-2x2-f7cf635d",
+      "keywords": [
+        "metric",
+        "solve restricted rfo 2x2",
+        "aqme",
+        "results"
+      ],
+      "kind": "results",
+      "module": "AQME",
+      "priority": 0.9,
+      "program": "AQME",
+      "question_patterns": [
+        "solve restricted rfo 2x2",
+        "what does solve restricted rfo 2x2 mean",
+        "how should i interpret solve restricted rfo 2x2"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "_prfo.py",
+      "source_tier": "generated",
+      "tab": "Reports",
+      "text": "Step component from the 2\u00d72 RFO problem with metric scale `alpha`.",
+      "title": "solve restricted rfo 2x2",
+      "topic": "results"
+    },
+    {
+      "audience": "developer_reference",
       "id": "aqme-code-docstrings-qcorr-utils-gen-connectivity-f59f60a6",
       "keywords": [
         "metric",
@@ -222,6 +274,32 @@
       "topic": "results"
     },
     {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-tblite-backend-numerical-hessian-bc039dea",
+      "keywords": [
+        "extrapolation",
+        "numerical hessian",
+        "aqme",
+        "results"
+      ],
+      "kind": "results",
+      "module": "AQME",
+      "priority": 0.9,
+      "program": "AQME",
+      "question_patterns": [
+        "numerical hessian",
+        "what does numerical hessian mean",
+        "how should i interpret numerical hessian"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "tblite_backend.py",
+      "source_tier": "generated",
+      "tab": "Reports",
+      "text": "Five-point force differences with fourth-order Richardson extrapolation.\n\nDisplacements bypass position constraints, as in the former frequency\nimplementation; forces still use ASE's constraint projection for TS runs.\nRestore coordinates even when a displaced calculation fails.",
+      "title": "numerical hessian",
+      "topic": "results"
+    },
+    {
       "aliases": [
         "use descriptors directly",
         "AQME optional"
@@ -342,10 +420,111 @@
           "AQME is needed when the CSV contains structures such as SMILES but lacks relevant molecular descriptors. It is not needed when useful descriptor columns are already present."
         ]
       }
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-quickstart-atom-numbering-user-facing-conventions-1-d824cd30",
+      "keywords": [
+        "aqme",
+        "results",
+        "user-facing conventions"
+      ],
+      "kind": "results",
+      "module": "AQME",
+      "priority": 0.95,
+      "program": "AQME",
+      "question_patterns": [
+        "user-facing conventions",
+        "what does user-facing conventions mean",
+        "how should i interpret user-facing conventions"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Quickstart/atom_numbering.rst",
+      "source_tier": "reference",
+      "tab": "Reports",
+      "text": "CSEARCH `constraints_atoms, constraints_dist, constraints_angle\n and constraints_dihedral refer to atom-map labels in mapped SMILES/SDFs.\n Unmapped 3D inputs cannot use these options; add atom maps first.\n CSEARCH freeze uses atom-map labels for SDF input and one-based\n coordinate rows for XYZ input. Exactly the supplied atoms remain frozen\n through RacerTS generation and AQME post-minimization. RacerTS receives\n zero-based indices internally. freeze is incompatible with CREST.\n CMIN constraints use map labels when the SDF has atom maps. For an entirely\n unmapped SDF, they use zero-based coordinate rows. Partially mapped SDFs do\n not fall back to positional indices for labels that are missing.\n QDESCP qdescp_atoms=[1] selects map label 1, not coordinate row 1.\n Numeric selection requires mapping. qdescp_atoms=['Ir'] or a SMARTS\n pattern selects the matched atoms; multiple occurrences of a pattern are\n reported and omitted rather than choosing an arbitrary occurrence.\n\nConstraint targets follow the atom identifiers: for example,\nconstraints_dist=[[7,19,1.5]] fixes their separation in Angstrom,\nconstraints_angle=[[7,19,31,110]] fixes an angle in degrees, and\nconstraints_dihedral=[[7,19,31,43,60]] fixes a dihedral in degrees.\nconstraints_atoms=[7]` freezes the Cartesian position of map label 7.\n\nRDKit and ASE use zero-based indices internally. AQME converts to one-based\npositions when writing CREST constraints or calling MORFEUS geometry APIs.\nCMIN resolves constraints for each SDF record independently. QDESCP aligns\nconformers to a common mapped graph before averaging atomic arrays and uses\na separate structure for each conformer's atom selections. Unmapped,\nsymmetry-equivalent atoms do not carry a user-defined individual identity;\nmap them explicitly when that distinction matters.",
+      "title": "User-facing conventions",
+      "topic": "results"
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-quickstart-charge-mult-multiplicity-and-backend-conventions-1-838cb038",
+      "keywords": [
+        "aqme",
+        "results",
+        "multiplicity and backend conventions"
+      ],
+      "kind": "results",
+      "module": "AQME",
+      "priority": 0.95,
+      "program": "AQME",
+      "question_patterns": [
+        "multiplicity and backend conventions",
+        "what does multiplicity and backend conventions mean",
+        "how should i interpret multiplicity and backend conventions"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Quickstart/charge_mult.rst",
+      "source_tier": "reference",
+      "tab": "Reports",
+      "text": "`mult always means spin multiplicity, 2S+1, within AQME. FAMEX's\nspin field also takes multiplicity. MORFEUS/xTB interfaces that expect an\nunpaired-electron count receive mult - 1 at that boundary. The singlet-triplet\ngap descriptor intentionally performs an additional triplet calculation for\nsinglet inputs; it does not change the molecule's saved electronic state.\n\nFor CMIN with program='mace', FAMEX 0.6.0 passes the effective charge and\nmultiplicity to MACE-OMOL-0 through ASE's charge and spin metadata.\nChanging either value can change the optimized geometry and energy, even from\nidentical starting coordinates. The size of the change depends on the molecule\nand electronic states; distinct states need not have distinct geometries.\ntests/test_cmin_mace_states.py` verifies the real CMIN results against direct\nMACE-OMOL-0 optimizations, including inherited SDF states and user overrides.\n\nQDESCP keeps separate files with identical SMILES but different electronic\nstates. Boltzmann averaging requires one electronic state per molecule; a\nmixed-state ensemble is reported and omitted rather than averaged across\nincomparable energies. Other input molecules continue normally.",
+      "title": "Multiplicity and backend conventions",
+      "topic": "results"
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-readme-installation-1-0fab7a49",
+      "keywords": [
+        "aqme",
+        "results",
+        "installation"
+      ],
+      "kind": "results",
+      "module": "AQME",
+      "priority": 0.95,
+      "program": "AQME",
+      "question_patterns": [
+        "installation",
+        "what does installation mean",
+        "how should i interpret installation"
+      ],
+      "source": "aqme_docs",
+      "source_file": "README.rst",
+      "source_tier": "reference",
+      "tab": "Reports",
+      "text": "AQME and its standard dependencies can be installed together using the provided\nYAML environment file. Install conda first if needed, as explained in the\n\"Users with no Python experience\" section.\n\n1. Download env_aqme.yaml <https://github.com/TheAlegreGroup/aqme/blob/jv_branch/environment/env_aqme.yaml>_\nusing GitHub's Download raw file button.\n\n2. Open an Anaconda Prompt (Windows) or a terminal (macOS/Linux) and navigate\nto the folder where you saved `env_aqme.yaml.\n\n3. Create the conda environment from the YAML file and activate it:\n\n4. Check that AQME and Open Babel are installed correctly:\n\n The environment file installs Python 3.14, the latest published AQME release,\n Open Babel, xTB 6.8.0, and TBLITE with its Python bindings. Its conda\n packages come from conda-forge, and nodefaults excludes the defaults\n channels. This avoids mixing incompatible runtime libraries that can cause\n Open Babel DLL errors on Windows.\n\n For additional conda packages, keep using\n conda install --override-channels -c conda-forge PACKAGE. Create a fresh\n environment when switching from an existing mixed-channel installation.\n\n Conda installs the required Fortran runtime libraries automatically. The\n libgfortran=14.2.0 workaround for xTB 6.7.1 is unnecessary with xTB 6.8.0:\n the upstream formatting fix <https://github.com/grimme-lab/xtb/pull/1278>__\n is included in the 6.8.0 release <https://github.com/grimme-lab/xtb/releases/tag/v6.8.0>__.\n A separate Fortran compiler installation is not required for these conda packages.\n\nIf you cloned the repository, run the following command from its root instead\nof downloading the file separately:\n\nThe YAML file installs the published AQME package. To run the checked-out source\n(for example, when testing jv_branch), install it after activating the environment:\n\nTo update to the latest published AQME release:\n\nInstallation of extra requirements\n\nThe YAML environment includes the xTB executable, TBLITE, and the TBLITE Python\nbindings. CMIN with xtb/tblite and QDESCP's default geometry\noptimization (geom_opt=True) use TBLITE directly through ASE, including\nconstraints, optional frequencies and transition-state refinement. ASE is an\nAQME dependency; FAMEX is not required for these workflows.\n\nFAMEX is required only for CMIN's optional ML backends (aimnet2, mace,\norb, so3lr and uma). Install FAMEX 0.6.0, then install the chosen backend's dependencies:\n\nFAMEX depends on the native libmolsymm package. If no wheel matches the\nPython version and operating system, pip builds it from source and needs a\nC++20 compiler <https://github.com/rlaplaza-lab/libmolsymm>__. As checked on\n6 December 2026, PyPI does not provide a Python 3.14 Windows wheel for\nlibmolsymm. Before installing FAMEX on this platform, install\nMicrosoft C++ Build Tools <https://learn.microsoft.com/en-us/cpp/build/vscpp-step-0-installation>__\nwith the Desktop development with C++ workload. Open its developer prompt,\nactivate the AQME environment, and run the pip command above. On Debian/Ubuntu,\ninstall build-essential before source builds; on macOS, install the Xcode\ncommand line tools. CMake is provided by pip's isolated build dependencies.\n\nQDESCP with geom_opt=False uses the supplied geometries without optimization.\n\nCREST is an optional additional installation for workflows that require it\n(macOS and Linux):\n\nThe removed runtime workaround applies to the old xTB optimizer. It is not a\ngeneral compatibility guarantee for every older CREST build. Avoid forcing\nlibgfortran=14.2.0 into the new environment, because xTB and TBLITE may require\nnewer runtimes. If an old environment has an explicit runtime pin, create a fresh\nenvironment from the YAML file.\n\nOptional CMIN machine-learning backends require their own dependencies.\nFor example, install MACE with:\n\nFor AIMNet2, install torch. Other supported backends (ORB, SO3LR, and UMA)\nreport their installation requirements when selected. Use separate environments\nfor MACE and UMA because their e3nn, NumPy, PyTorch and LMDB requirements\nconflict. Installing UMA's fairchem-core in a MACE environment can replace\nMACE's required e3nn==0.4.4 and prevent its model from loading. Use the\nMACE command above in an environment without fairchem-core; the LMDB pin\nprovides a native Python 3.14 Windows wheel. After installing optional\ndependencies, check the environment with python -m pip check`.\n\nThe YAML environment selects OpenBLAS for the native numerical libraries. On\nWindows, this avoids loading MKL's OpenMP runtime alongside PyTorch's when\nusing TBLITE and ML backends in one Python process. To update an existing\nenvironment that uses MKL, activate it and run:",
+      "title": "Installation",
+      "topic": "results"
     }
   ],
   "domain": "aqme",
   "inputs_outputs": [
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-cmin-cmin-private-write-frequencies-report-1e0bc7e1",
+      "keywords": [
+        "report",
+        "write frequencies report",
+        "report",
+        "output"
+      ],
+      "kind": "output",
+      "module": "REPORT",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "write frequencies report",
+        "what is report",
+        "how does report work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "cmin.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Write the combined frequency report to a single file.",
+      "title": "write frequencies report",
+      "topic": "output"
+    },
     {
       "audience": "developer_reference",
       "id": "aqme-code-docstrings-qcorr-utils-private-generate-fullcheck-report-f85b24a2",
@@ -477,6 +656,61 @@
     },
     {
       "audience": "developer_reference",
+      "id": "aqme-code-docstrings-qdescp-qdescp-private-get-output-dir-b5dea558",
+      "keywords": [
+        "aqme",
+        "descriptor",
+        "descriptors",
+        "get output dir",
+        "qdescp",
+        "output"
+      ],
+      "kind": "output",
+      "module": "QDESCP",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "get output dir",
+        "what is qdescp",
+        "how does qdescp work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "qdescp.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Folder of the AQME-ROBERT/Descriptors CSVs (the initial folder by\ndefault, or QDESCP/ for each column of a multi-SMILES CSV).",
+      "title": "get output dir",
+      "topic": "output"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-qdescp-qdescp-private-merge-multi-smiles-outputs-638ffe9d",
+      "keywords": [
+        "descriptor",
+        "descriptors",
+        "merge multi smiles outputs",
+        "qdescp",
+        "output"
+      ],
+      "kind": "output",
+      "module": "QDESCP",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "merge multi smiles outputs",
+        "what is qdescp",
+        "how does qdescp work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "qdescp.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Concatenate the descriptor CSVs of each SMILES_ column.\n\nAll the columns of the original CSV are kept, and the descriptors of\neach SMILES column are added with the _ suffix.",
+      "title": "merge multi smiles outputs",
+      "topic": "output"
+    },
+    {
+      "audience": "developer_reference",
       "id": "aqme-code-docstrings-qdescp-qdescp-private-save-descriptor-files-ec0b42a7",
       "keywords": [
         "descriptor",
@@ -526,6 +760,33 @@
       "tab": "AQME",
       "text": "Save raw data including atomic descriptors.",
       "title": "save raw data",
+      "topic": "output"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-qdescp-qdescp-qdescp-multi-smiles-workflow-5f9015a3",
+      "keywords": [
+        "descriptor",
+        "descriptors",
+        "qdescp multi smiles workflow",
+        "qdescp",
+        "output"
+      ],
+      "kind": "output",
+      "module": "QDESCP",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "qdescp multi smiles workflow",
+        "what is qdescp",
+        "how does qdescp work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "qdescp.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Run QDESCP on a CSV with several SMILES_ columns.\n\nThe structures of each SMILES column are generated (CSEARCH) and\noptimized (CMIN, if geom_opt) one column after the other, then the\ndescriptors of each column are calculated and saved in separate CSVs\n(inside QDESCP/). Finally, the descriptors of all the columns are\nconcatenated next to the original CSV columns, adding the _\nsuffix of their SMILES column (i.e. 'HOMO' from SMILES_sub -> 'HOMO_sub').",
+      "title": "qdescp multi smiles workflow",
       "topic": "output"
     },
     {
@@ -581,6 +842,33 @@
       "tab": "AQME",
       "text": "Organize descriptor names for different analysis levels.\n\nThis function collects and organizes molecular and atomic descriptors\ninto appropriate categories for different levels of analysis (de novo,\ninterpret, and full).\n\nExample structure:\n {\n 'denovo_mols': ['HOMO', 'LUMO', ...],\n 'denovo_atoms': ['charge', 'SASA', ...],\n 'interpret_mols': ['polarizability', ...],\n 'interpret_atoms': ['fukui', ...],\n 'mol_props': [...],\n 'atom_props': [...],\n 'qdescp_denovo_csv': \"filename.csv\",\n . }",
       "title": "collect descp lists",
+      "topic": "output"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-qdescp-utils-find-level-names-49791b7b",
+      "keywords": [
+        "descriptor",
+        "descriptors",
+        "find level names",
+        "qdescp",
+        "output"
+      ],
+      "kind": "output",
+      "module": "QDESCP",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "find level names",
+        "what is qdescp",
+        "how does qdescp work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "qdescp_utils.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Select descriptors for different analysis levels.\n\nThis function filters DataFrame columns based on the specified analysis level\n(de novo or interpret), keeping essential descriptors and level-specific ones.\n\nNotes:\n - Always includes 'code_name' and 'SMILES' if present\n - Also includes any column listed in extra_cols if present\n - De novo level includes basic descriptors\n - Interpret level includes both basic and advanced descriptors\n - Matches column suffixes regardless of prefix",
+      "title": "find level names",
       "topic": "output"
     },
     {
@@ -669,6 +957,56 @@
     },
     {
       "audience": "advanced_user",
+      "id": "aqme-docs-examples-examples-commandline-conformer-optimization-examples-by-input-type-1-b3866cff",
+      "keywords": [
+        "aqme",
+        "output",
+        "examples by input type"
+      ],
+      "kind": "output",
+      "module": "AQME",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "examples by input type",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Examples/examples_commandline/conformer_optimization.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "Run each example from the folder containing its input files.\n\n Input: ethanol as `CCO, with the name ethanol.\n\n Command line:\n\n Outputs:\n\n - CSEARCH generates the initial conformers automatically.\n - Optimized, filtered conformers: optimized_smiles/ethanol_rdkit_uma.sdf.\n - Optimized conformers before filtering:\n optimized_smiles/All_confs/ethanol_rdkit_uma_all_confs.sdf.\n\n Input CSV: save this text as molecules.csv in your working folder.\n Both code_name and SMILES columns are required; use a unique\n code_name for each molecule.\n\n Command line:\n\n Outputs:\n\n - CSEARCH generates conformers for each row automatically.\n - Optimized, filtered conformers:\n optimized_csv/ethanol_rdkit_uma.sdf and\n optimized_csv/propanol_rdkit_uma.sdf.\n - Optimized conformers before filtering: optimized_csv/All_confs/.\n\n Input: an existing ethanol.sdf file with one or more 3D conformers.\n\n Command line:\n\n Outputs:\n\n - Optimized, filtered conformers: optimized_sdf/ethanol_uma.sdf.\n - Optimized conformers before filtering:\n optimized_sdf/All_confs/ethanol_uma_all_confs.sdf.\n\n From XYZ instead: place your ethanol.xyz file in the working folder.\n\n XYZ inputs are converted with Open Babel automatically. Results are\n saved as optimized_xyz/ethanol_uma.sdf, with all optimized conformers\n in optimized_xyz/All_confs/.\n\n Several files: put your SDF files in a folder named structures.\n\n Use --files \"structures/.xyz\" for a batch of XYZ files. Keep\n wildcard patterns in quotes. No CSEARCH step is needed for 3D inputs.\n\n Input: the same SMILES, CSV or 3D files as in the other tabs.\n Select --program xtb to use GFN2-xTB through TBLITE.\n\n Command line:\n\n Outputs:\n\n - Optimized, filtered conformers: optimized_xtb/ethanol_rdkit_xtb.sdf.\n - Optimized conformers before filtering: optimized_xtb/All_confs/.\n\n To optimize the CSV or 3D inputs with xTB, replace --program uma\n with --program xtb in the corresponding example.\n\n Output filenames include the selected method: choosing --program mace\n changes the _uma suffix to _mace. For SMILES/CSV inputs, initial\n conformers are saved in a CSEARCH folder next to the destination;\n subsequent runs use CSEARCH_1, CSEARCH_2, etc. as needed.\n Set --charge and --mult` when you need to specify the molecular state;\n CSV inputs can also include these columns. See\n Charge and multiplicity </Quickstart/charge_mult> for details.",
+      "title": "Examples by input type",
+      "topic": "output"
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-examples-examples-commandline-conformer-optimization-optimization-with-mlips-and-xtb-1-2ae77620",
+      "keywords": [
+        "aqme",
+        "output",
+        "optimization with mlips and xtb"
+      ],
+      "kind": "output",
+      "module": "AQME",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "optimization with mlips and xtb",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Examples/examples_commandline/conformer_optimization.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "CMIN optimizes molecular geometries using machine-learning interatomic\npotentials (MLIPs) or xTB. Start from a SMILES string, a CSV of SMILES, or\nexisting 3D structures. SMILES inputs automatically run RDKit/CSEARCH first;\n3D inputs go directly to optimization.",
+      "title": "Optimization with MLIPs and xTB",
+      "topic": "output"
+    },
+    {
+      "audience": "advanced_user",
       "id": "aqme-docs-examples-examples-commandline-conformer-search-metal-complex-metal-complex-from-smiles-input-1-2c5dd086",
       "keywords": [
         "aqme",
@@ -688,7 +1026,7 @@
       "source_file": "Examples/examples_commandline/conformer_search/metal_complex.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "In the following example we will generate various conformers of a \nPd complex using RDKit using a template for square planar complexes.\n\n metal_comp_chemdraw metal_comp_3D |\n\nWe can also specify multiplicity --mult 1 and charge --charge -1\n\nWe also need to specify which template geometry to use for the complex \n--complex_type squareplanar\n\nWe specify the output directory where the sdf with conformations will be \ngenerated --destination Pd_sdf_files and the base name of the file\n--name Pd_complex\n\nWe provide the smiles string of the molecule --smi \"I[Pd]([PH3+])(F)Cl\"\n\nAnd we need to specify that we will be using the CSEARCH module with rdkit to \ngenerate the conformers --csearch --program rdkit\n\nThe full command that we will execute will look as follows:",
+      "text": "In the following example we will generate various conformers of a \nPd complex using RDKit using a template for square planar complexes.\n\n metal_comp_chemdraw metal_comp_3D |\n\nWe can also specify multiplicity --mult 1 and charge --charge -1\n\nWe also need to specify which template geometry to use for the complex \n--complex_type squareplanar\n\nWe specify the output directory where the sdf with conformations will be \ngenerated --destination Pd_sdf_files and the base name of the file\n--name Pd_complex\n\nWe provide the smiles string of the molecule --smi \"I[Pd]([PH3+])(F)Cl\"\n\nSelect the CSEARCH module with --csearch. RDKit is used by default,\nso --program rdkit is optional.\n\nThe full command that we will execute will look as follows:",
       "title": "Metal complex from SMILES input",
       "topic": "output"
     },
@@ -738,7 +1076,7 @@
       "source_file": "Examples/examples_commandline/conformer_search/organic_molecule.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "python -m aqme --csearch --smi \"COC1=CC2=C(C=CN=C2C=C1)[C@H]([C@@H]3C[C@@H]4CCN3C[C@@H]4C=C)O\" --destination quinine_folder --name quinine --program rdkit\n\nHere we are specifying that we want to use rdkit for the conformer generation \nwhen we specify program='rdkit' and we are specifying the base name of the output \nfiles to be 'quinine'. \n\nAt this point we will have a new folder already created named 'quinine_folder' \nthat contains a file named quinine_rdkit.sdf that contains all the conformers\ngenerated.",
+      "text": "python -m aqme --csearch --smi \"COC1=CC2=C(C=CN=C2C=C1)[C@H]([C@@H]3C[C@@H]4CCN3C[C@@H]4C=C)O\" --destination quinine_folder --name quinine\n\nCSEARCH uses RDKit by default, so `--program rdkit can be omitted. The base\nname of the output files is set to 'quinine'. To use CREST instead, specify\n--program crest`.\n\nAt this point we will have a new folder already created named 'quinine_folder' \nthat contains a file named quinine_rdkit.sdf that contains all the conformers\ngenerated.",
       "title": "Conformer Generation",
       "topic": "output"
     },
@@ -763,7 +1101,7 @@
       "source_file": "Examples/examples_commandline/conformer_search/organic_molecule.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "Back to our conformers generated using rdkit we might be interested in running \nan energy minization using XTB or ANI. To do so we will need the CMIN module. \n\nHere 'destination' is the folder where the new optimized geometries will be \ngenerated, 'files' is a list of files that we want to minimize and 'program'\nis specifying that we want to run the minimizations using 'ani'. \n\n Please notice that shell wildcard arguments need to be provided as strings.\n --files \"quinine_folder/.sdf\" should be provided instead of \n --files quinine_folder/*.sdf. This feature might change in future to \n follow the usual conventions.",
+      "text": "Back to our conformers generated using rdkit we might be interested in running \nan energy minimization using GFN2-xTB through TBLITE.\n\nHere 'destination' is the folder where the new optimized geometries will be \ngenerated, 'files' is a list of files that we want to minimize and 'program'\nselects the `xtb backend, which maps to TBLITE. The optimized conformers are\nsaved in quinine_xtb/quinine_rdkit.sdf.\n\nAdd --freq to calculate vibrational frequencies at the final saved\ngeometries, after filtering and clustering. This analysis does not optimize\nthe structures again. quinine_xtb/frecuencies.dat` identifies the SDF file\nand its record number (starting at 1) for each successful frequency calculation.\n\n Please notice that shell wildcard arguments need to be provided as strings.\n --files \"quinine_folder/.sdf\" should be provided instead of \n --files quinine_folder/*.sdf. This feature might change in future to \n follow the usual conventions.",
       "title": "Minimizing the conformations",
       "topic": "output"
     },
@@ -838,7 +1176,7 @@
       "source_file": "Examples/examples_commandline/descriptor_generation.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "Input CSV:\n\n SMILES code_name \n C mol_1 \n CC mol_2 \n CCC mol_3 \n CCCC mol_4 \n\n Command line:\n\n Outputs:\n\n - CSV files with descriptors (standard: `AQME-ROBERT_interpret_FILENAME.csv)\n - No common substructure \u2192 only molecular descriptors generated\n\n Input CSV:\n\n SMILES code_name \n P mol_1 \n PC mol_2 \n P(C)C mol_3 \n P(C)(C)C mol_4 \n\n Command line:\n\n Outputs:\n\n - CSV files with descriptors\n - Common substructure detected (P atom)\n - Molecular and atomic descriptors generated\n\n Input CSV:\n\n SMILES code_name \n C(O)N mol_1 \n CC(O)N mol_2 \n CCC(O)N mol_3 \n CCCC(O)N mol_4 \n\n Command line:\n\n Outputs:\n\n - Only O atoms used for atomic descriptors\n - Molecular descriptors always included\n\n Other SMARTS patterns can be used (e.g., C=O, C#N). The pattern must appear once in all molecules.\n\n Input CSV:\n\n SMILES code_name \n [P:1]([H])([H])([H]) mol_1 \n [P:1]([H])([H])C mol_2 \n [P:1]([H])(C)C mol_3 \n [P:1](C)(C)C mol_4 \n\n Command line:\n\n Outputs:\n\n - Descriptors only for atoms labeled with index 1\n - Molecular descriptors always included\n\n Input CSV:\n\n code_name SMILES_phosph SMILES_alk \n mol_1 P C \n mol_2 PC CC \n mol_3 P(C)C CCC \n mol_4 P(C)(C)C CCCC \n\n Command line:\n\n Outputs:\n\n - Descriptors generated independently for each component and combined into a single descriptor array\n\n Input CSV:\n\n code_name SMILES charge mult \n mol_1 [H][N+]1([H])[Cu][N+]([H])([H])CC1 2 2 \n mol_2 [H][N+]1([H])[Cu]N([H])CC1 1 2 \n mol_3 [H]N1[Cu]N([H])CC1 0 2 \n mol_4 C[N+]1(C)[Cu][N+](C)(C)C=C1 2 2 \n\n Command line:\n\n Outputs:\n\n - Atomic descriptors for Cu automatically generated\n - Molecular descriptors always included\n - Charges and multiplicity required\n\n Input CSV:\n\n code_name SMILES charge mult complex_type geom \n mol_1 Cl[Pd]([PH3+])(Cl)[NH3+] 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n mol_2 Cl[Pd](Cl)([P+](C)(C)C)[NH3+] 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n mol_3 Cl[Pd]([PH3+])(Cl)[N+](C)(C)C 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n mol_4 Cl[Pd](Cl)([P+](C)(C)C)[N+](C)(C)C 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n\n Command line:\n\n Outputs:\n\n - Atomic descriptors for Pd, N and P (detected automatically)\n - Molecular descriptors always included\n - Charges and multiplicity required\n - Squareplanar geometry enforced via the complex_type column\n - Two chloride ligands in trans (Cl-Pd-Cl angle at 180 degrees) enforced via the geom` column\n\n Input CSV:\n\n code_name SMILES charge mult \n mol_1 O=CC1=CN(C)[Cu]N1C 0 2 \n mol_2 O=CC1=C(C)N(C)[Cu]N1C 0 2 \n mol_3 O=CC1=C(N([Cu]N1C(C)(C)C)C)C 0 2 \n mol_4 O=C(C)C1=C(C)N([Cu]N1C)C 0 2 \n\n Command line:\n\n Outputs:\n\n - Atomic descriptors only for C and O atoms from carbonyl groups\n - Molecular descriptors always included\n\n Input CSV:\n\n code_name SMILES charge mult \n mol_1 [H][N+]1([Cu][N:1](C=C1)[H])[H] 1 2 \n mol_2 [H][N+]1([H])[Cu][N:1]([H])CC1 1 2 \n mol_3 [H][N+]1([Cu][N:1](C(C)=C1)[H])[H] 1 2 \n mol_4 [H][N+]1([Cu][N:1](C(C)=C1C)[H])[H] 1 2 \n\n Command line:\n\n Outputs:\n\n - Atomic descriptors only for indexed atoms\n - Molecular descriptors always included\n\n Command line:\n\n Outputs:\n\n - CSV descriptor files generated from 3D structures\n\n Useful when SMILES are not suitable (e.g., axial chirality or noncovalent complexes).",
+      "text": "QDESCP uses `xtb by default, so the commands below omit --program xtb.\n\n Input CSV:\n\n SMILES code_name \n C mol_1 \n CC mol_2 \n CCC mol_3 \n CCCC mol_4 \n\n Command line:\n\n Outputs:\n\n - CSV files with descriptors (standard: AQME-ROBERT_interpret_FILENAME.csv)\n - No common substructure \u2192 only molecular descriptors generated\n\n Input CSV:\n\n SMILES code_name \n P mol_1 \n PC mol_2 \n P(C)C mol_3 \n P(C)(C)C mol_4 \n\n Command line:\n\n Outputs:\n\n - CSV files with descriptors\n - Common substructure detected (P atom)\n - Molecular and atomic descriptors generated\n\n Input CSV:\n\n SMILES code_name \n C(O)N mol_1 \n CC(O)N mol_2 \n CCC(O)N mol_3 \n CCCC(O)N mol_4 \n\n Command line:\n\n Outputs:\n\n - Only O atoms used for atomic descriptors\n - Molecular descriptors always included\n\n Other SMARTS patterns can be used (e.g., C=O, C#N). The pattern must appear once in all molecules.\n\n Input CSV:\n\n SMILES code_name \n [P:1]([H])([H])([H]) mol_1 \n [P:1]([H])([H])C mol_2 \n [P:1]([H])(C)C mol_3 \n [P:1](C)(C)C mol_4 \n\n Command line:\n\n Outputs:\n\n - Descriptors only for atoms labeled with index 1\n - Molecular descriptors always included\n\n Input CSV:\n\n code_name SMILES_phosph SMILES_alk \n mol_1 P C \n mol_2 PC CC \n mol_3 P(C)C CCC \n mol_4 P(C)(C)C CCCC \n\n Command line:\n\n Outputs:\n\n - Descriptors generated independently for each component and combined into a single descriptor array\n\n Input CSV:\n\n code_name SMILES charge mult \n mol_1 [H][N+]1([H])[Cu][N+]([H])([H])CC1 2 2 \n mol_2 [H][N+]1([H])[Cu]N([H])CC1 1 2 \n mol_3 [H]N1[Cu]N([H])CC1 0 2 \n mol_4 C[N+]1(C)[Cu][N+](C)(C)C=C1 2 2 \n\n Command line:\n\n Outputs:\n\n - Atomic descriptors for Cu automatically generated\n - Molecular descriptors always included\n - Charges and multiplicity required\n\n Input CSV:\n\n code_name SMILES charge mult complex_type geom \n mol_1 Cl[Pd]([PH3+])(Cl)[NH3+] 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n mol_2 Cl[Pd](Cl)([P+](C)(C)C)[NH3+] 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n mol_3 Cl[Pd]([PH3+])(Cl)[N+](C)(C)C 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n mol_4 Cl[Pd](Cl)([P+](C)(C)C)[N+](C)(C)C 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n\n Command line:\n\n Outputs:\n\n - Atomic descriptors for Pd, N and P (detected automatically)\n - Molecular descriptors always included\n - Charges and multiplicity required\n - Squareplanar geometry enforced via the complex_type column\n - Two chloride ligands in trans (Cl-Pd-Cl angle at 180 degrees) enforced via the geom` column\n\n Input CSV:\n\n code_name SMILES charge mult \n mol_1 O=CC1=CN(C)[Cu]N1C 0 2 \n mol_2 O=CC1=C(C)N(C)[Cu]N1C 0 2 \n mol_3 O=CC1=C(N([Cu]N1C(C)(C)C)C)C 0 2 \n mol_4 O=C(C)C1=C(C)N([Cu]N1C)C 0 2 \n\n Command line:\n\n Outputs:\n\n - Atomic descriptors only for C and O atoms from carbonyl groups\n - Molecular descriptors always included\n\n Input CSV:\n\n code_name SMILES charge mult \n mol_1 [H][N+]1([Cu][N:1](C=C1)[H])[H] 1 2 \n mol_2 [H][N+]1([H])[Cu][N:1]([H])CC1 1 2 \n mol_3 [H][N+]1([Cu][N:1](C(C)=C1)[H])[H] 1 2 \n mol_4 [H][N+]1([Cu][N:1](C(C)=C1C)[H])[H] 1 2 \n\n Command line:\n\n Outputs:\n\n - Atomic descriptors only for indexed atoms\n - Molecular descriptors always included\n\n Command line:\n\n Outputs:\n\n - CSV descriptor files generated from 3D structures\n\n Useful when SMILES are not suitable (e.g., axial chirality or noncovalent complexes).",
       "title": "Descriptor Generation",
       "topic": "output"
     },
@@ -1238,7 +1576,7 @@
       "source_file": "Examples/examples_commandline/examples_commandline.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "In this section you will find the same examples as shown in the python examples\nsection but with their corresponding commandline instructions when possible. \n\n descriptor_generation\n conformer_search\n qm_input_generation\n correction_qm_output\n end_to_end",
+      "text": "In this section you will find the same examples as shown in the python examples\nsection but with their corresponding commandline instructions when possible. \n\n descriptor_generation\n conformer_search\n conformer_optimization\n qm_input_generation\n correction_qm_output\n end_to_end",
       "title": "Examples Command line",
       "topic": "output"
     },
@@ -1419,6 +1757,31 @@
     },
     {
       "audience": "advanced_user",
+      "id": "aqme-docs-examples-examples-python-conformer-optimization-examples-by-input-type-1-5461f644",
+      "keywords": [
+        "aqme",
+        "output",
+        "examples by input type"
+      ],
+      "kind": "output",
+      "module": "AQME",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "examples by input type",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Examples/examples_python/conformer_optimization.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "Run each example from the folder containing its input files. Each tab is\nindependent and includes the required import.\n\n Input: ethanol as `CCO, with the name ethanol.\n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - CSEARCH generates the initial conformers automatically.\n - Optimized, filtered conformers: optimized_smiles/ethanol_rdkit_uma.sdf.\n - Optimized conformers before filtering:\n optimized_smiles/All_confs/ethanol_rdkit_uma_all_confs.sdf.\n\n Input CSV: save this text as molecules.csv in your working folder.\n Both code_name and SMILES columns are required; use a unique\n code_name for each molecule.\n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - CSEARCH generates conformers for each row automatically.\n - Optimized, filtered conformers:\n optimized_csv/ethanol_rdkit_uma.sdf and\n optimized_csv/propanol_rdkit_uma.sdf.\n - Optimized conformers before filtering: optimized_csv/All_confs/.\n\n Input: an existing ethanol.sdf file with one or more 3D conformers.\n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Optimized, filtered conformers: optimized_sdf/ethanol_uma.sdf.\n - Optimized conformers before filtering:\n optimized_sdf/All_confs/ethanol_uma_all_confs.sdf.\n\n From XYZ instead: place your ethanol.xyz file in the working folder.\n\n XYZ inputs are converted with Open Babel automatically. Results are\n saved as optimized_xyz/ethanol_uma.sdf, with all optimized conformers\n in optimized_xyz/All_confs/.\n\n To process several files, use files=\"structures/.sdf\" or\n files=\"structures/.xyz\". No CSEARCH step is needed for 3D inputs.\n\n Input: the same SMILES, CSV or 3D files as in the other tabs.\n Select program=\"xtb\" to use GFN2-xTB through TBLITE.\n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Optimized, filtered conformers: optimized_xtb/ethanol_rdkit_xtb.sdf.\n - Optimized conformers before filtering: optimized_xtb/All_confs/.\n\n To optimize the CSV or 3D inputs with xTB, replace program=\"uma\"\n with program=\"xtb\" in the corresponding example.\n\n Output filenames include the selected method: choosing program=\"mace\"\n changes the _uma suffix to _mace. For SMILES/CSV inputs, initial\n conformers are saved in a CSEARCH folder next to the destination;\n subsequent runs use CSEARCH_1, CSEARCH_2, etc. as needed.\n Set charge and mult` when you need to specify the molecular state;\n CSV inputs can also include these columns. See\n Charge and multiplicity </Quickstart/charge_mult> for details.",
+      "title": "Examples by input type",
+      "topic": "output"
+    },
+    {
+      "audience": "advanced_user",
       "id": "aqme-docs-examples-examples-python-conformer-search-metal-complex-metal-complex-from-smiles-input-1-eada4fa0",
       "keywords": [
         "aqme",
@@ -1438,7 +1801,7 @@
       "source_file": "Examples/examples_python/conformer_search/metal_complex.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "In the following example we will generate various conformers of a \nPd complex using RDKit using a template for square planar complexes.\n\n metal_comp_chemdraw metal_comp_3D |\n\nAs with the other examples, we start by importing the necesary packages\n\nNext we specify the output directory where the sdf with conformations will be \ngenerated\n\nFinally we proceed to the conformational search using the smiles string of the \nmolecule.",
+      "text": "In the following example we will generate various conformers of a \nPd complex using RDKit using a template for square planar complexes.\n\n metal_comp_chemdraw metal_comp_3D |\n\nAs with the other examples, we start by importing the necesary packages\n\nNext we specify the output directory where the sdf with conformations will be \ngenerated\n\nFinally we proceed to the conformational search using the smiles string of the \nmolecule. CSEARCH uses RDKit by default, so `program='rdkit'` is optional.",
       "title": "Metal complex from SMILES input",
       "topic": "output"
     },
@@ -1513,7 +1876,7 @@
       "source_file": "Examples/examples_python/conformer_search/organic_molecule.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "We start by importing the packages\n\nThen we define where will the documents be created, in this case we want to \ncreate a new folder named 'quinine_folder' in the same folder that we are. \n\nFinally we proceed to the conformational search using the smiles string of the \nmolecule. \n\nHere we are specifying that we want to use rdkit for the conformer generation \nwhen we specify program='rdkit' and we are specifying the base name of the output \nfiles to be 'quinine'. \n\nAt this point we will have a new folder already created named 'quinine_folder' \nthat contains a file named quinine_rdkit.sdf that contains all the conformers\ngenerated.",
+      "text": "We start by importing the packages\n\nThen we define where will the documents be created, in this case we want to \ncreate a new folder named 'quinine_folder' in the same folder that we are. \n\nFinally we proceed to the conformational search using the smiles string of the \nmolecule. \n\nCSEARCH uses RDKit by default, so `program='rdkit' can be omitted. The base\nname of the output files is set to 'quinine'. To use CREST instead, specify\nprogram='crest'`.\n\nAt this point we will have a new folder already created named 'quinine_folder' \nthat contains a file named quinine_rdkit.sdf that contains all the conformers\ngenerated.",
       "title": "Conformer Generation",
       "topic": "output"
     },
@@ -1538,7 +1901,7 @@
       "source_file": "Examples/examples_python/conformer_search/organic_molecule.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "Back to our conformers generated using rdkit we might be interested in running \nan energy minization using XTB or ANI. To do so we will need the CMIN module. \n\nAfter importing the module we just need to provide the files that we have \ngenerated. In this case we already know that we have a single file so we can \ndirectly provide its location to the CMIN module. \n\nHere 'destination' is the folder where the new optimized geometries will be \ngenerated, 'files' is a list of files that we want to minimize and 'program'\nis specifying that we want to run the minimizations using 'ani'. \n\nIf we do not know the exact name of the file or have several files we can \nget the list of all the files with the following line.",
+      "text": "Back to our conformers generated using rdkit we might be interested in running \nan energy minimization using GFN2-xTB through TBLITE. \n\nAfter importing the module we just need to provide the files that we have \ngenerated. In this case we already know that we have a single file so we can \ndirectly provide its location to the CMIN module. \n\nHere 'destination' is the folder where the new optimized geometries will be \ngenerated, 'files' is a list of files that we want to minimize and 'program'\nselects the `xtb backend, which maps to TBLITE. The optimized conformers are\nsaved in quinine_xtb/quinine_rdkit.sdf.\n\nAdd freq=True to calculate vibrational frequencies at the final saved\ngeometries, after filtering and clustering. This analysis does not optimize\nthe structures again. quinine_xtb/frecuencies.dat` identifies the SDF file\nand its record number (starting at 1) for each successful frequency calculation.\n\nIf we do not know the exact name of the file or have several files we can \nget the list of all the files with the following line.",
       "title": "Minimizing the conformations",
       "topic": "output"
     },
@@ -1588,7 +1951,7 @@
       "source_file": "Examples/examples_python/descriptor_generation.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "Input CSV:\n\n SMILES code_name \n C mol_1 \n CC mol_2 \n CCC mol_3 \n CCCC mol_4 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - CSV files with descriptors (standard: `AQME-ROBERT_interpret_FILENAME.csv)\n - No common substructure \u2192 only molecular descriptors generated\n\n Input CSV:\n\n SMILES code_name \n P mol_1 \n PC mol_2 \n P(C)C mol_3 \n P(C)(C)C mol_4 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - CSV files with descriptors\n - Common substructure detected (P atom)\n - Molecular and atomic descriptors generated\n\n Input CSV:\n\n SMILES code_name \n C(O)N mol_1 \n CC(O)N mol_2 \n CCC(O)N mol_3 \n CCCC(O)N mol_4 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Only O atoms used for atomic descriptors\n - Molecular descriptors always included\n\n Other SMARTS patterns can be used (e.g., C=O, C#N). The pattern must appear once in all molecules.\n\n Input CSV:\n\n SMILES code_name \n [P:1]([H])([H])([H]) mol_1 \n [P:1]([H])([H])C mol_2 \n [P:1]([H])(C)C mol_3 \n [P:1](C)(C)C mol_4 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Descriptors only for atoms labeled with index 1\n - Molecular descriptors always included\n\n Input CSV:\n\n code_name SMILES_phosph SMILES_alk \n mol_1 P C \n mol_2 PC CC \n mol_3 P(C)C CCC \n mol_4 P(C)(C)C CCCC \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Descriptors generated independently for each component and combined into a single descriptor array\n\n Input CSV:\n\n code_name SMILES charge mult \n mol_1 [H][N+]1([H])[Cu][N+]([H])([H])CC1 2 2 \n mol_2 [H][N+]1([H])[Cu]N([H])CC1 1 2 \n mol_3 [H]N1[Cu]N([H])CC1 0 2 \n mol_4 C[N+]1(C)[Cu][N+](C)(C)C=C1 2 2 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Atomic descriptors for Cu automatically generated\n - Molecular descriptors always included\n - Charges and multiplicity required\n\n Input CSV:\n\n code_name SMILES charge mult complex_type geom \n mol_1 Cl[Pd]([PH3+])(Cl)[NH3+] 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n mol_2 Cl[Pd](Cl)([P+](C)(C)C)[NH3+] 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n mol_3 Cl[Pd]([PH3+])(Cl)[N+](C)(C)C 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n mol_4 Cl[Pd](Cl)([P+](C)(C)C)[N+](C)(C)C 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Atomic descriptors for Pd, N and P (detected automatically)\n - Molecular descriptors always included\n - Charges and multiplicity required\n - Squareplanar geometry enforced via the complex_type column\n - Two chloride ligands in trans (Cl-Pd-Cl angle at 180 degrees) enforced via the geom` column\n\n Input CSV:\n\n code_name SMILES charge mult \n mol_1 O=CC1=CN(C)[Cu]N1C 0 2 \n mol_2 O=CC1=C(C)N(C)[Cu]N1C 0 2 \n mol_3 O=CC1=C(N([Cu]N1C(C)(C)C)C)C 0 2 \n mol_4 O=C(C)C1=C(C)N([Cu]N1C)C 0 2 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Atomic descriptors only for C and O atoms from carbonyl groups\n - Molecular descriptors always included\n\n Input CSV:\n\n code_name SMILES charge mult \n mol_1 [H][N+]1([Cu][N:1](C=C1)[H])[H] 1 2 \n mol_2 [H][N+]1([H])[Cu][N:1]([H])CC1 1 2 \n mol_3 [H][N+]1([Cu][N:1](C(C)=C1)[H])[H] 1 2 \n mol_4 [H][N+]1([Cu][N:1](C(C)=C1C)[H])[H] 1 2 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Atomic descriptors only for indexed atoms\n - Molecular descriptors always included\n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - CSV descriptor files generated from 3D structures\n\n Useful when SMILES are not suitable (e.g., axial chirality or noncovalent complexes).",
+      "text": "QDESCP uses `xtb by default, so the calls below omit program='xtb'.\n\n Input CSV:\n\n SMILES code_name \n C mol_1 \n CC mol_2 \n CCC mol_3 \n CCCC mol_4 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - CSV files with descriptors (standard: AQME-ROBERT_interpret_FILENAME.csv)\n - No common substructure \u2192 only molecular descriptors generated\n\n Input CSV:\n\n SMILES code_name \n P mol_1 \n PC mol_2 \n P(C)C mol_3 \n P(C)(C)C mol_4 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - CSV files with descriptors\n - Common substructure detected (P atom)\n - Molecular and atomic descriptors generated\n\n Input CSV:\n\n SMILES code_name \n C(O)N mol_1 \n CC(O)N mol_2 \n CCC(O)N mol_3 \n CCCC(O)N mol_4 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Only O atoms used for atomic descriptors\n - Molecular descriptors always included\n\n Other SMARTS patterns can be used (e.g., C=O, C#N). The pattern must appear once in all molecules.\n\n Input CSV:\n\n SMILES code_name \n [P:1]([H])([H])([H]) mol_1 \n [P:1]([H])([H])C mol_2 \n [P:1]([H])(C)C mol_3 \n [P:1](C)(C)C mol_4 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Descriptors only for atoms labeled with index 1\n - Molecular descriptors always included\n\n Input CSV:\n\n code_name SMILES_phosph SMILES_alk \n mol_1 P C \n mol_2 PC CC \n mol_3 P(C)C CCC \n mol_4 P(C)(C)C CCCC \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Descriptors generated independently for each component and combined into a single descriptor array\n\n Input CSV:\n\n code_name SMILES charge mult \n mol_1 [H][N+]1([H])[Cu][N+]([H])([H])CC1 2 2 \n mol_2 [H][N+]1([H])[Cu]N([H])CC1 1 2 \n mol_3 [H]N1[Cu]N([H])CC1 0 2 \n mol_4 C[N+]1(C)[Cu][N+](C)(C)C=C1 2 2 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Atomic descriptors for Cu automatically generated\n - Molecular descriptors always included\n - Charges and multiplicity required\n\n Input CSV:\n\n code_name SMILES charge mult complex_type geom \n mol_1 Cl[Pd]([PH3+])(Cl)[NH3+] 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n mol_2 Cl[Pd](Cl)([P+](C)(C)C)[NH3+] 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n mol_3 Cl[Pd]([PH3+])(Cl)[N+](C)(C)C 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n mol_4 Cl[Pd](Cl)([P+](C)(C)C)[N+](C)(C)C 0 1 squareplanar \"['[Cl][Pd][Cl]',180]\" \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Atomic descriptors for Pd, N and P (detected automatically)\n - Molecular descriptors always included\n - Charges and multiplicity required\n - Squareplanar geometry enforced via the complex_type column\n - Two chloride ligands in trans (Cl-Pd-Cl angle at 180 degrees) enforced via the geom` column\n\n Input CSV:\n\n code_name SMILES charge mult \n mol_1 O=CC1=CN(C)[Cu]N1C 0 2 \n mol_2 O=CC1=C(C)N(C)[Cu]N1C 0 2 \n mol_3 O=CC1=C(N([Cu]N1C(C)(C)C)C)C 0 2 \n mol_4 O=C(C)C1=C(C)N([Cu]N1C)C 0 2 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Atomic descriptors only for C and O atoms from carbonyl groups\n - Molecular descriptors always included\n\n Input CSV:\n\n code_name SMILES charge mult \n mol_1 [H][N+]1([Cu][N:1](C=C1)[H])[H] 1 2 \n mol_2 [H][N+]1([H])[Cu][N:1]([H])CC1 1 2 \n mol_3 [H][N+]1([Cu][N:1](C(C)=C1)[H])[H] 1 2 \n mol_4 [H][N+]1([Cu][N:1](C(C)=C1C)[H])[H] 1 2 \n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - Atomic descriptors only for indexed atoms\n - Molecular descriptors always included\n\n Python (Jupyter Notebook):\n\n Outputs:\n\n - CSV descriptor files generated from 3D structures\n\n Useful when SMILES are not suitable (e.g., axial chirality or noncovalent complexes).",
       "title": "Descriptor Generation",
       "topic": "output"
     },
@@ -1738,7 +2101,7 @@
       "source_file": "Examples/examples_python/examples_python.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "The examples shown here can be run from the python prompt or from jupyter \nnotebooks. Many pre-defined jupyter notebooks can be downloaded from GitHub in the Example_workflows folder <https://github.com/TheAlegreGroup/aqme/tree/master/Example_workflows>_.\n\n descriptor_generation\n conformer_search\n qm_input_generation\n correction_qm_output\n end_to_end",
+      "text": "The examples shown here can be run from the python prompt or from jupyter \nnotebooks. Many pre-defined jupyter notebooks can be downloaded from GitHub in the Example_workflows folder <https://github.com/TheAlegreGroup/aqme/tree/master/Example_workflows>_.\n\n descriptor_generation\n conformer_search\n conformer_optimization\n qm_input_generation\n correction_qm_output\n end_to_end",
       "title": "Examples Jupyter Notebook",
       "topic": "output"
     },
@@ -1888,8 +2251,133 @@
       "source_file": "Examples/examples_python/QM_input_generation/pyscf.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "Although support for PySCF is not yet included here we provide an example on how\nto use the tools in AQME to run a PySCF job from json files.",
+      "text": "QPREP generates Gaussian and ORCA input files. This example instead uses AQME's\ngeometry-reading utility in a standalone PySCF script, starting from the flat\ncclib JSON files written by QCORR.\n\nInstall PySCF and the DeepMind DM21 interface <https://github.com/google-deepmind/deepmind-research/tree/master/density_functional_approximation_dm21>_\nin an environment supported by those projects before running this example.\nThey are separate from AQME's standard dependencies.",
       "title": "Using AQME to set up a PySCF calculation",
+      "topic": "output"
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-quickstart-atom-numbering-mapped-hydrogen-atoms-1-9ceaf47c",
+      "keywords": [
+        "aqme",
+        "output",
+        "mapped hydrogen atoms"
+      ],
+      "kind": "output",
+      "module": "AQME",
+      "priority": 0.85,
+      "program": "AQME",
+      "question_patterns": [
+        "mapped hydrogen atoms",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Quickstart/atom_numbering.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "Explicit numbered hydrogens are supported, including `C(O[H:1])(C) and\nCCO[H:1]. Both contain ethanol with nine explicit atoms after hydrogens are\nadded. Label 1` belongs to the oxygen-bound H. Its coordinate row can change\nbetween representations; its label and connectivity must not.\nIdentical CSV rows can reuse an ensemble while preserving its existing labels.\nDifferent representations containing numbered H atoms are generated separately\nso AQME does not guess between symmetry-equivalent hydrogens in a shared ensemble.\n\nKeep the atom maps in SDF files exchanged between modules. AQME preserves maps\nthrough CREST's XYZ round trip and preserves existing labels during haptic\nbookkeeping. Labels above 999 require SDF V3000; AQME selects it automatically\ninstead of allowing the V2000 map field to truncate the label. Other software\nused to edit/export these structures must also preserve the maps.",
+      "title": "Mapped hydrogen atoms",
+      "topic": "output"
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-quickstart-atom-numbering-qprep-and-qcorr-1-169ebf66",
+      "keywords": [
+        "qprep",
+        "output",
+        "qprep and qcorr"
+      ],
+      "kind": "output",
+      "module": "QPREP",
+      "priority": 0.85,
+      "program": "AQME",
+      "question_patterns": [
+        "qprep and qcorr",
+        "what is qprep",
+        "how does qprep work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Quickstart/atom_numbering.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "QPREP preserves coordinate order but does not translate map labels inside\n`qm_input or qm_end. These are native QM input text: Gaussian\nModRedundant atom numbers start at 1; ORCA constraint atom numbers start at 0.\nUse the rows in the generated QM coordinate block. For a C/O pair in the\nfirst two rows, Gaussian uses B 1 2 F and ORCA uses { B 0 1 C }.\nORCA blocks supplied through qm_end are written after the geometry terminator.\nQCORR passes an explicitly supplied qm_end to the corrected input; atom\nmaps cannot be recovered automatically from ordinary QM output coordinates.\n\nQCORR frequency displacements use each atom's corresponding normal-mode\nvector. Ordinary isomerization checks compare molecular connectivity even\nwhen rows are reordered. The optional CSV TS_atom_idx` exclusion uses\nzero-based coordinate rows; keep its reference ordering unchanged.",
+      "title": "QPREP and QCORR",
+      "topic": "output"
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-quickstart-atom-numbering-regression-coverage-1-6f57b42d",
+      "keywords": [
+        "aqme",
+        "output",
+        "regression coverage"
+      ],
+      "kind": "output",
+      "module": "AQME",
+      "priority": 0.85,
+      "program": "AQME",
+      "question_patterns": [
+        "regression coverage",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Quickstart/atom_numbering.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "`test_atom_identity_boundaries.py covers map/position conversions, mapped\nH and isotopes, first/last atoms, all constraint types, CMIN backends, reordered\nensembles, duplicate/invalid labels, metadata, SDF serialization, descriptor\nassignment, QPREP and QCORR. test_atom_identity_native.py` also checks the\nreal RacerTS API, FAMEX/ASE optimizations, native xTB atomic values and CREST\noutput. Optional native tests require the corresponding installed programs.\n\nCircleCI runs these tests and deliberately introduces representative numbering,\nconformer-selection, hydrogen-removal and map-truncation faults in disposable\ncopies. The mutation smoke check fails unless the regression tests detect them.",
+      "title": "Regression coverage",
+      "topic": "output"
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-quickstart-charge-mult-charge-and-multiplicity-1-88538e6a",
+      "keywords": [
+        "aqme",
+        "output",
+        "charge and multiplicity"
+      ],
+      "kind": "output",
+      "module": "AQME",
+      "priority": 0.85,
+      "program": "AQME",
+      "question_patterns": [
+        "charge and multiplicity",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Quickstart/charge_mult.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "AQME resolves charge and spin multiplicity independently in this order:\n\n1. Explicit `charge / mult options, including --charge 0 and --mult 1.\n2. The current CSV row, SDF record (Real charge / Mult), XYZ comment,\n or parsed QM output.\n3. Molecular formal charge and radical-electron count when a molecular graph\n is available; otherwise charge 0 and multiplicity 1.\n\nFor example, --charge 0 overrides a CSV/SDF charge of 2 but retains its\nspecified multiplicity. --mult 1 overrides multiplicity without changing\nthe inherited charge. Atom mapping does not affect electronic-state selection.\nIntegral strings such as 2.0 are accepted; fractional charges or\nmultiplicities, non-finite values and multiplicities below 1 are rejected.\n\nCSEARCH writes the effective state to its SDF outputs. CMIN resolves each SDF\nrecord separately and preserves that state in all conformers, filtering,\nclustering and frequency calculations. Energies from different electronic\nstates are not compared when filtering or clustering. QPREP inherits the\nsaved state unless explicitly overridden. QCORR restart generation similarly\nretains parsed charge/multiplicity or applies explicit overrides.\n\nXYZ files can specify charge=2 mult=3, charge = 2 mult = 3, or a plain\n2 3` comment. Each frame uses its own comment. QDESCP saves the effective\nstate in XYZ comments, descriptor JSON, Boltzmann JSON and preserved CMIN SDFs.\nExisting CSV charge/multiplicity columns reflect explicit overrides in the\ndescriptor outputs; the original input CSV remains unchanged.",
+      "title": "Charge and multiplicity",
+      "topic": "output"
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-quickstart-charge-mult-failed-molecules-1-f06458fc",
+      "keywords": [
+        "aqme",
+        "output",
+        "failed molecules"
+      ],
+      "kind": "output",
+      "module": "AQME",
+      "priority": 0.85,
+      "program": "AQME",
+      "question_patterns": [
+        "failed molecules",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Quickstart/charge_mult.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "If one molecule produces no valid conformers or descriptors, QDESCP logs the\nfailure and continues calculating the remaining molecules. Failed rows are\nexcluded from the descriptor CSVs. A missing result is not filled from another\nrow with the same SMILES. This behavior applies to sequential and parallel\ndescriptor execution, with or without the initial CMIN optimization.",
+      "title": "Failed molecules",
       "topic": "output"
     },
     {
@@ -1938,7 +2426,7 @@
       "source_file": "README.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "CSEARCH\n\nModule on charge of conformational sampling starting from multiple input types\n(SMILES, csv, sdf, xyz, etc). Options:\n\nRDKit-based conformational sampling\n. Faster sampling, suitable especially for unimolecular systems.\n\nCREST-based conformational sampling\n. Slower sampling, suitable for all types of systems (including noncovalent \ncomplexes and constrained systems such as transition states)\n\nCMIN\n\nModule used to refine conformers generated in CSEARCH through new geometry \noptimizations. Options: \n\n xTB (GFN0-xTB, GFN1-xTB, GFN2-xTB, GFN-FF, etc.) \n ANI (ANI-1x, ANI-1ccx, ANI-2x, etc.) \n\nQPREP\n\nGenerator of input files for QM calculations. Options: \n\n Gaussian \n ORCA \n pySCF (loading parameters in jupyter notebook) \n\nQCORR\n\ncclib-based analyzer of output files from multiple QM programs. This module: \n\n Separates normally terminated files with no errors, extra imaginary \n frequencies, duplicates, isomerization to other systems and spin contamination \n Automatically generates new com files to \"fix\" the different issues \n of the calculations with strategies that are optimal for each type of issue \n (Gaussian and ORCA) \n Checks that all the calculations are homogeneous (i.e. using the \n same level of theory, same grid size, same program and version, \n solvation model, etc) \n\nQDESCP\n\nDescriptor generator from multiple input types such as SMILES, log files, xyz, etc. Descriptors generated with: \n\n RDKit descriptors (i.e. number of polar H, number of aromatic rings, etc) \n xTB (i.e. atomic charges, molecular dipole, solvation energy, etc) \n * QM programs (i.e. descriptors from cclib)",
+      "text": "CSEARCH\n\nModule on charge of conformational sampling starting from multiple input types\n(SMILES, csv, sdf, xyz, etc). Options:\n\nRDKit is the default when `program is omitted, both in Python calls and on\nthe command line. Select CREST with program='crest' or --program crest.\n\nRDKit-based conformational sampling\n. Faster sampling, suitable especially for unimolecular systems.\n\nCREST-based conformational sampling\n. Slower sampling, suitable for all types of systems (including noncovalent \ncomplexes and constrained systems such as transition states)\n\nCMIN\n\nModule used to refine conformers through geometry optimization with TBLITE/ASE\nor optional FAMEX ML backends.\nIt accepts SDF files and XYZ files, which are converted to SDF with Open Babel.\nSupported backends are:\n\n xtb (default) or tblite: GFN2-xTB through TBLITE\n aimnet2, mace, orb, so3lr, or uma: the corresponding machine-learning potential\n\nDistance, angle, and dihedral constraints are supported. Use target='ts'\nfor transition-state optimization and freq=True for vibrational analysis\nof the conformers that survive filtering.\n\nTBLITE receives both the resolved molecular charge and multiplicity. Earlier\nFAMEX 0.5.0 runs did not pass the multiplicity to its TBLITE calculator. This\ncorrection can change geometries and energies for nonstandard spin states in\nboth CMIN and QDESCP's internal refinement.\n\nQPREP\n\nGenerator of input files for QM calculations. Options: \n\n Gaussian \n ORCA \n\nThe PySCF example shows a separate PySCF script that uses AQME geometry-reading\nutilities; PySCF is not a QPREP program option.\n\nQCORR\n\ncclib-based analyzer of output files from multiple QM programs. This module: \n\n Separates normally terminated files with no errors, extra imaginary \n frequencies, duplicates, isomerization to other systems and spin contamination \n Automatically generates new QM input files to \"fix\" the different issues\n of the calculations with strategies that are optimal for each type of issue \n (Gaussian and ORCA) \n Checks that all the calculations are homogeneous (i.e. using the \n same level of theory, same grid size, same program and version, \n solvation model, etc) \n\nQDESCP\n\nDescriptor generator from SMILES/CSV databases and SDF, PDB, or XYZ structures.\nThe default is program='xtb'; omit program in Python calls or\n--program on the command line to use it.\nThe descriptor workflow combines:\n\n RDKit descriptors (i.e. number of polar H, number of aromatic rings, etc) \n PTB and GFN2-xTB electronic descriptors through MORFEUS\n MORFEUS steric descriptors\n\nExplicitly select program='nmr' (or --program nmr`) for the separate NMR\nworkflow, which reads conformer JSON files containing\nGaussian NMR data to obtain Boltzmann-averaged NMR shifts.",
       "title": "Features and modules",
       "topic": "output"
     },
@@ -1963,7 +2451,7 @@
       "source_file": "README.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "Using AQME in Jupyter Notebooks\n\nThere are multiple ready-to-use workflows presented as jupyter notebooks in the \nin the aqme repository in \nExample_Workflows <https://github.com/TheAlegreGroup/aqme/tree/master/Example_workflows>_ \nfolder. Some examples are: \n\n CSEARCH_CMIN_conformer_generation folder --> CSEARCH/CMIN conformational \n sampling from SMILES and creation of QM input files \n QCORR_processing_QM_outputs --> QCORR analysis of Gaussian output files, \n generation of JSON files with all the information and creation of new QM input \n files \n QPREP_generating_input_files --> QPREP preparation of input files for \n Gaussian, ORCA and PySCF from LOG/OUT, SDF and JSON files\n\n For a more examples please see the 'Examples/Examples Python' section \n in our ReadtheDocs <https://aqme.readthedocs.io>_ page. \n\nUsing AQME through the command line\n\nCSEARCH examples\n. Conformer generation with one SMILES and name using RDKit or CREST (use rdkit or crest in --program): \n\nConformer generation with multiple SMILES and names (i.e. from a database in CSV format):\n\n The csv file must contain the list of SMILES in a column called \"SMILES\" and \n the corresponding names in a column called \"code_name\" \n (see Example_workflows for more information)\n\nCMIN examples\n. Geometry optimization with xTB or ANI (use xtb or ani in --program; use sdf, xyz, com/gjf or pdb in --files):\n\nQPREP examples\n. Input file generation from SDF, JSON and LOG/OUT files (replace \"\\.sdf\" for the corresponding format):\n\nQCORR examples\n. Analysis of Gaussian output files and JSON file generation:",
+      "text": "Using AQME in Jupyter Notebooks\n\nThere are multiple ready-to-use workflows presented as jupyter notebooks in the \nin the aqme repository in \nExample_Workflows <https://github.com/TheAlegreGroup/aqme/tree/master/Example_workflows>_ \nfolder. Some examples are: \n\n CSEARCH_CMIN_conformer_generation folder --> CSEARCH/CMIN conformational \n sampling from SMILES and creation of QM input files \n QCORR_processing_QM_outputs --> QCORR analysis of Gaussian output files, \n generation of JSON files with all the information and creation of new QM input \n files \n QPREP_generating_input_files --> QPREP preparation of input files for \n Gaussian and ORCA from LOG/OUT, SDF and JSON files\n\n For a more examples please see the 'Examples/Examples Python' section \n in our ReadtheDocs <https://aqme.readthedocs.io>_ page. \n\nUsing AQME through the command line\n\nCSEARCH examples\n. Conformer generation with one SMILES and name using RDKit (the default):\n\nTo use CREST instead, add `--program crest. Explicitly selecting\n--program rdkit is also supported.\n\nConformer generation with multiple SMILES and names (i.e. from a database in CSV format):\n\n The csv file must contain the list of SMILES in a column called \"SMILES\" and \n the corresponding names in a column called \"code_name\" \n (see Example_workflows for more information)\n\nCMIN examples\n. Geometry optimization with GFN2-xTB through TBLITE (--program xtb or\n--program tblite), using SDF or XYZ input files:\n\nOther supported CMIN backends are aimnet2, mace, orb, so3lr, and\numa`. Install their dependencies before selecting them.\n\nQPREP examples\n. Input file generation from SDF, JSON and LOG/OUT files (replace \"\\.sdf\" for the corresponding format):\n\nQCORR examples\n. Analysis of Gaussian output files and JSON file generation:",
       "title": "Quickstart",
       "topic": "output"
     },
@@ -1988,7 +2476,7 @@
       "source_file": "README.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "Installation of AQME (only once)\n\nYou need a Python environment to install and run AQME. These are some suggested first steps: \n\n1. Install Anaconda with Python 3 <https://docs.anaconda.com/free/anaconda/install>_ for your \noperating system (Windows, macOS or Linux). Alternatively, if you're familiar with conda installers, \nyou can install Miniconda with Python 3 <https://docs.conda.io/projects/miniconda/en/latest/miniconda-install.html>_ \n(requires less space than Anaconda). \n\n2. Open an Anaconda prompt (Windows users) or a terminal (macOS and Linux).\n\n3. Create a conda environment called \"aqme\" with Python (conda create -n aqme python=3.12). \nbr\nThis is an example for Python 3.12, but it also works for newer Python versions (i.e., 3.11, 3.12, 3.13...).\n\n4. Activate the conda environment called \"aqme\" (conda activate aqme).\n\n5. Install AQME as defined in the \"Installation\" section (pip install aqme).\n\n6. Install OpenBabel as defined in the \"Installation\" section (conda install -y -c conda-forge openbabel=3.1.1).\n\nUsing AQME through Jupyter Notebooks\n\nThis is the recommended option, since Jupyter Notebooks can be easily shared and reused, and the resulting QM workflows become very transparent.\n\n7. Open the Jupyter Notebook from your file browser with Visual Studio Code <https://code.visualstudio.com/download>_ (then, install the Jupyter Notebook extension), Anaconda <https://docs.anaconda.com/free/anaconda/install>_ or your favorite platform.\n\n8. Run the code blocks inside the Jupyter Notebook, selecting the \"aqme\" environment when prompted.\n\n There are many pre-defined Jupyter Notebooks available from GitHub in the Example_workflows folder <https://github.com/TheAlegreGroup/aqme/tree/master/Example_workflows>_.\n\nUsing AQME through the command line\n\n7. Open an Anaconda prompt (Windows users) or a terminal (macOS and Linux).\n\n8. Activate the conda environment called \"aqme\" (conda activate aqme).\n\n9. Go to the folder where you want to run the program and have the input files, if any (using the \"cd\" command, i.e. cd C:/Users/test_aqme).\n\n10. Run AQME as explained in the Examples Command Line section.",
+      "text": "Installation of AQME (only once)\n\nYou need a Python environment to install and run AQME. These are some suggested first steps: \n\n1. Install Anaconda with Python 3 <https://docs.anaconda.com/free/anaconda/install>_ for your \noperating system (Windows, macOS or Linux). Alternatively, if you're familiar with conda installers, \nyou can install Miniconda with Python 3 <https://docs.conda.io/projects/miniconda/en/latest/miniconda-install.html>_ \n(requires less space than Anaconda). \n\n2. Open an Anaconda prompt (Windows users) or a terminal (macOS and Linux).\n\n3. Download env_aqme.yaml <https://github.com/TheAlegreGroup/aqme/blob/jv_branch/environment/env_aqme.yaml>_\nusing GitHub's Download raw file button, then navigate to the folder where you saved it.\n\n4. Create the environment, which installs AQME and its standard dependencies together:\n\n5. Activate the environment:\n\n6. Check the installation:\n\nUsing AQME through Jupyter Notebooks\n\nThis is the recommended option, since Jupyter Notebooks can be easily shared and reused, and the resulting QM workflows become very transparent.\n\n7. Open the Jupyter Notebook from your file browser with Visual Studio Code <https://code.visualstudio.com/download>_ (then, install the Jupyter Notebook extension), Anaconda <https://docs.anaconda.com/free/anaconda/install>_ or your favorite platform.\n\n8. Run the code blocks inside the Jupyter Notebook, selecting the \"aqme\" environment when prompted.\n\n There are many pre-defined Jupyter Notebooks available from GitHub in the Example_workflows folder <https://github.com/TheAlegreGroup/aqme/tree/master/Example_workflows>_.\n\nUsing AQME through the command line\n\n7. Open an Anaconda prompt (Windows users) or a terminal (macOS and Linux).\n\n8. Activate the conda environment called \"aqme\" (conda activate aqme).\n\n9. Go to the folder where you want to run the program and have the input files, if any (using the \"cd\" command, i.e. cd C:/Users/test_aqme).\n\n10. Run AQME as explained in the Examples Command Line section.",
       "title": "Users with no Python experience",
       "topic": "output"
     },
@@ -2073,86 +2561,10 @@
     },
     {
       "audience": "developer_reference",
-      "id": "aqme-code-docstrings-cmin-cmin-get-cmin-model-4ac14f66",
+      "id": "aqme-code-docstrings-atom-indices-module-9326c6ca",
       "keywords": [
-        "model",
-        "get cmin model",
-        "cmin",
-        "concept"
-      ],
-      "kind": "concept",
-      "module": "CMIN",
-      "priority": 0.7,
-      "program": "AQME",
-      "question_patterns": [
-        "get cmin model",
-        "what is cmin",
-        "how does cmin work"
-      ],
-      "source": "aqme_code_docstrings",
-      "source_file": "cmin.py",
-      "source_tier": "generated",
-      "tab": "AQME",
-      "text": "Generate the ANI optimization model for CMIN.\n\nLoads the specified ANI model (e.g., ANI2x) from torchani.",
-      "title": "get cmin model",
-      "topic": "concept"
-    },
-    {
-      "audience": "developer_reference",
-      "id": "aqme-code-docstrings-cmin-cmin-private-compute-ani-energy-1db132e3",
-      "keywords": [
-        "model",
-        "compute ani energy",
-        "cmin",
-        "concept"
-      ],
-      "kind": "concept",
-      "module": "CMIN",
-      "priority": 0.7,
-      "program": "AQME",
-      "question_patterns": [
-        "compute ani energy",
-        "what is cmin",
-        "how does cmin work"
-      ],
-      "source": "aqme_code_docstrings",
-      "source_file": "cmin.py",
-      "source_tier": "generated",
-      "tab": "AQME",
-      "text": "Compute energy using ANI model.",
-      "title": "compute ani energy",
-      "topic": "concept"
-    },
-    {
-      "audience": "developer_reference",
-      "id": "aqme-code-docstrings-cmin-cmin-private-prepare-ani-molecule-4b3612b2",
-      "keywords": [
-        "prepare ani molecule",
-        "cmin",
-        "concept"
-      ],
-      "kind": "concept",
-      "module": "CMIN",
-      "priority": 0.7,
-      "program": "AQME",
-      "question_patterns": [
-        "prepare ani molecule",
-        "what is cmin",
-        "how does cmin work"
-      ],
-      "source": "aqme_code_docstrings",
-      "source_file": "cmin.py",
-      "source_tier": "generated",
-      "tab": "AQME",
-      "text": "Prepare ASE molecule with ANI calculator for optimization.",
-      "title": "prepare ani molecule",
-      "topic": "concept"
-    },
-    {
-      "audience": "developer_reference",
-      "id": "aqme-code-docstrings-filter-conformer-filters-6307d37d",
-      "keywords": [
-        "conformer filters",
+        "aqme",
+        "module",
         "aqme",
         "concept"
       ],
@@ -2161,16 +2573,120 @@
       "priority": 0.7,
       "program": "AQME",
       "question_patterns": [
-        "conformer filters",
+        "module",
         "what is aqme",
         "how does aqme work"
       ],
       "source": "aqme_code_docstrings",
-      "source_file": "filter.py",
+      "source_file": "atom_indices.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Apply sequential energy and RMSD-based conformer filters.\n\nThree-stage filtering process:\n1. Energy window filter (ewin_cmin)\n2. Pre-filter based on energy differences\n3. Combined energy and RMSD filter",
-      "title": "conformer filters",
+      "text": "Atom identity at AQME boundaries: maps identify atoms; indices locate them.\n\nRDKit and ASE indices are zero-based. Convert to a backend's convention only\nat its API/file boundary. User atom maps must survive every geometry operation.",
+      "title": "module",
+      "topic": "concept"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-charge-module-5c2f1263",
+      "keywords": [
+        "aqme",
+        "module",
+        "aqme",
+        "concept"
+      ],
+      "kind": "concept",
+      "module": "AQME",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "module",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "charge.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Resolve electronic states consistently at AQME module boundaries.\n\nMultiplicity is always 2S+1 inside AQME and FAMEX. Only xTB interfaces using\nunpaired-electron counts receive multiplicity minus one.",
+      "title": "module",
+      "topic": "concept"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-charge-write-xyz-with-state-be98853d",
+      "keywords": [
+        "aqme",
+        "write xyz with state",
+        "aqme",
+        "concept"
+      ],
+      "kind": "concept",
+      "module": "AQME",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "write xyz with state",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "charge.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Keep the effective state in an XYZ comment for subsequent AQME modules.",
+      "title": "write xyz with state",
+      "topic": "concept"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-cmin-cmin-private-add-fixinternals-specs-b4e214ce",
+      "keywords": [
+        "aqme",
+        "add fixinternals specs",
+        "cmin",
+        "concept"
+      ],
+      "kind": "concept",
+      "module": "CMIN",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "add fixinternals specs",
+        "what is cmin",
+        "how does cmin work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "cmin.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Append validated FAMEX FixInternals specs from AQME nested constraints.",
+      "title": "add fixinternals specs",
+      "topic": "concept"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-prfo-private-predict-energy-change-cf597500",
+      "keywords": [
+        "model",
+        "predict energy change",
+        "predict",
+        "concept"
+      ],
+      "kind": "concept",
+      "module": "PREDICT",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "predict energy change",
+        "what is predict",
+        "how does predict work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "_prfo.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Quadratic model energy change: g^T s + 0.5 s^T H s.",
+      "title": "predict energy change",
       "topic": "concept"
     },
     {
@@ -2201,10 +2717,10 @@
     },
     {
       "audience": "developer_reference",
-      "id": "aqme-code-docstrings-qdescp-utils-apply-atom-map-to-mol-1cff6504",
+      "id": "aqme-code-docstrings-qdescp-qdescp-private-select-descriptor-sdf-8aa6cf4c",
       "keywords": [
-        "aqme",
-        "apply atom map to mol",
+        "descriptor",
+        "select descriptor sdf",
         "qdescp",
         "concept"
       ],
@@ -2213,25 +2729,25 @@
       "priority": 0.7,
       "program": "AQME",
       "question_patterns": [
-        "apply atom map to mol",
+        "select descriptor sdf",
         "what is qdescp",
         "how does qdescp work"
       ],
       "source": "aqme_code_docstrings",
-      "source_file": "qdescp_utils.py",
+      "source_file": "qdescp.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Apply AQME map_number:atom_index:symbol metadata to a molecule.",
-      "title": "apply atom map to mol",
+      "text": "Select the authoritative SDF for atom descriptor assignment.\n\nCSEARCH/explicit input SDFs are used when QDESCP is instructed not to\noptimize. When QDESCP performs its internal CMIN step, the SDF\nwritten by that step is used instead, because it contains the final\natom order and coordinates used by the descriptor calculation.",
+      "title": "select descriptor sdf",
       "topic": "concept"
     },
     {
       "audience": "developer_reference",
-      "id": "aqme-code-docstrings-qdescp-utils-find-level-names-49791b7b",
+      "id": "aqme-code-docstrings-qdescp-qdescp-qdescp-descriptor-workflow-7ab3a85d",
       "keywords": [
         "descriptor",
         "descriptors",
-        "find level names",
+        "qdescp descriptor workflow",
         "qdescp",
         "concept"
       ],
@@ -2240,16 +2756,16 @@
       "priority": 0.7,
       "program": "AQME",
       "question_patterns": [
-        "find level names",
+        "qdescp descriptor workflow",
         "what is qdescp",
         "how does qdescp work"
       ],
       "source": "aqme_code_docstrings",
-      "source_file": "qdescp_utils.py",
+      "source_file": "qdescp.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Select descriptors for different analysis levels.\n\nThis function filters DataFrame columns based on the specified analysis level\n(de novo or interpret), keeping essential descriptors and level-specific ones.\n\nNotes:\n - Always includes 'code_name' and 'SMILES' if present\n - De novo level includes basic descriptors\n - Interpret level includes both basic and advanced descriptors\n - Matches column suffixes regardless of prefix",
-      "title": "find level names",
+      "text": "Calculate the descriptors of a set of structure files and collect them.",
+      "title": "qdescp descriptor workflow",
       "topic": "concept"
     },
     {
@@ -2334,55 +2850,28 @@
     },
     {
       "audience": "developer_reference",
-      "id": "aqme-code-docstrings-qdescp-utils-get-sdf-atom-map-b447108b",
+      "id": "aqme-code-docstrings-utils-nested-call-2a808a19",
       "keywords": [
         "aqme",
-        "get sdf atom map",
-        "qdescp",
+        "nested call",
+        "aqme",
         "concept"
       ],
       "kind": "concept",
-      "module": "QDESCP",
+      "module": "AQME",
       "priority": 0.7,
       "program": "AQME",
       "question_patterns": [
-        "get sdf atom map",
-        "what is qdescp",
-        "how does qdescp work"
+        "nested call",
+        "what is aqme",
+        "how does aqme work"
       ],
       "source": "aqme_code_docstrings",
-      "source_file": "qdescp_utils.py",
+      "source_file": "utils.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Return AQME atom-map metadata from an SDF file, if present.",
-      "title": "get sdf atom map",
-      "topic": "concept"
-    },
-    {
-      "audience": "developer_reference",
-      "id": "aqme-code-docstrings-qdescp-utils-remove-atom-descp-e135868b",
-      "keywords": [
-        "descriptor",
-        "descriptors",
-        "remove atom descp",
-        "qdescp",
-        "concept"
-      ],
-      "kind": "concept",
-      "module": "QDESCP",
-      "priority": 0.7,
-      "program": "AQME",
-      "question_patterns": [
-        "remove atom descp",
-        "what is qdescp",
-        "how does qdescp work"
-      ],
-      "source": "aqme_code_docstrings",
-      "source_file": "qdescp_utils.py",
-      "source_tier": "generated",
-      "tab": "AQME",
-      "text": "Remove atomic descriptors from a dataframe that weren't explicitly specified.\n\nNotes:\n - Modifies column structure but preserves row indexing\n - Resets index after dropping columns\n - Returns original DataFrame if no columns match atom_props",
-      "title": "remove atom descp",
+      "text": "Mark AQME modules instantiated inside this block as internally triggered.",
+      "title": "nested call",
       "topic": "concept"
     },
     {
@@ -2408,6 +2897,58 @@
       "tab": "AQME",
       "text": "Determine logger file names based on module.",
       "title": "determine logger names",
+      "topic": "concept"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-utils-run-with-log-buffer-82cd9a34",
+      "keywords": [
+        "aqme",
+        "run with log buffer",
+        "aqme",
+        "concept"
+      ],
+      "kind": "concept",
+      "module": "AQME",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "run with log buffer",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "utils.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Keep a worker's AQME messages together without redirecting stdout.",
+      "title": "run with log buffer",
+      "topic": "concept"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-version-module-0c96489b",
+      "keywords": [
+        "aqme",
+        "module",
+        "aqme",
+        "concept"
+      ],
+      "kind": "concept",
+      "module": "AQME",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "module",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "_version.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Single release version shared by AQME, packaging, and future interfaces.",
+      "title": "module",
       "topic": "concept"
     },
     {
@@ -2709,31 +3250,6 @@
     },
     {
       "audience": "advanced_user",
-      "id": "aqme-docs-readme-reference-1-8702bb38",
-      "keywords": [
-        "aqme",
-        "concept",
-        "reference"
-      ],
-      "kind": "concept",
-      "module": "AQME",
-      "priority": 0.6,
-      "program": "AQME",
-      "question_patterns": [
-        "reference",
-        "what is aqme",
-        "how does aqme work"
-      ],
-      "source": "aqme_docs",
-      "source_file": "README.rst",
-      "source_tier": "reference",
-      "tab": "AQME",
-      "text": "If you use any of the AQME modules, please include this citation: \n Alegre-Requena, J. V.; Sowndarya, S.; P\u00e9rez-Soto, R.; Alturaifi, T.; Paton, R. AQME: Automated Quantum Mechanical Environments for Researchers and Educators. Wiley Interdiscip. Rev. Comput. Mol. Sci. 2023, 13, e1663. (DOI: 10.1002/wcms.1663) \n\nAdditionally, please include the corresponding references for the following programs: \n If you used CSEARCH with RDKit methods: RDKit <https://www.rdkit.org/>_ \n If you used CSEARCH with CREST methods: CREST <https://crest-lab.github.io/crest-docs/>_ \n If you used CMIN with xTB: xTB <https://xtb-docs.readthedocs.io/en/latest/contents.html>_ \n If you used CMIN with ANI: ANI <https://github.com/isayev/ASE_ANI>_ \n If you used QCORR: cclib <https://cclib.github.io/>_ \n * If you used QDESCP with xTB: xTB <https://xtb-docs.readthedocs.io/en/latest/contents.html>_",
-      "title": "Reference",
-      "topic": "concept"
-    },
-    {
-      "audience": "advanced_user",
       "id": "aqme-docs-readme-requirements-1-b11f182b",
       "keywords": [
         "aqme",
@@ -2753,7 +3269,7 @@
       "source_file": "README.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "Python and Python libraries\n\n Python >= 3.11\n pandas\n Numpy\n PyYAML\n progress\n cclib\n cffi\n (opt) torch, torchvision and torchani\n\nOther requirements\n\n RDKit\n Openbabel\n xTB\n CREST",
+      "text": "Python and Python libraries\n\n Python >= 3.14\n pandas\n Numpy\n PyYAML\n progress\n cclib\n cffi\n ASE and TBLITE (default CMIN and QDESCP refinement); FAMEX (optional CMIN ML backends)\n (opt) torch and the dependencies of the selected CMIN machine-learning backend\n\nOther requirements\n\n RDKit\n Openbabel\n TBLITE Python bindings and native library (default CMIN backend)\n xTB 6.8.0 executable (included in the YAML environment)\n (opt) CREST",
       "title": "Requirements",
       "topic": "concept"
     }
@@ -2765,12 +3281,11 @@
   "parameters": [
     {
       "audience": "developer_reference",
-      "id": "aqme-code-docstrings-cmin-cmin-93a39eb4",
+      "id": "aqme-code-docstrings-cmin-cmin-private-optimize-with-famex-76ce2a17",
       "keywords": [
-        "aqme",
         "parameter",
         "parameters",
-        "cmin",
+        "optimize with famex",
         "cmin",
         "parameter"
       ],
@@ -2779,23 +3294,22 @@
       "priority": 0.9,
       "program": "AQME",
       "question_patterns": [
-        "cmin",
-        "what does cmin do",
-        "what is cmin"
+        "optimize with famex",
+        "what does optimize with famex do",
+        "what is optimize with famex"
       ],
       "source": "aqme_code_docstrings",
       "source_file": "cmin.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Class containing all the functions from the CMIN module.\n\nParameters\nkwargs : argument class\n Specify any arguments from the CMIN module (for a complete list of variables, visit the AQME documentation)",
-      "title": "cmin",
+      "text": "Run a single TBLITE or FAMEX local optimization.\n\nParameters\nmol : rdkit.Chem.Mol\n Molecule with exactly one conformer.\nconf_name : str\n Label for logging.\ncharge : int\n Total molecular charge.\nmult : int\n Spin multiplicity.\n\nReturns\ntuple : (mol, energy_kcal, success)",
+      "title": "optimize with famex",
       "topic": "parameter"
     },
     {
       "audience": "developer_reference",
       "id": "aqme-code-docstrings-cmin-module-925a0eeb",
       "keywords": [
-        "model",
         "parameter",
         "parameters",
         "module",
@@ -2815,7 +3329,7 @@
       "source_file": "cmin.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Parameters\n\nGeneral\n\n files : str or list of str, default=None\n Input files. Formats accepted: XYZ, SDF, GJF, COM and PDB. Also, lists can\n be used (i.e. [FILE1.sdf, FILE2.sdf] or \\.FORMAT such as \\.sdf). \n program : str, default=None\n Program required in the conformational refining. \n Current options: 'xtb', 'ani'\n w_dir_main : str, default=os.getcwd()\n Working directory \n destination : str, default=None,\n Directory to create the output file(s) \n varfile : str, default=None\n Option to parse the variables using a yaml file (specify the filename) \n nprocs : int, default=None\n Number of processors used in the xTB optimizations \n charge : int, default=None\n Charge of the calculations used in the xTB calculations. If charge isn't \n defined, it automatically reads the charge from the input SDF files \n (if the files come from CSEARCH, which adds the property \"Real charge\") \n or calculates it from the generated mol object \n mult : int, default=None\n Multiplicity of the calculations used in the xTB calculations. If charge \n isn't defined, it automatically reads the charge from the input SDF files \n (if the files come from CSEARCH, which adds the property \"Mult\") or \n calculates it from the generated mol object. Be careful with the automated \n calculation of mult from mol objects when using metals! \n ewin_cmin : float, default=5.0\n Energy window in kcal/mol to discard conformers (i.e. if a conformer is \n more than the E window compared to the most stable conformer) \n initial_energy_threshold : float, default=0.0001\n Energy difference in kcal/mol between unique conformers for the first \n filter of only E \n energy_threshold : float, default=0.25\n Energy difference in kcal/mol between unique conformers for the second \n filter of E + RMS \n rms_threshold : float, default=0.25\n RMS difference between unique conformers for the second filter of E + RMS \n stacksize : str, default='1G'\n Controls the stack size used (especially relevant for xTB/CREST \n calculations of large systems, where high stack sizes are needed)\n prefix : str, default='' \n Prefix added to all the names \n suffix : str, default='' \n Suffix added to all the names \n\nxTB only\n\n xtb_keywords : str, default=None\n Define additional keywords to use in xTB that are not included in -c, \n --uhf, -P and --input. For example: '--alpb ch2cl2 --gfn 1'\n constraints_atoms : list, default=[]\n Specify constrained atoms as [AT1,AT2,AT3]. An example of multiple constraints with\n atoms 1, 2 and 5 frozen: [1,2,5]\n constraints_dist : list of lists, default=[]\n Specify distance constraints as [AT1,AT2,DIST]. An example of multiple constraints with\n atoms 1 and 2 frozen at a distance of 1.8 \u00c5, and atoms 4 and 5 with distance of 2.0 \u00c5:\n [[1,2,1.8],[4,5,2.0]]\n constraints_angle : list of lists, default=[]\n Specify angle constraints as [AT1,AT2,AT3,ANGLE]. An example of multiple constraints with\n atoms 1, 2 and 3 frozen at an angle of 180 degrees, and atoms 4, 5 and 6 with an angle of 120:\n [[1,2,3,180],[4,5,6,120]]\n constraints_dihedral : list of lists, default=[]\n Specify dihedral constraints as [AT1,AT2,AT3,AT4,DIHEDRAL]. An example of multiple constraints\n with atoms 1, 2, 3 and 4 frozen at a dihedral angle of 180 degrees, and atoms 4, 5, 6 and 7\n with a dihedral angle of 120: [[1,2,3,4,180],[4,5,6,7,120]]\n\nANI only\n\n opt_steps : int, default=1000\n Maximum number of steps used in the ase.optimize.BFGS optimizer. \n opt_fmax : float, default=0.05\n Maximum force value to determine convergence in the ase.optimize.BFGS optimizer. \n ani_method : str, default='ANI2x'\n ANI model used in the ase.optimize.BFGS optimizer.",
+      "text": "Parameters\n\nGeneral\n\n files : str or list of str, default=None\n Input files. Formats accepted: SDF, XYZ (converted with Open Babel), or CSV.\n Lists can also be used\n (i.e. [FILE1.sdf, FILE2.sdf] or \\*.sdf).\n smi : str, default=None\n SMILES to generate conformers with RDKit/CSEARCH before minimization.\n Requires name. CSEARCH sampling options are accepted without a sample cap.\n name : str, default=None\n Molecule name for smi input.\n input : str, default=''\n CSV with SMILES and code_name columns, plus optional CSEARCH settings\n (charge, mult, sample, constraints, complex_type, geom). CSV input is also\n accepted through files or csv_name. Generated SDF files are saved in a\n fresh CSEARCH folder next to the CMIN destination.\n program : str, default=xtb\n Geometry optimization backend. xTB uses TBLITE directly through ASE;\n machine-learning backends use FAMEX.\n Current options: 'xtb', 'tblite', 'aimnet2', 'mace', 'orb', 'so3lr', 'uma'.\n The 'xtb' and 'tblite' options use GFN2-xTB.\n Output filenames and SDF names append the requested method to the input\n stem (e.g. NAME_rdkit_xtb.sdf or NAME_crest_mace.sdf).\n w_dir_main : str, default=os.getcwd()\n Working directory\n destination : str, default=None\n Directory to create the output file(s)\n varfile : str, default=None\n Option to parse the variables using a yaml file (specify the filename)\n charge : int, default=None\n Charge for geometry optimization. If not set, read from SDF 'Real charge'\n property; if missing, infer the molecular formal charge.\n mult : int, default=None\n Multiplicity for geometry optimization. If not set, read from SDF 'Mult'\n property; if missing, infer it from the radical-electron count.\n ewin_cmin : float, default=50.0\n Energy window in kcal/mol to discard conformers after optimization.\n initial_energy_threshold : float, default=0.0001\n Energy difference in kcal/mol between unique conformers (first filter).\n energy_threshold : float, default=0.25\n Energy difference in kcal/mol between unique conformers (second filter).\n rms_threshold : float, default=0.25\n RMS difference threshold for the second filter.\n opt_fmax : float, default=0.05\n Convergence criterion (max force, eV/\u00c5). Minima use ASE L-BFGS.\n opt_steps : int, default=1000\n Maximum number of optimization steps.\n constraints_atoms : list, default=[]\n Frozen atoms as [AT1, AT2, ...] or [[AT1], [AT2], ...]. Use atom-map\n numbers for mapped molecules, otherwise zero-based atom indices.\n constraints_dist : list of lists, default=[]\n Distance constraints for ASE FixInternals as [[AT1,AT2,DIST], ...].\n constraints_angle : list of lists, default=[]\n Angle constraints for ASE FixInternals as [[AT1,AT2,AT3,ANGLE], ...].\n Angles are specified in degrees.\n constraints_dihedral : list of lists, default=[]\n Dihedral constraints for ASE FixInternals as [[AT1,AT2,AT3,AT4,DIHEDRAL], ...].\n Dihedrals are specified in degrees.\n target : str, default='minima'\n Optimization target. Accepted values: 'minima' and 'ts'.\n freq : bool, default=False\n If True, calculates vibrational frequencies at the saved geometries after\n filtering and final clustering, without further optimization.\n prefix : str, default=''\n Prefix added to all output names.\n suffix : str, default=''\n Suffix added to all output names.",
       "title": "module",
       "topic": "parameter"
     },
@@ -3272,7 +3786,7 @@
       "source_file": "csearch/base.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Parameters\n\nGeneral\n\n input : str, default='' \n (If smi is None) Optionally, file containing the SMILES strings and \n names of the molecules. Current file extensions: .smi, .sdf, .cdx, \n .csv, .com, .gjf, .mol, .mol2, .xyz, .txt, .yaml, .yml, .rtf \n For .csv files (i.e. FILENAME.csv), two columns are required, \n 'code_name' with the names and 'SMILES' for the SMILES string \n program : str, default=None \n Program required in the conformational sampling. \n Current options: 'rdkit', 'crest' \n smi : str, default=None \n Optionally, define a SMILES string as input \n name : str, default=None \n (If smi is defined) optionally, define a name for the system \n w_dir_main : str, default=os.getcwd() \n Working directory \n destination : str, default=None,\n Directory to create the output file(s) \n varfile : str, default=None \n Option to parse the variables using a yaml file (specify the filename) \n charge : int, default=None \n Charge of the calculations used in the following input files. \n If charge isn't defined, it automatically reads the charge of the \n SMILES string \n mult : int, default=None \n Multiplicity of the calculations used in the following input files. If \n mult isn't defined, it automatically reads the multiplicity of the mol \n object created with the SMILES string. Be careful with the automated \n calculation of mult from mol objects when using metals! \n prefix : str, default='' \n Prefix added to all the names \n suffix : str, default='' \n Suffix added to all the names \n stacksize : str, default='1G' \n Controls the stack size used (especially relevant for xTB/CREST \n calculations of large systems, where high stack sizes are needed) \n\nGeneral RDKit-based\n\n sample : int, default=25\n Number of conformers to keep after the initial RDKit sampling. They are selected using a\n combination of RDKit energies and Butina clustering\n auto_sample : str, default=mid in CSEARCH, low in QDESCP\n Apply automatic calculation of the number of conformers generated initially with RDKit. This number\n of conformers is initially generated and then reduced to the number specified in --sample with\n different filters. There is a sampling factor, which is multiplied by the number of rotatable bonds,\n and a maximum number of conformers allowed to pass to the filters. Options:\n 1. Low: good for descriptor generation in machine learning. Base multiplier = 5, max number of confs = 100\n 2. Mid: standard, good compromise between number of conformers and computing time. Base multiplier = 10, max number of confs = 250\n 3. High: demanding method, more conformers and time. Base multiplier = 20, max number of confs = 500\n 4. False: use the number of conformers specified in --sample\n ff : str, default='MMFF'\n Force field used in RDKit optimizations and energy calculations. Current \n options: MMFF, UFF (if MMFF fails, AQME tries to use UFF automatically), and NO FF (works well with metals\n when UFF doesn't work)\n ewin_csearch : float, default=5.0\n Energy window in kcal/mol to discard conformers (i.e. if a conformer is \n more than the E window compared to the most stable conformer)\n initial_energy_threshold : float, default=0.0001\n Energy difference in kcal/mol between unique conformers for the first \n filter of only E\n energy_threshold : float, default=0.25\n Energy difference in kcal/mol between unique conformers for the second \n filter of E + RMS\n rms_threshold : float, default=0.25\n RMS difference between unique conformers for the second filter of E + RMS\n opt_steps_rdkit : int, default=1000\n Max cycles used in RDKit optimizations\n heavyonly : bool, default=True\n Only consider heavy atoms during RMS calculations for filtering (in the \n Chem.rdMolAlign.GetBestRMS() RDKit function)\n max_matches_rmsd : int, default=1000\n Max matches during RMS calculations for filtering (maxMatches option in \n the Chem.rdMolAlign.GetBestRMS() RDKit function)\n max_mol_wt : int, default=0\n Discard systems with molecular weights higher than this parameter \n (in g/mol). If 0 is set, this filter is off\n max_torsions : int, default=0\n Discard systems with more than this many torsions (relevant to avoid \n molecules with many rotatable bonds). If 0 is set, this filter is off\n seed : int, default=62609\n Random seed used during RDKit embedding (in the \n Chem.rdDistGeom.EmbedMultipleConfs() RDKit function)\n geom : list, default=[]\n Geometry rule to pass for the systems. Format: [SMARTS,VALUE]. Geometry rules\n might be atoms, bonds, angles and dihedral. For example, a rule to keep only\n molecules with C-Pd-C atoms at 180 degrees: ['[C][Pd][C]',180]. Multiple rules\n can be used at the same time (['C[Pd]C',180,'C[Pd]N',90]).\n Special rules (--geom ['RULE_NAME']):\n 1. ['Ir_squareplanar']\n bond_thres : float, default=0.2\n Threshold used to discard bonds in the geom option (+-0.2 A) \n angle_thres : float, default=30\n Threshold used to discard angles in the geom option (+-30 degrees) \n dihedral_thres : float, default=30\n Threshold used to discard dihedral angles in the geom option (+-30 degrees) \n\nOnly organometallic molecules\n. auto_metal_atoms : bool, default=True\n Automatically detect metal atoms for the RDKit conformer generation. Charge \n and mult should be specified as well since the automatic charge and mult \n detection might not be precise.\n complex_type : str, default=''\n Forces the metal complexes to adopt a predefined geometry. This option is \n especially relevant when RDKit predicts wrong complex geometries or gives \n a mixture of geometries. Current options: squareplanar, squarepyramidal, \n linear, trigonalplanar\n single_system : bool, default=False\n When using complex_type templates in CSEARCH, keep only one system of all the options. \n This option is useful to avoid repetition when the complex has two identical\n ligands (i.e. two Cl substituents).\n\nCREST only\n\n nprocs : int, default=8\n Number of processors used in CREST optimizations\n constraints_atoms : list, default=[]\n Specify constrained atoms as [AT1,AT2,AT3]. An example of multiple constraints with\n atoms 1, 2 and 5 frozen: [1,2,5]\n constraints_dist : list of lists, default=[]\n Specify distance constraints as [AT1,AT2,DIST]. An example of multiple constraints with\n atoms 1 and 2 frozen at a distance of 1.8 \u00c5, and atoms 4 and 5 with distance of 2.0 \u00c5:\n [[1,2,1.8],[4,5,2.0]]\n constraints_angle : list of lists, default=[]\n Specify angle constraints as [AT1,AT2,AT3,ANGLE]. An example of multiple constraints with\n atoms 1, 2 and 3 frozen at an angle of 180 degrees, and atoms 4, 5 and 6 with an angle of 120:\n [[1,2,3,180],[4,5,6,120]]\n constraints_dihedral : list of lists, default=[]\n Specify dihedral constraints as [AT1,AT2,AT3,AT4,DIHEDRAL]. An example of multiple constraints\n with atoms 1, 2, 3 and 4 frozen at a dihedral angle of 180 degrees, and atoms 4, 5, 6 and 7\n with a dihedral angle of 120: [[1,2,3,4,180],[4,5,6,7,120]]\n crest_force : float, default=0.5\n Force constant for constraints in the .xcontrol.sample file for CREST jobs\n crest_keywords : str, default=None\n Define additional keywords to use in CREST that are not included in --chrg, \n --uhf, -T and -cinp. For example: '--alpb ch2cl2 --nci --cbonds 0.5'\n cregen : bool, default=True\n If True, perform a CREGEN analysis after CREST (filtering options below)\n cregen_keywords : str, default=None\n Additional keywords for CREGEN (i.e. cregen_keywords='--ethr 0.02')\n xtb_keywords : str, default=None\n Define additional keywords to use in the xTB pre-optimization that are not \n included in -c, --uhf, -P and --input. For example: '--alpb ch2cl2 --gfn 1'\n crest_runs : int, default=1\n Specify as number of runs if multiple starting points from RDKit starting points is required.",
+      "text": "Parameters\n\nGeneral\n\n input : str, default=''\n (If smi is None) Optionally, file containing the SMILES strings and\n names of the molecules. Current file extensions: .smi, .sdf, .cdx,\n .csv, .com, .gjf, .mol, .mol2, .xyz, .txt, .yaml, .yml, .rtf\n For .csv files (i.e. FILENAME.csv), two columns are required,\n 'code_name' with the names and 'SMILES' for the SMILES string\n program : str, default='rdkit'\n Program used for conformational sampling. If omitted, CSEARCH uses RDKit.\n Current options: 'rdkit', 'crest'. Specify 'crest' to select CREST.\n smi : str, default=None\n Optionally, define a SMILES string as input\n name : str, default=None\n (If smi is defined) optionally, define a name for the system\n w_dir_main : str, default=os.getcwd()\n Working directory\n destination : str, default=None,\n Directory to create the output file(s)\n varfile : str, default=None\n Option to parse the variables using a yaml file (specify the filename)\n charge : int, default=None\n Charge of the calculations used in the following input files.\n If charge isn't defined, it automatically reads the charge of the\n SMILES string\n mult : int, default=None\n Multiplicity of the calculations used in the following input files. If\n mult isn't defined, it automatically reads the multiplicity of the mol\n object created with the SMILES string. Be careful with the automated\n calculation of mult from mol objects when using metals!\n freeze : list, default=[]\n Freeze atom indices for the RacerTS workflow. For SDF input these are\n interpreted as atom-map numbers. For XYZ input these are interpreted in\n file order, with 1 as the first atom.\n prefix : str, default=''\n Prefix added to all the names\n suffix : str, default=''\n Suffix added to all the names\n stacksize : str, default='1G'\n Controls the stack size used (especially relevant for xTB/CREST\n calculations of large systems, where high stack sizes are needed)\n\nGeneral RDKit-based\n\n sample : int, default=25\n Number of conformers to keep after the initial RDKit sampling. They are selected using a\n combination of RDKit energies and Butina clustering\n auto_sample : str, default=mid in CSEARCH, low in QDESCP\n Apply automatic calculation of the number of conformers generated initially with RDKit. This number\n of conformers is initially generated and then reduced to the number specified in --sample with\n different filters. There is a sampling factor, which is multiplied by the number of rotatable bonds,\n and a maximum number of conformers allowed to pass to the filters. Options:\n 1. Low: good for descriptor generation in machine learning. Base multiplier = 5, max number of confs = 100\n 2. Mid: standard, good compromise between number of conformers and computing time. Base multiplier = 10, max number of confs = 250\n 3. High: demanding method, more conformers and time. Base multiplier = 20, max number of confs = 500\n 4. False: use the number of conformers specified in --sample\n ff : str, default='MMFF'\n Force field used in RDKit optimizations and energy calculations. Current \n options: MMFF, UFF (if MMFF fails, AQME tries to use UFF automatically), and NO FF (works well with metals\n when UFF doesn't work)\n ewin_csearch : float, default=5.0\n Energy window in kcal/mol to discard conformers (i.e. if a conformer is \n more than the E window compared to the most stable conformer)\n initial_energy_threshold : float, default=0.0001\n Energy difference in kcal/mol between unique conformers for the first \n filter of only E\n energy_threshold : float, default=0.25\n Energy difference in kcal/mol between unique conformers for the second \n filter of E + RMS\n rms_threshold : float, default=0.25\n RMS difference between unique conformers for the second filter of E + RMS\n opt_steps_rdkit : int, default=1000\n Max cycles used in RDKit optimizations\n heavyonly : bool, default=True\n Only consider heavy atoms during RMS calculations for filtering (in the \n Chem.rdMolAlign.GetBestRMS() RDKit function)\n max_matches_rmsd : int, default=1000\n Max matches during RMS calculations for filtering (maxMatches option in \n the Chem.rdMolAlign.GetBestRMS() RDKit function)\n max_mol_wt : int, default=0\n Discard systems with molecular weights higher than this parameter \n (in g/mol). If 0 is set, this filter is off\n max_torsions : int, default=0\n Discard systems with more than this many torsions (relevant to avoid \n molecules with many rotatable bonds). If 0 is set, this filter is off\n seed : int, default=62609\n Random seed used during RDKit embedding (in the \n Chem.rdDistGeom.EmbedMultipleConfs() RDKit function)\n geom : list, default=[]\n Geometry rule to pass for the systems. Format: [SMARTS,VALUE]. Geometry rules\n might be atoms, bonds, angles and dihedral. For example, a rule to keep only\n molecules with C-Pd-C atoms at 180 degrees: ['[C][Pd][C]',180]. Multiple rules\n can be used at the same time (['C[Pd]C',180,'C[Pd]N',90]).\n Special rules (--geom ['RULE_NAME']):\n ['Ir_squareplanar'] for supported iridium complexes.\n bond_thres : float, default=0.2\n Threshold used to discard bonds in the geom option (+-0.2 A) \n angle_thres : float, default=30\n Threshold used to discard angles in the geom option (+-30 degrees) \n dihedral_thres : float, default=30\n Threshold used to discard dihedral angles in the geom option (+-30 degrees) \n\nOnly organometallic molecules\n. auto_metal_atoms : bool, default=True\n Automatically detect metal atoms for the RDKit conformer generation. Charge \n and mult should be specified as well since the automatic charge and mult \n detection might not be precise.\n complex_type : str, default=''\n Forces the metal complexes to adopt a predefined geometry. This option is \n especially relevant when RDKit predicts wrong complex geometries or gives \n a mixture of geometries. Current options: squareplanar, squarepyramidal, \n linear, trigonalplanar\n single_system : bool, default=False\n When using complex_type templates in CSEARCH, keep only one system of all the options. \n This option is useful to avoid repetition when the complex has two identical\n ligands (i.e. two Cl substituents).\n\nCREST and RDKit (only constraints)\n\n nprocs : int, default=8\n Number of processors used in CREST optimizations\n constraints_atoms : list, default=[]\n Specify constrained atoms as [AT1,AT2,AT3]. An example of multiple constraints with\n atoms 1, 2 and 5 frozen: [1,2,5]\n constraints_dist : list of lists, default=[]\n Specify distance constraints as [AT1,AT2,DIST]. An example of multiple constraints with\n atoms 1 and 2 frozen at a distance of 1.8 \u00c5, and atoms 4 and 5 with distance of 2.0 \u00c5:\n [[1,2,1.8],[4,5,2.0]]\n constraints_angle : list of lists, default=[]\n Specify angle constraints as [AT1,AT2,AT3,ANGLE]. An example of multiple constraints with\n atoms 1, 2 and 3 frozen at an angle of 180 degrees, and atoms 4, 5 and 6 with an angle of 120:\n [[1,2,3,180],[4,5,6,120]]\n constraints_dihedral : list of lists, default=[]\n Specify dihedral constraints as [AT1,AT2,AT3,AT4,DIHEDRAL]. An example of multiple constraints\n with atoms 1, 2, 3 and 4 frozen at a dihedral angle of 180 degrees, and atoms 4, 5, 6 and 7\n with a dihedral angle of 120: [[1,2,3,4,180],[4,5,6,7,120]]\n crest_force : float, default=0.5\n Force constant for constraints in the .xcontrol.sample file for CREST jobs\n crest_keywords : str, default=None\n Define additional keywords to use in CREST that are not included in --chrg, \n --uhf, -T and -cinp. For example: '--alpb ch2cl2 --nci --cbonds 0.5'\n cregen : bool, default=True\n If True, perform a CREGEN analysis after CREST (filtering options below)\n cregen_keywords : str, default=None\n Additional keywords for CREGEN (i.e. cregen_keywords='--ethr 0.02')\n xtb_keywords : str, default=None\n Define additional keywords to use in the xTB pre-optimization that are not \n included in -c, --uhf, -P and --input. For example: '--alpb ch2cl2 --gfn 1'\n crest_runs : int, default=1\n Specify as number of runs if multiple starting points from RDKit starting points is required.",
       "title": "module",
       "topic": "parameter"
     },
@@ -3529,6 +4043,32 @@
     },
     {
       "audience": "developer_reference",
+      "id": "aqme-code-docstrings-csearch-utils-private-translate-constraint-indices-5bbbc46f",
+      "keywords": [
+        "error",
+        "translate constraint indices",
+        "csearch",
+        "parameter"
+      ],
+      "kind": "parameter",
+      "module": "CSEARCH",
+      "priority": 0.9,
+      "program": "AQME",
+      "question_patterns": [
+        "translate constraint indices",
+        "what does translate constraint indices do",
+        "what is translate constraint indices"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "csearch/utils.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Translate atom map numbers to RDKit atom indices in constraints.\n\nNotes:\n - If map_to_idx is empty, the code exits with an error because constraint\n indices must correspond to mapped atoms in the SMILES.\n - If any constraint index is not found as a map number, the code exits\n with an error indicating which index is invalid.",
+      "title": "translate constraint indices",
+      "topic": "parameter"
+    },
+    {
+      "audience": "developer_reference",
       "id": "aqme-code-docstrings-csearch-utils-set-metal-atomic-number-c901a930",
       "keywords": [
         "parameter",
@@ -3552,6 +4092,34 @@
       "tab": "AQME",
       "text": "Changes the atomic number of the metal atoms using their indices.\n\nParameters\nmol : rdkit.Chem.Mol\n RDKit molecule object\nmetal_idx : list\n sorted list that contains the indices of the metal atoms in the molecule\nmetal_sym : list\n sorted list (same order as metal_idx) that contains the symbols of the metals in the molecule",
       "title": "set metal atomic number",
+      "topic": "parameter"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-filter-conformer-filters-6307d37d",
+      "keywords": [
+        "aqme",
+        "parameter",
+        "parameters",
+        "conformer filters",
+        "aqme",
+        "parameter"
+      ],
+      "kind": "parameter",
+      "module": "AQME",
+      "priority": 0.9,
+      "program": "AQME",
+      "question_patterns": [
+        "conformer filters",
+        "what does conformer filters do",
+        "what is conformer filters"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "filter.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Apply fragment-aware conformer filtering.\n\nNormal systems use an energy + PMI + RMSD cascade:\n\n1. Energy window filter (explicit window, or ewin_cmin for CMIN)\n2. Pre-filter based on energy differences\n3. PMI pre-filter and RMSD duplicate check\n\nMulti-fragment systems skip the energy-based stages and use\nPMI + RMSD only.\n\nParameters\nself : object\n AQME instance with filter arguments.\nsorted_all_cids : list\n Conformer IDs sorted by energy.\ncenergy : dict or list\n Conformer energies indexed by ID.\noutmols : dict or list\n Conformer molecule objects indexed by ID.\nforce_full_filters : bool, optional\n Retained for compatibility; fragment type determines the filtering stages.\nenergy_window : float, optional\n Module-specific energy window in kcal/mol. Defaults to `ewin_cmin;\n CSEARCH passes ewin_csearch` explicitly.\n\nReturns\nlist\n Selected conformer IDs that pass all filters.",
+      "title": "conformer filters",
       "topic": "parameter"
     },
     {
@@ -3771,7 +4339,7 @@
       "source_file": "qcorr_utils.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Check that calculations follow consistent protocols.\n\nValidates that multiple calculations use the same program, version,\ngrid size, level of theory, dispersion, and solvation model.\n\nParameters\nw_dir_main : str or Path\n Working directory containing JSON files\ndestination_fullcheck : str\n Destination folder for the fullcheck report file\nfiles : str or list\n JSON file pattern (e.g., '*.json') or list of file paths\nlog : aqme.utils.Logger, optional\n Logger for output. If None, creates default logger.",
+      "text": "Check that calculations follow consistent protocols.\n\nValidates that multiple calculations use the same program, version,\ngrid size, level of theory, dispersion, and solvation model.\n\nParameters\nw_dir_main : str or Path\n Working directory containing JSON files\ndestination_fullcheck : str\n Destination folder for the fullcheck report file\nfiles : str or list\n JSON file pattern (e.g., `*.json`) or list of file paths\nlog : aqme.utils.Logger, optional\n Logger for output. If None, creates default logger.",
       "title": "full check",
       "topic": "parameter"
     },
@@ -3857,7 +4425,7 @@
       "source_file": "qdescp.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Parameters\n\nGeneral\n\n w_dir_main : str, default=os.getcwd()\n Working directory\n destination : str, default=None,\n Directory to create the JSON file(s)\n program : str, default=xtb\n Program required to create the new descriptors. Current options: 'xtb', 'nmr'\n nprocs : int, default=None\n Number of xTB jobs run in parallel with 1 proc each (1 proc for reproducibility \n in the results). Also, nprocs used in CSEARCH\n qdescp_atoms : list of str, default=[]\n Type of atom or group to calculate atomic properties. This option admits atoms \n (i.e., qdescp_atoms=['P']) and SMART patterns (i.e., qdescp_atoms=['C=O']) \n robert : bool, default=True\n Creates a database ready to use in an AQME-ROBERT machine learning workflow,\n combining the input CSV with SMILES/code_name and the calculated xTB/DBSTEP descriptors\n\nxTB and MORFEUS descriptors\n\n files or input (both options are valid) : list of str, default=''\n Filenames of SDF/PDB/XYZ/CSV files to calculate xTB descriptors. If CSV is selected, a CSV\n with two columns is required (code_name and SMILES), since AQME will generate conformers\n from SMILES with CSEARCH before QDESCP generates descriptors.\n charge : int, default=None\n Charge of the calculations used in the following input files (charges from\n SDF files generated in CSEARCH are read automatically).\n mult : int, default=None\n Multiplicity of the calculations used in the following input files \n (multiplicities from SDF files generated in CSEARCH are read automatically).\n gfn_version : int, default=\"2\"\n GFN version used in QDESCP to calculate descriptors.\n qdescp_solvent : str, default=None\n Solvent used in the xTB property calculations (ALPB model)\n qdescp_temp : float, default=300\n Temperature required for the xTB property calculations\n qdescp_acc : float, default=0.2\n Accuracy required for the xTB property calculations \n qdescp_opt : str, default='normal'\n Convergence criteria required for the xTB property calculations \n boltz : bool, default=True\n Calculation of Boltzmann averaged xTB properties and addition of RDKit \n molecular descriptors\n xtb_opt : bool, default=True\n Performs an initial xTB geometry optimization before calculating descriptors\n vbur_radius : float, default=3.5\n Adjusts the radius in the buried volume calculations of MORFEUS\n\nNMR simulation\n\n files : list of str, default=''\n Filenames of LOG files to retrieve NMR shifts from Gaussian calculations \n (\\*.log can be used to include all the log files in the working directory)\n boltz : bool, default=True\n Calculation of Boltzmann averaged NMR shifts\n nmr_atoms : list of str, default=[6, 1]\n List containing the atom types (as atomic numbers) to consider. For \n example, if the user wants to retrieve NMR shifts from C and H atoms \n nmr_atoms=[6, 1]\n nmr_slope : list of float, default=[-1.0537, -1.0784]\n List containing the slope to apply for the raw NMR shifts calculated with \n Gaussian. A slope needs to be provided for each atom type in the analysis \n (i.e., for C and H atoms, the nmr_slope=[-1.0537, -1.0784]). These values \n can be adjusted using the CHESHIRE repository.\n nmr_intercept : list of float, default=[181.7815, 31.8723]\n List containing the intercept to apply for the raw NMR shifts calculated \n with Gaussian. An intercept needs to be provided for each atom type in the\n analysis (i.e., for C and H atoms, the nmr_intercept=[-1.0537, -1.0784]). \n These values can be adjusted using the CHESHIRE repository.\n nmr_experim : str, default=None\n Filename of a CSV containing the experimental NMR shifts. Two columnds are\n needed: A) 'atom_idx' should contain the indexes of the atoms to study as \n seen in GaussView or other molecular visualizers (i.e., the first atom of \n the coordinates has index 1); B) 'experimental_ppm' should contain the \n experimental NMR shifts in ppm observed for the atoms.",
+      "text": "Parameters\n\nGeneral\n\n w_dir_main : str, default=os.getcwd()\n Working directory\n destination : str, default=None,\n Directory to create the JSON file(s)\n program : str, default='xtb'\n Workflow used to create descriptors. If omitted, QDESCP uses 'xtb'.\n Current options: 'xtb', 'nmr'. Specify 'nmr' for the NMR workflow.\n nprocs : int, default=None\n Number of xTB jobs run in parallel with 1 proc each (1 proc for reproducibility \n in the results). Also, nprocs used in CSEARCH\n qdescp_atoms : list of str, default=[]\n Type of atom or group to calculate atomic properties. This option admits atoms \n (i.e., qdescp_atoms=['P']) and SMART patterns (i.e., qdescp_atoms=['C=O']) \n robert : bool, default=True\n Creates a database ready to use in an AQME-ROBERT machine learning workflow,\n combining the input CSV with SMILES/code_name and the calculated xTB/MORFEUS descriptors\n\nxTB and MORFEUS descriptors\n\n files or input (both options are valid) : list of str, default=''\n Filenames of SDF/PDB/XYZ/CSV files to calculate xTB descriptors. If CSV is selected, a CSV\n with two columns is required (code_name and SMILES), since AQME will generate conformers\n from SMILES with CSEARCH before QDESCP generates descriptors.\n charge : int, default=None\n Charge of the calculations used in the following input files (charges from\n SDF files generated in CSEARCH are read automatically).\n mult : int, default=None\n Multiplicity of the calculations used in the following input files \n (multiplicities from SDF files generated in CSEARCH are read automatically).\n qdescp_solvent : str, default=None\n Solvent used in the xTB property calculations (ALPB model). Not supported in\n this version of AQME: descriptors are calculated with PTB, which has no\n implicit solvation model, so setting it (or passing xTB solvation keywords\n such as --alpb or --gbsa) stops the run.\n boltz : bool, default=True\n Calculation of Boltzmann averaged xTB properties and addition of RDKit \n molecular descriptors\n geom_opt : bool, default=True\n Performs an initial xTB geometry optimization before calculating descriptors\n vbur_radius : float or str, default='auto'\n Radius for the buried volume calculations of MORFEUS. 'auto' uses the\n MORFEUS default; a numeric value sets the radius explicitly.\n\nNMR simulation\n\n files : list of str, default=''\n Filenames of conformer JSON files containing Gaussian NMR data\n (\\_conf_.json can select the conformers in the working directory).\n Gaussian LOG files are not accepted directly by the NMR workflow.\n boltz : bool, default=True\n Calculation of Boltzmann averaged NMR shifts\n nmr_atoms : list of int, default=[6, 1]\n List containing the atom types (as atomic numbers) to consider. For \n example, if the user wants to retrieve NMR shifts from C and H atoms \n nmr_atoms=[6, 1]\n nmr_slope : list of float, default=[-1.0537, -1.0784]\n List containing the slope to apply for the raw NMR shifts calculated with \n Gaussian. A slope needs to be provided for each atom type in the analysis \n (i.e., for C and H atoms, the nmr_slope=[-1.0537, -1.0784]). These values \n can be adjusted using the CHESHIRE repository.\n nmr_intercept : list of float, default=[181.7815, 31.8723]\n List containing the intercept to apply for the raw NMR shifts calculated \n with Gaussian. An intercept needs to be provided for each atom type in the\n analysis (i.e., for C and H atoms, the nmr_intercept=[181.7815, 31.8723]).\n These values can be adjusted using the CHESHIRE repository.\n nmr_experim : str, default=None\n Filename of a CSV containing the experimental NMR shifts. Two columns are\n needed: A) 'atom_idx' should contain the indexes of the atoms to study as \n seen in GaussView or other molecular visualizers (i.e., the first atom of \n the coordinates has index 1); B) 'experimental_ppm' should contain the \n experimental NMR shifts in ppm observed for the atoms.",
       "title": "module",
       "topic": "parameter"
     },
@@ -3992,6 +4560,33 @@
     },
     {
       "audience": "developer_reference",
+      "id": "aqme-code-docstrings-qdescp-qdescp-private-prepare-multi-smiles-groups-5537a46d",
+      "keywords": [
+        "descriptor",
+        "descriptors",
+        "prepare multi smiles groups",
+        "qdescp",
+        "parameter"
+      ],
+      "kind": "parameter",
+      "module": "QDESCP",
+      "priority": 0.9,
+      "program": "AQME",
+      "question_patterns": [
+        "prepare multi smiles groups",
+        "what does prepare multi smiles groups do",
+        "what is prepare multi smiles groups"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "qdescp.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Write one single-SMILES CSV per SMILES_ column.\n\nRows with the same SMILES (and the same per-row CSEARCH settings) are\ncalculated only once, and their descriptors are later copied to all\nthe rows that share them.",
+      "title": "prepare multi smiles groups",
+      "topic": "parameter"
+    },
+    {
+      "audience": "developer_reference",
       "id": "aqme-code-docstrings-qdescp-qdescp-private-validate-inputs-876e99c3",
       "keywords": [
         "parameter",
@@ -4102,6 +4697,7 @@
       "audience": "developer_reference",
       "id": "aqme-code-docstrings-qdescp-utils-get-boltz-a47b079a",
       "keywords": [
+        "error",
         "parameter",
         "parameters",
         "get boltz",
@@ -4121,33 +4717,8 @@
       "source_file": "qdescp_utils.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Calculates the Boltzmann weights for a list of energies.\n\nParameters:\nenergy (list of floats): List of energies for which Boltzmann weights will be calculated.\n\nNotes:\n - Energies are shifted to make the minimum energy zero to prevent\n numerical underflow in exponential calculations\n - Uses the formula: w_i = exp(-E_i/kT) / sum(exp(-E_j/kT))",
+      "text": "Calculates the Boltzmann weights for a list of energies.\n\nParameters:\nenergy (list of floats): List of energies for which Boltzmann weights will be calculated.\n\nNotes:\n - Energies are shifted to make the minimum energy zero to prevent\n numerical underflow in exponential calculations\n - Uses the formula: w_i = exp(-E_i/kT) / sum(exp(-E_j/kT))\n - Missing/non-finite energies receive zero weight\n - Raises ValueError when no finite energy is available",
       "title": "get boltz",
-      "topic": "parameter"
-    },
-    {
-      "audience": "developer_reference",
-      "id": "aqme-code-docstrings-qdescp-utils-get-boltz-props-nmr-7b5c384e",
-      "keywords": [
-        "get boltz props nmr",
-        "qdescp",
-        "parameter"
-      ],
-      "kind": "parameter",
-      "module": "QDESCP",
-      "priority": 0.9,
-      "program": "AQME",
-      "question_patterns": [
-        "get boltz props nmr",
-        "what does get boltz props nmr do",
-        "what is get boltz props nmr"
-      ],
-      "source": "aqme_code_docstrings",
-      "source_file": "qdescp_utils.py",
-      "source_tier": "generated",
-      "tab": "AQME",
-      "text": "Process NMR properties and calculate Boltzmann-weighted averages.\n\nThis function handles the calculation and analysis of NMR chemical shifts,\nincluding comparison with experimental data when available.",
-      "title": "get boltz props nmr",
       "topic": "parameter"
     },
     {
@@ -4386,6 +4957,31 @@
       "tab": "AQME",
       "text": "Load command line arguments for AQME.\n\nParses arguments from sys.argv, converts them to appropriate types,\nand loads default values for unspecified parameters.",
       "title": "command line args",
+      "topic": "parameter"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-utils-expand-aromatic-constraints-abb01c4e",
+      "keywords": [
+        "expand aromatic constraints",
+        "aqme",
+        "parameter"
+      ],
+      "kind": "parameter",
+      "module": "AQME",
+      "priority": 0.9,
+      "program": "AQME",
+      "question_patterns": [
+        "expand aromatic constraints",
+        "what does expand aromatic constraints do",
+        "what is expand aromatic constraints"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "utils.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Expand aromatic_int ring+metal groups into an xTB $constrain block string (force=0.1).\n\nFor each group [ring_a1, ..., ring_an, metal] (all atom map numbers):\n - Distance: each ring atom to metal at the canonical M-C distance\n 5-ring (Cp): 2.10 \u00c5 (ref: ferrocene Fe-C = 2.064 \u00c5, CRC Handbook)\n 6-ring (arene): 2.15 \u00c5 (ref: bis(benzene)chromium Cr-C \u2248 2.14 \u00c5)\n - Angle: consecutive ring atom triplets at the ideal regular-polygon interior angle\n 5-ring: 108.0\u00b0 | 6-ring: 120.0\u00b0\n - Dihedral: consecutive ring atom quartets at 0.0\u00b0 (planarity)\n\nSupported ring sizes: 5 and 6 only.\nmap_to_idx values must be 1-based xTB indices (as used in the qdescp path).",
+      "title": "expand aromatic constraints",
       "topic": "parameter"
     },
     {
@@ -4723,9 +5319,11 @@
   "troubleshooting": [
     {
       "audience": "developer_reference",
-      "id": "aqme-code-docstrings-cmin-cmin-write-confs-4498aeb4",
+      "id": "aqme-code-docstrings-cmin-cmin-private-abort-backend-dependency-error-b8a90c10",
       "keywords": [
-        "write confs",
+        "error",
+        "report",
+        "abort backend dependency error",
         "cmin",
         "diagnostic"
       ],
@@ -4734,7 +5332,7 @@
       "priority": 0.9,
       "program": "AQME",
       "question_patterns": [
-        "write confs",
+        "abort backend dependency error",
         "what is cmin",
         "how does cmin work"
       ],
@@ -4742,8 +5340,8 @@
       "source_file": "cmin.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Write filtered conformers to SDF file.\n\nWrites only the conformers that passed filters to the output SDF.",
-      "title": "write confs",
+      "text": "Report import-time or lazy backend dependency failures and stop.",
+      "title": "abort backend dependency error",
       "topic": "diagnostic"
     },
     {
@@ -4974,7 +5572,7 @@
       "source_file": "qdescp.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Filter input files to remove duplicates based on SMILES.\n\nThis method:\n1. Reads SMILES strings from SDF files\n2. Identifies duplicate structures\n3. Keeps only unique structures\n4. Warns about duplicates\n\nNote:\n - Duplicates are identified by exact SMILES match\n - Files without SMILES are kept\n - Warning is logged for duplicate structures",
+      "text": "Filter input files to remove duplicates based on SMILES.\n\nThis method:\n1. Reads the SMILES string of each input file (when present)\n2. Identifies duplicate structures among the files that carry a SMILES\n3. Keeps only unique structures\n\nNote:\n - Duplicates are identified by exact SMILES match\n - Files without a SMILES property (e.g. xyz/json inputs, or sdf\n files not generated from a QDESCP CSV run) are always kept:\n SMILES-based duplicate detection simply does not apply to them\n - Warning is logged for duplicate structures",
       "title": "get unique files",
       "topic": "diagnostic"
     },
@@ -5037,7 +5635,6 @@
       "keywords": [
         "aqme",
         "descriptor",
-        "descriptors",
         "process aqme csv",
         "aqme",
         "diagnostic"
@@ -5055,7 +5652,7 @@
       "source_file": "qdescp.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Process and update AQME CSV result files.\n\nThis method processes three types of CSV files:\n- full: All descriptors\n- denovo: De novo descriptors only\n- interpret: Interpretable descriptors only\n\nFor each file:\n1. Reads original and generated CSVs\n2. Adds missing entries\n3. Sorts according to input order\n4. Fills missing values\n\nNote:\n - Missing entries are filled with group-wise first values\n - Original file order is preserved\n - Warns if files are not found",
+      "text": "Keep successful descriptor rows in input order without imputing results.\n\nDuplicate generation results are assigned explicitly to their source rows\nbefore averaging. A missing row is a failed calculation, so it must not\nbe reintroduced or filled from another molecule with the same SMILES.",
       "title": "process aqme csv",
       "topic": "diagnostic"
     },
@@ -5081,8 +5678,34 @@
       "source_file": "qdescp_utils.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Calculate Boltzmann-weighted average of atomic properties.\n\nHandles both scalar and vector atomic properties, with robust error handling\nfor missing or invalid data.\n\nNotes:\n - Handles xTB calculation failures\n - Supports both scalar and vector properties\n - Automatically handles None values in lists\n - Returns np.nan for any calculation errors",
+      "text": "Calculate Boltzmann-weighted average of atomic properties.\n\nHandles both scalar and vector atomic properties, with robust error handling\nfor missing or invalid data.\n\nNotes:\n - Handles xTB calculation failures\n - Supports both scalar and vector properties\n - Missing values in populated conformers propagate per atom/component\n - Returns np.nan for any calculation errors",
       "title": "average prop atom",
+      "topic": "diagnostic"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-qdescp-utils-check-duplicate-smiles-columns-7736c22f",
+      "keywords": [
+        "error",
+        "check duplicate smiles columns",
+        "qdescp",
+        "diagnostic"
+      ],
+      "kind": "diagnostic",
+      "module": "QDESCP",
+      "priority": 0.9,
+      "program": "AQME",
+      "question_patterns": [
+        "check duplicate smiles columns",
+        "what is qdescp",
+        "how does qdescp work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "qdescp_utils.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Stop with a clear error if a CSV header has more than one plain SMILES\ncolumn, whether they are named identically or only differ in case (e.g.\n'SMILES' and 'smiles'), or mixes a plain SMILES column with SMILES_\ncolumns. Several SMILES columns must be called SMILES_.\n\nThe header is read directly with the csv module, before pandas gets a\nchance to parse it: pandas silently renames a literal duplicate column\n('SMILES,SMILES') to 'SMILES' and 'SMILES.1' while reading, which would\notherwise hide the duplicate instead of failing loudly.",
+      "title": "check duplicate smiles columns",
       "topic": "diagnostic"
     },
     {
@@ -5109,6 +5732,32 @@
       "tab": "AQME",
       "text": "Save a dictionary to a JSON file with error handling.\n\nNotes:\n - Uses UTF-8 encoding for universal character support\n - Converts numpy arrays to lists automatically\n - Creates parent directories if they don't exist",
       "title": "dict to json",
+      "topic": "diagnostic"
+    },
+    {
+      "audience": "developer_reference",
+      "id": "aqme-code-docstrings-qdescp-utils-get-boltz-props-nmr-7b5c384e",
+      "keywords": [
+        "descriptor",
+        "get boltz props nmr",
+        "qdescp",
+        "diagnostic"
+      ],
+      "kind": "diagnostic",
+      "module": "QDESCP",
+      "priority": 0.9,
+      "program": "AQME",
+      "question_patterns": [
+        "get boltz props nmr",
+        "what is qdescp",
+        "how does qdescp work"
+      ],
+      "source": "aqme_code_docstrings",
+      "source_file": "qdescp_utils.py",
+      "source_tier": "generated",
+      "tab": "AQME",
+      "text": "Average current cclib or legacy NMR JSON without rewriting inputs.\n\nSCF energies are converted from eV to hartree before computing populations.\nConformers must have identical atom order. Missing shielding components at\npositive population remain missing, consistent with descriptor averaging.\nMultiple molecular families use separate predicted experimental CSV files.",
+      "title": "get boltz props nmr",
       "topic": "diagnostic"
     },
     {
@@ -5299,10 +5948,11 @@
     },
     {
       "audience": "developer_reference",
-      "id": "aqme-code-docstrings-utils-load-sdf-b9f025a2",
+      "id": "aqme-code-docstrings-utils-get-smiles-columns-479afaa3",
       "keywords": [
-        "error",
-        "load sdf",
+        "descriptor",
+        "descriptors",
+        "get smiles columns",
         "aqme",
         "diagnostic"
       ],
@@ -5311,7 +5961,7 @@
       "priority": 0.9,
       "program": "AQME",
       "question_patterns": [
-        "load sdf",
+        "get smiles columns",
         "what is aqme",
         "how does aqme work"
       ],
@@ -5319,8 +5969,8 @@
       "source_file": "utils.py",
       "source_tier": "generated",
       "tab": "AQME",
-      "text": "Load molecules from SDF file with error recovery.\n\nAttempts to load SDF file. If loading fails (e.g., from GaussView),\nuses OpenBabel to repair the file. If that fails, converts via XYZ.",
-      "title": "load sdf",
+      "text": "Classify the SMILES columns of a CSV header.\n\nA CSV can contain either one plain SMILES column (called 'SMILES',\n'smiles', 'Smiles', ...) or one or more SMILES_ columns, where\n is used as the suffix of the molecules/descriptors of that column.",
+      "title": "get smiles columns",
       "topic": "diagnostic"
     },
     {
@@ -5660,6 +6310,31 @@
     },
     {
       "audience": "advanced_user",
+      "id": "aqme-docs-quickstart-atom-numbering-atom-numbering-and-mapped-hydrogens-1-cf494dff",
+      "keywords": [
+        "aqme",
+        "tutorial",
+        "atom numbering and mapped hydrogens"
+      ],
+      "kind": "tutorial",
+      "module": "AQME",
+      "priority": 0.85,
+      "program": "AQME",
+      "question_patterns": [
+        "atom numbering and mapped hydrogens",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Quickstart/atom_numbering.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "Atom-map labels identify atoms independently of their position in a SMILES,\nSDF record or coordinate block. For example, `[Cl:7][Ir:1][Br:19] identifies\nIr with label 1` even though it is the second coordinate row. Labels must\nbe unique positive integers; they need not be consecutive.",
+      "title": "Atom numbering and mapped hydrogens",
+      "topic": "tutorial"
+    },
+    {
+      "audience": "advanced_user",
       "id": "aqme-docs-readme-extended-documentation-1-ff7b2b93",
       "keywords": [
         "aqme",
@@ -5855,18 +6530,118 @@
     },
     {
       "audience": "advanced_user",
-      "id": "aqme-docs-readme-installation-1-0fab7a49",
+      "id": "aqme-docs-examples-examples-commandline-conformer-optimization-choosing-an-optimization-method-1-b32e4814",
       "keywords": [
         "aqme",
         "workflow",
-        "installation"
+        "choosing an optimization method"
+      ],
+      "kind": "workflow",
+      "module": "AQME",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "choosing an optimization method",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Examples/examples_commandline/conformer_optimization.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "We recommend UMA when its dependencies and model access are available\nand the model is suitable for your molecules. Otherwise, use MACE.\nChoose xTB for a semiempirical alternative.\n\n - `--program\n - Optimization method\n - uma\n - UMA through FAMEX (recommended when available).\n - mace\n - MACE through FAMEX (alternative when UMA is unavailable).\n - aimnet2\n - AIMNet2 through FAMEX.\n - orb\n - ORB through FAMEX.\n - so3lr\n - SO3LR through FAMEX.\n * - xtb or tblite\n - GFN2-xTB through TBLITE/ASE (default: xtb).\n\nInstall AQME and the selected backend's dependencies as described in\nInstallation </Quickstart/setup>. MLIPs require FAMEX and the\ncorresponding model's dependencies; xTB/TBLITE does not require FAMEX.\n\n Register for UMA before running the examples with --program uma:\n\n 1. Create a Hugging Face account <https://huggingface.co/join>__.\n 2. Visit the UMA model page <https://huggingface.co/facebook/UMA>__,\n accept the terms and request access. Wait until access is granted.\n 3. Create a read token <https://huggingface.co/settings/tokens>__ with\n permission to read public gated repositories you can access.\n 4. In your AQME/FAMEX environment, install UMA's dependencies and log in\n from a terminal, pasting the token when prompted:\n\n See the FAIR Chemistry setup instructions\n <https://facebookresearch.github.io/fairchem/ase-calculator/>__ for details.\n If UMA access or installation is unavailable, replace --program uma\n with --program mace` in any example below, after installing MACE's\n dependencies. Use separate environments for UMA and MACE, as explained\n in Installation </Quickstart/setup>.",
+      "title": "Choosing an optimization method",
+      "topic": "workflow"
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-examples-examples-commandline-end-to-end-example-3-step-2-run-xtb-calculations-using-qdescp-1-085e7809",
+      "keywords": [
+        "qdescp",
+        "workflow",
+        "step 2 : run xtb calculations using qdescp"
+      ],
+      "kind": "workflow",
+      "module": "QDESCP",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "step 2 : run xtb calculations using qdescp",
+        "what is qdescp",
+        "how does qdescp work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Examples/examples_commandline/end_to_end/example_3.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "QDESCP uses `xtb by default, so --program xtb` is optional.",
+      "title": "Step 2 : Run xTB calculations using QDESCP",
+      "topic": "workflow"
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-examples-examples-python-conformer-optimization-choosing-an-optimization-method-1-2cffd131",
+      "keywords": [
+        "aqme",
+        "workflow",
+        "choosing an optimization method"
+      ],
+      "kind": "workflow",
+      "module": "AQME",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "choosing an optimization method",
+        "what is aqme",
+        "how does aqme work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Examples/examples_python/conformer_optimization.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "We recommend UMA when its dependencies and model access are available\nand the model is suitable for your molecules.\nChoose xTB for a semiempirical alternative.\n\n - `program\n - Optimization method\n - \"uma\"\n - UMA through FAMEX (recommended when available).\n - \"mace\"\n - MACE through FAMEX (recommended when UMA is unavailable).\n - \"aimnet2\"\n - AIMNet2 through FAMEX.\n - \"orb\"\n - ORB through FAMEX.\n - \"so3lr\"\n - SO3LR through FAMEX.\n * - \"xtb\" or \"tblite\"\n - GFN2-xTB through TBLITE/ASE (default: \"xtb\").\n\nInstall AQME and the selected backend's dependencies as described in\nInstallation </Quickstart/setup>. MLIPs require FAMEX and the\ncorresponding model's dependencies; xTB/TBLITE does not require FAMEX.\n\n Register for UMA before running the examples with program=\"uma\":\n\n 1. Create a Hugging Face account <https://huggingface.co/join>__.\n 2. Visit the UMA model page <https://huggingface.co/facebook/UMA>__,\n accept the terms and request access. Wait until access is granted.\n 3. Create a read token <https://huggingface.co/settings/tokens>__ with\n permission to read public gated repositories you can access.\n 4. In your AQME/FAMEX environment, install UMA's dependencies and log in\n from a terminal, pasting the token when prompted:\n\n See the FAIR Chemistry setup instructions\n <https://facebookresearch.github.io/fairchem/ase-calculator/>__ for details.\n If UMA access or installation is unavailable, replace program=\"uma\"\n with program=\"mace\"` in any example below, after installing MACE's\n dependencies. Use separate environments for UMA and MACE, as explained\n in Installation </Quickstart/setup>.",
+      "title": "Choosing an optimization method",
+      "topic": "workflow"
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-examples-examples-python-end-to-end-example-3-step-3-run-xtb-calculations-using-qdescp-1-32045d6f",
+      "keywords": [
+        "qdescp",
+        "workflow",
+        "step 3 : run xtb calculations using qdescp"
+      ],
+      "kind": "workflow",
+      "module": "QDESCP",
+      "priority": 0.7,
+      "program": "AQME",
+      "question_patterns": [
+        "step 3 : run xtb calculations using qdescp",
+        "what is qdescp",
+        "how does qdescp work"
+      ],
+      "source": "aqme_docs",
+      "source_file": "Examples/examples_python/end_to_end/example_3.rst",
+      "source_tier": "reference",
+      "tab": "AQME",
+      "text": "QDESCP uses `xtb by default, so program='xtb'` is optional.",
+      "title": "Step 3 : Run xTB calculations using QDESCP",
+      "topic": "workflow"
+    },
+    {
+      "audience": "advanced_user",
+      "id": "aqme-docs-readme-reference-1-8702bb38",
+      "keywords": [
+        "aqme",
+        "workflow",
+        "reference"
       ],
       "kind": "workflow",
       "module": "AQME",
       "priority": 0.6,
       "program": "AQME",
       "question_patterns": [
-        "installation",
+        "reference",
         "what is aqme",
         "how does aqme work"
       ],
@@ -5874,8 +6649,8 @@
       "source_file": "README.rst",
       "source_tier": "reference",
       "tab": "AQME",
-      "text": "Check our AQME installation in 2 mins <https://youtu.be/VeaBzqIZHbo> video \nfor a quick installation guide. In a nutshell, AQME and its dependencies are \ninstalled as follows:\n\n1. Create and activate the conda environment where you want to install the program. If you are not sure of what \nthis point means, check out the \"Users with no Python experience\" section. This is an example for Python 3.12, but \nit also works for newer Python versions (i.e., 3.11, 3.12, 3.13...):\n\n2. Install AQME and OpenBabel using pip: \n\n3. (Just if the installation with pip of step 2 is too slow) Users might install AQME using conda and update it with pip: \n\nInstallation of extra requirements\n\nExtra requirements if xTB or CREST are used (compatible with MacOS and Linux only): \n\n Due to an update in the libgfortran library, xTB and CREST may encounter issues during optimizations. If you plan to use them, please make sure to run the following command after installing them:\n\nExtra requirements if CMIN is used with ANI models:",
-      "title": "Installation",
+      "text": "If you use any of the AQME modules, please include this citation: \n Alegre-Requena, J. V.; Sowndarya, S.; P\u00e9rez-Soto, R.; Alturaifi, T.; Paton, R. AQME: Automated Quantum Mechanical Environments for Researchers and Educators. Wiley Interdiscip. Rev. Comput. Mol. Sci. 2023, 13, e1663. (DOI: 10.1002/wcms.1663) \n\nIf you use QDESCP for descriptor generation, please cite: \n Dalmau, D; Jacot-Descombes, L.; Kalikadien, A.; Manzanilla, B.; Pidko, E. A.; Jorner, K.; Sigman, M. S.; Alegre-Requena, J. V. Cost-Effective Quantum-Mechanical Workflows for Molecular Machine Learning. ACS Catal. 2026, 16, 12565-12574. (DOI: 10.1021/acscatal.6c02583) \n\nAdditionally, please include the corresponding references for the following programs: \n If you used CSEARCH with RDKit methods: RDKit <https://www.rdkit.org/>_ \n If you used CSEARCH with CREST methods: CREST <https://crest-lab.github.io/crest-docs/>_ \n If you used CMIN with an ML backend: FAMEX <https://github.com/rlaplaza-lab/famex>_ and the selected backend/model\n If you used CMIN with `xtb or tblite: xTB <https://xtb-docs.readthedocs.io/en/latest/contents.html>__ and TBLITE <https://tblite.readthedocs.io/>__\n If you used QCORR: cclib <https://cclib.github.io/>__ \n If you used QDESCP with xTB: xTB <https://xtb-docs.readthedocs.io/en/latest/contents.html>`__",
+      "title": "Reference",
       "topic": "workflow"
     },
     {

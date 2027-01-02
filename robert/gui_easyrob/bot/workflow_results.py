@@ -373,7 +373,7 @@ def _report_score_function():
         from report_utils import calc_score
     except (ImportError, ModuleNotFoundError):
         try:
-            from robert.report_utils import calc_score
+            from checkml.report_utils import calc_score
         except (ImportError, ModuleNotFoundError):
             return None
     return calc_score

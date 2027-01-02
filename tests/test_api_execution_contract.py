@@ -54,7 +54,7 @@ def test_real_fit_never_changes_parent_cwd_or_calls_os_chdir(tmp_path, monkeypat
     monkeypatch.setattr(api.os, 'chdir', forbidden)
     X = pd.DataFrame({'x': np.arange(30.), 'z': np.sin(np.arange(30.))})
     y = pd.Series(2*X.x+X.z, name='response')
-    model = RobertModel(model=['MVL'], filter_mode='no_pfi', pfi_filter=False,
+    model = RobertModel(checkml=False, model=['MVL'], filter_mode='no_pfi', pfi_filter=False,
                         rfecv_filter=False, kfold=3, repeat_kfolds=1,
                         workdir=tmp_path / 'output')
     monitor.start()
